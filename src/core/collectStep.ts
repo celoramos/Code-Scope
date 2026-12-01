@@ -9,6 +9,7 @@ import { indexNames } from '../model/indexNames';
 import { parseCondition, type Syntax } from '../model/condition';
 import { dropVariables, notYetDeclared } from '../model/declared';
 import { enclosingFunction } from '../model/enclosing';
+import { IDENT } from '../model/names';
 import { usedNames } from '../model/outer';
 import { pointerLengths } from '../model/pointerLengths';
 import type { Snapshot } from '../model/snapshot';
@@ -128,8 +129,10 @@ function conditionSyntax(adapter: string): Syntax {
  * Em Go, cada volta do for tem a própria cópia de j, e parado na linha do for o
  * debugger não mostra nenhuma. Para o aluno é a mesma variável: ela continua lá.
  */
+const LOOP_VARIABLE = new RegExp(`^for\\s+(${IDENT})\\s*:=`, 'u');
+
 function keepLoopVariable(snap: Snapshot, previous: Snapshot | undefined): void {
-  const name = /^for\s+([A-Za-z_]\w*)\s*:=/.exec(snap.code ?? '')?.[1];
+  const name = LOOP_VARIABLE.exec(snap.code ?? '')?.[1];
   const kept = name && previous?.pointers.find((p) => p.name === name);
   if (kept && !snap.pointers.some((p) => p.name === name)) snap.pointers.push(kept);
 }
