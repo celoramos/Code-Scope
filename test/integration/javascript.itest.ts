@@ -10,7 +10,6 @@ import { heapView } from '../../src/model/heap';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as vscode from 'vscode';
 import { callChanges } from '../../src/model/calls';
 import { makeFrame } from '../../src/model/frame';
 import type { Snapshot } from '../../src/model/snapshot';
@@ -45,9 +44,7 @@ function chrome(): string | undefined {
 describe('JavaScript no navegador (Chrome)', () => {
   it('navegador/ordenar.js: script de página, com as variáveis do topo e a troca', async function () {
     const exe = chrome();
-    // No VSCodium do CI (Linux), o js-debug que vem com ele não se conecta ao Chrome ("Could not attach to
-    // main target"), no mesmo runner em que o VS Code conecta. Fica nos limites conhecidos.
-    if (!exe || /vscodium/i.test(vscode.env.appName)) this.skip();
+    if (!exe) this.skip();
     const dir = path.join(samplesRoot, 'javascript', 'navegador');
     const snaps = await debugFile({
       file: path.join(dir, 'ordenar.js'),
@@ -59,6 +56,10 @@ describe('JavaScript no navegador (Chrome)', () => {
         name: 'JS navegador',
         file: path.join(dir, 'index.html'),
         runtimeExecutable: exe,
+        // O js-debug dá 10 s, por padrão, para abrir o Chrome e achar a página. No runner do CI, com o
+        // VS Code e os outros debuggers abertos, a primeira abertura às vezes passa disso, e o teste
+        // caía com "Could not attach to main target" no Windows e no macOS.
+        timeout: 60_000,
         // Linux do CI: o sandbox do Chrome não sobe no runner.
         runtimeArgs: process.platform === 'linux' ? ['--no-sandbox'] : [],
       },
