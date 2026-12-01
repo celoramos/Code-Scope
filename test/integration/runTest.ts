@@ -18,7 +18,7 @@ async function main() {
   // CODE_SCOPE_EXECUTABLE roda num fork já baixado (o CI testa o VSCodium, que instala do Open VSX);
   // sem ele, CODE_SCOPE_VSCODE escolhe a versão do VS Code (o CI testa a mínima do engines).
   const fork = process.env.CODE_SCOPE_EXECUTABLE;
-  const vscodePath = fork ?? (await downloadAndUnzipVSCode(process.env.CODE_SCOPE_VSCODE ?? 'stable'));
+  const vscodePath = fork ?? (await download(process.env.CODE_SCOPE_VSCODE ?? 'stable'));
   const [cli, ...cliArgs] = fork ? forkCli(fork) : resolveCliArgsFromVSCodeExecutablePath(vscodePath);
 
   // C# e C/C++ só entram quando há com o que compilar: um .NET e um gcc portáteis em
@@ -71,6 +71,22 @@ async function main() {
       '--skip-release-notes',
     ],
   });
+}
+
+/**
+ * Baixa o VS Code, com mais 3 tentativas: no CI, a rede do runner às vezes corta a conexão
+ * ("socket hang up" ao resolver a versão), e o job inteiro caía antes de rodar qualquer teste.
+ */
+async function download(version: string): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await downloadAndUnzipVSCode(version);
+    } catch (err) {
+      if (attempt === 4) throw err;
+      console.log(`Download do VS Code falhou (${(err as Error).message}): tentativa ${attempt + 1} em ${attempt * 15} s.`);
+      await new Promise((r) => setTimeout(r, attempt * 15000));
+    }
+  }
 }
 
 /**
