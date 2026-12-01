@@ -59,6 +59,10 @@ describe('JavaScript no navegador (Chrome)', () => {
         name: 'JS navegador',
         file: path.join(dir, 'index.html'),
         runtimeExecutable: exe,
+        // O js-debug dá 10 s, por padrão, para abrir o Chrome e achar a página. No runner do CI, com o
+        // VS Code e os outros debuggers abertos, a primeira abertura às vezes passa disso, e o teste
+        // caía com "Could not attach to main target" no Windows e no macOS.
+        timeout: 60_000,
         // Linux do CI: o sandbox do Chrome não sobe no runner.
         runtimeArgs: process.platform === 'linux' ? ['--no-sandbox'] : [],
       },
