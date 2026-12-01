@@ -1,5 +1,12 @@
 /** Filtros de exceção do DAP, sem depender do VS Code (os testes unitários usam). */
 
+import { NAME_CHAR } from '../model/names';
+
+/** Nome de exceção, com pacote e acento: banco.SaldoInsuficienteExceção, ErroDeValidação. */
+const QUALIFIED = `(?:${NAME_CHAR}|\\.)+`;
+const TYPE_AND_MESSAGE = new RegExp(`^(${QUALIFIED}):\\s*(.*)$`, 'u');
+const TYPE_PREFIX = new RegExp(`^(${QUALIFIED}):\\s*`, 'u');
+
 export interface ExceptionFilter {
   filter: string;
   label?: string;
@@ -42,7 +49,7 @@ export interface ExceptionInfoBody {
 export function readExceptionInfo(info: ExceptionInfoBody): { type: string; message: string } {
   let type = (info.details?.typeName ?? info.details?.fullTypeName ?? info.exceptionId ?? '').split('\n')[0].trim();
   let message = (info.details?.message ?? info.description ?? '').split('\n')[0].trim();
-  const joined = /^([\w.$]+):\s*(.*)$/.exec(type);
+  const joined = TYPE_AND_MESSAGE.exec(type);
   if (joined) {
     type = joined[1];
     if (!message || message === info.exceptionId?.split('\n')[0].trim()) message = joined[2];
@@ -51,7 +58,7 @@ export function readExceptionInfo(info: ExceptionInfoBody): { type: string; mess
   // O Java põe a mensagem entre aspas; outros repetem o tipo na frente ("TypeError: ...",
   // "java.lang.ArrayIndexOutOfBoundsException: ...").
   message = message.replace(/^"(.*)"$/, '$1');
-  const prefix = /^([\w.$]+):\s*/.exec(message);
+  const prefix = TYPE_PREFIX.exec(message);
   if (type && prefix && prefix[1].split(/[.$]/).pop() === type) message = message.slice(prefix[0].length);
   return { type, message };
 }
