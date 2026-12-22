@@ -29,6 +29,7 @@
 - O `undefined` e o `None` de uma função sem `return` não aparecem mais como valor devolvido; o endereço de memória some do texto de funções, classes e geradores no Python, e as funções internas da biblioteca não são contadas.
 - Muitas chamadas que terminam juntas, como num erro que sobe por 30 níveis, viram uma frase só.
 - Python: o `heapify` que o próprio aluno escreve no heap sort não transforma mais o array em "fila de prioridade", o que escondia todas as trocas. E um heap que muda sem ganhar nem perder itens (`heapq.heapify(h)`) mostra o que mudou.
+- JavaScript e Python: o campo que nasce no construtor (`this.prox = null`, `self.valor = v`) ganha frase ("O campo self.valor foi criado valendo 3"), e o campo apagado também. Antes o passo dizia "Nada mudou".
 - `for (int i = 0; i < 4; i++)`: a condição mostrada já conta com o começo e com o `i++`, que rodam antes dela. Antes, com `i` em 3 e o `i++` por rodar, o painel dizia "3 < 4, o laço roda mais uma vez" num laço que terminava ali. A frase agora diz a ordem ("Primeiro roda o i++, que deixa i valendo 4; só depois a condição é testada"). Quando o passo muda o programa (`c = le()`) ou não dá para saber em que pedaço o programa está, nada é afirmado.
 - A primeira volta de um laço não é mais "mais uma vez", e um laço que já começa falso diz que não roda nenhuma vez.
 - Laços encaixados na mesma linha (`for (...) for (...)`), `while` dentro de uma arrow e `do ... while` têm a condição e o caminho certos.

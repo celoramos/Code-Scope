@@ -29,7 +29,7 @@ export function objectPaths(s: Snapshot): Map<string, Set<string>> {
     const obj = heap.get(id);
     if (!obj || depth >= MAX_PATH_DEPTH) return;
     seen.add(id);
-    for (const f of obj.fields) if (f.ref) walk(f.ref, `${path}.${f.name}`, depth + 1, seen);
+    for (const f of obj.fields) if (f.ref) walk(f.ref, /^["'\d]/.test(f.name) ? `${path}[${f.name}]` : `${path}.${f.name}`, depth + 1, seen);
     seen.delete(id);
   };
   for (const r of s.refs ?? []) if (r.ref) walk(r.ref, r.name, 0, new Set());

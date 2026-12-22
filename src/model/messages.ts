@@ -135,6 +135,9 @@ export interface Messages {
   refAlias(name: string, other: string): string;
   refNull(name: string): string;
   fieldChanged(path: string, from: string, to: string): string;
+  /** as: o valor, o objeto apontado, ou null quando nasce sem apontar para nada. */
+  fieldCreated(path: string, as: { value: string } | { label: string } | null): string;
+  fieldRemoved(path: string): string;
   fieldPointsTo(path: string, label: string): string;
   fieldNull(path: string): string;
   arrayAlias(first: string, other: string): string;
@@ -346,6 +349,8 @@ const pt: Messages = {
     `${name} aponta para o mesmo objeto que ${other}: não é uma cópia. Mudar o objeto por um muda para o outro.`,
   refNull: (name) => `${name} agora não aponta para nenhum objeto.`,
   fieldChanged: (path, from, to) => `${path} mudou de ${from} para ${to}.`,
+  fieldCreated: (path, as) => `O campo ${path} foi criado ${as === null ? 'sem apontar para nada' : 'label' in as ? `e aponta para ${as.label}` : `valendo ${as.value}`}.`,
+  fieldRemoved: (path) => `O campo ${path} foi apagado.`,
   fieldPointsTo: (path, label) => `${path} agora aponta para ${label}.`,
   fieldNull: (path) => `${path} agora não aponta para nada: a ligação acabou ali.`,
   arrayAlias: (first, other) => `${other} não é uma cópia: ${first} e ${other} são o mesmo array. Mudar um muda o outro.`,
@@ -564,6 +569,8 @@ const en: Messages = {
     `${name} points to the same object as ${other}: it is not a copy. Changing the object through one changes it for the other.`,
   refNull: (name) => `${name} no longer points to any object.`,
   fieldChanged: (path, from, to) => `${path} changed from ${from} to ${to}.`,
+  fieldCreated: (path, as) => `The field ${path} was created ${as === null ? 'pointing to nothing' : 'label' in as ? `and points to ${as.label}` : `with the value ${as.value}`}.`,
+  fieldRemoved: (path) => `The field ${path} was removed.`,
   fieldPointsTo: (path, label) => `${path} now points to ${label}.`,
   fieldNull: (path) => `${path} now points to nothing: the chain ends there.`,
   arrayAlias: (first, other) => `${other} is not a copy: ${first} and ${other} are the same array. Changing one changes the other.`,

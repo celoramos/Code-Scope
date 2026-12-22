@@ -27,6 +27,23 @@ const snap = (heap: HeapObject[], refs: [string, string | null][], arrays: Snaps
 });
 
 describe('objetos e referências', () => {
+  it('campo que nasce no construtor (JavaScript e Python) e campo apagado', () => {
+    const obj = (fields: HeapObject['fields'], extra: Partial<HeapObject> = {}): Snapshot => snap([{ id: '@1', type: 'No', fields, ...extra }, no('@2', '7', {})], [['self', '@1']]);
+    const said = (before: Snapshot, after: Snapshot, language: 'pt' | 'en' = 'pt') => explainHeap(before, after, language);
+    assert.deepEqual(said(obj([]), obj([{ name: 'valor', value: '3' }])), ['O campo self.valor foi criado valendo 3.']);
+    assert.deepEqual(said(obj([]), obj([{ name: 'prox', value: 'None', ref: null }])), ['O campo self.prox foi criado sem apontar para nada.']);
+    assert.deepEqual(said(obj([]), obj([{ name: 'prox', value: 'No@', ref: '@2' }])), ['O campo self.prox foi criado e aponta para o nó 7.']);
+    assert.deepEqual(said(obj([]), obj([{ name: 'valor', value: '3' }, { name: 'prox', value: 'null', ref: null }]), 'en'), ['The field self.valor was created with the value 3.', 'The field self.prox was created pointing to nothing.']);
+    assert.deepEqual(said(obj([{ name: 'valor', value: '3' }]), obj([])), ['O campo self.valor foi apagado.']);
+    // Parâmetro que ninguém passou: não é uma ligação que acaba ali.
+    assert.deepEqual(said(obj([]), obj([{ name: 'k', value: 'undefined', ref: null }])), ['O campo self.k foi criado valendo undefined.']);
+    // Chave de um dict com classe própria: self['z'], e não self.'z'.
+    assert.deepEqual(said(obj([]), obj([{ name: "'z'", value: '2' }])), ["O campo self['z'] foi criado valendo 2."]);
+    // Objeto além do limite de leitura: os campos já existiam, só não tinham sido lidos.
+    assert.deepEqual(said(obj([], { truncated: true }), obj([{ name: 'valor', value: '3' }])), []);
+    assert.deepEqual(said(obj([{ name: 'valor', value: '3' }]), obj([], { truncated: true })), []);
+  });
+
   it('duas variáveis no mesmo objeto viram um cartão com os dois nomes', () => {
     const v = heapView(snap([conta('@12', '"Ana"', '100.0'), conta('@23', '"Bia"', '20.0')], [['minha', '@12'], ['outra', '@12'], ['nova', '@23']]));
     assert.deepEqual(
