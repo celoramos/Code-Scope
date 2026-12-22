@@ -19,6 +19,7 @@ import { NAME_END, usesName } from '../model/names';
 import { usedNames } from '../model/outer';
 import { pointerLengths } from '../model/pointerLengths';
 import type { Snapshot } from '../model/snapshot';
+import { notYetCreated } from '../model/tdz';
 import { applyTextRoles } from '../model/text';
 
 /*
@@ -119,7 +120,10 @@ export async function collectStep(session: Session, threadId: number | undefined
     const names = [...snap.arrays, ...snap.pointers, ...(snap.scalars ?? []), ...(snap.refs ?? []), ...(snap.maps ?? [])].map((v) => v.name);
     dropVariables(snap, notYetDeclared(source.text, snap.line, names));
   }
-  if (source && collected.adapter.id === 'javascript') dropVariables(snap, libraryModules(source.text, snap.maps));
+  if (source && collected.adapter.id === 'javascript') {
+    dropVariables(snap, libraryModules(source.text, snap.maps));
+    if (collected.raw.frame.column) dropVariables(snap, notYetCreated(source.text, snap.line, collected.raw.frame.column));
+  }
   if (source) dropDefinitions(snap, source.text, collected.adapter.id === 'python');
   // Dicionário de listas pode ser um grafo: na função parada, quem percorre as vizinhas é o nó atual da busca.
   const lists = source ? (snap.maps ?? []).filter((m) => m.entries.some((e) => e.items)) : [];
