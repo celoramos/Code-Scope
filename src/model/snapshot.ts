@@ -75,6 +75,8 @@ export interface MapVar {
   /** Tamanho real; pode ser maior que entries.length se foi truncado. */
   length: number;
   id?: string;
+  /** Variáveis que o código usa como chave para percorrer a lista guardada ali: o nó atual de um grafo. */
+  walked?: string[];
 }
 
 /** Inteiro que pode apontar para uma posição: i, j, inicio, fim... */

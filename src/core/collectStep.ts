@@ -7,6 +7,7 @@ import { parseAnnotations } from '../model/annotations';
 import { blockOf, headerAt } from '../model/block';
 import { callChanges } from '../model/calls';
 import { parseClasses } from '../model/classes';
+import { walkedBy } from '../model/graph';
 import { indexNames } from '../model/indexNames';
 import { parseCondition, type Syntax } from '../model/condition';
 import { dropVariables, libraryModules, notYetDeclared } from '../model/declared';
@@ -114,6 +115,12 @@ export async function collectStep(session: Session, threadId: number | undefined
     dropVariables(snap, notYetDeclared(source.text, snap.line, names));
   }
   if (source && collected.adapter.id === 'javascript') dropVariables(snap, libraryModules(source.text, snap.maps));
+  // Dicionário de listas pode ser um grafo: na função parada, quem percorre as vizinhas é o nó atual da busca.
+  const lists = source ? (snap.maps ?? []).filter((m) => m.entries.some((e) => e.items)) : [];
+  if (source && lists.length > 0) {
+    const scope = enclosingFunction(source.text, snap.line, collected.adapter.id === 'python') ?? source.text;
+    for (const map of lists) map.walked = walkedBy(scope, map.name);
+  }
   // Classes do arquivo: herança (polimorfismo) e se escrevem equals (identidade e igualdade).
   const classes = source ? parseClasses(source.text) : {};
   if (Object.keys(classes).length > 0) snap.classes = classes;

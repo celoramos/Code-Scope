@@ -1,4 +1,5 @@
 import { MESSAGES, type Language } from './messages';
+import { IDENT, NAME_START } from './names';
 import type { Snapshot } from './snapshot';
 
 /*
@@ -24,6 +25,23 @@ export interface GraphView {
 const VISITED = /^(visitad[oa]s?|visited|vistos?|seen|explorad[oa]s?|marcad[oa]s?)$/i;
 const CURRENT = /^(atual|current|cur|no|nó|vertice|vértice|node|u|v)$/i;
 const FRONTIER = /^(fila|pilha|queue|stack|frontier|fronteira|abertos?|pendentes?)$/i;
+
+/**
+ * Variáveis que o código usa como chave para percorrer as vizinhas: o u de "for (const v of g.get(u))".
+ * Montar o grafo (g[a].append(b), g[a] = g[a] || []) também usa chaves, mas não é busca nenhuma.
+ */
+export function walkedBy(code: string, map: string): string[] {
+  const access = `${NAME_START}${map}\\s*(?:(?:\\?\\.)?\\[\\s*(${IDENT})\\s*\\]|\\??\\.\\s*(?:get|getOrDefault|at)\\(\\s*(${IDENT})\\s*[,)])`;
+  const wrappers = '(?:[\\p{L}_$][\\p{L}\\p{N}_$.]*\\(\\s*|this\\.|self\\.)*';
+  const walked = [
+    // for v in g[u], for (const v of g.get(u)), for (String v : g.get(u)), range g[u], ...g[u]
+    `(?:\\b(?:in|of|range)\\s+|(?<!:):\\s*|\\.\\.\\.)${wrappers}${access}`,
+    // vizinhos = g[u], mas não g[a] = g[a] || []
+    `[\\p{L}\\p{N}_$]\\s*:?=\\s*${wrappers}${access}`,
+    `${access}\\s*\\??\\.\\s*forEach\\b`,
+  ];
+  return [...new Set(walked.flatMap((re) => [...code.matchAll(new RegExp(re, 'gu'))].map((m) => m[1] ?? m[2])))];
+}
 
 /** "'A'", "\"A\"" e A são o mesmo nó. */
 function plain(text: string): string {
@@ -54,7 +72,7 @@ export function graphViews(s: Snapshot): GraphView[] {
     const visited = [...new Set(list(VISITED).filter((n) => known.has(n)))];
     const frontier = list(FRONTIER).filter((n) => known.has(n));
     const current = [...(s.scalars ?? []).map((v) => ({ name: v.name, value: v.value })), ...s.pointers.map((p) => ({ name: p.name, value: String(p.value) }))]
-      .filter((v) => CURRENT.test(v.name))
+      .filter((v) => (map.walked ? map.walked.includes(v.name) : CURRENT.test(v.name)))
       .map((v) => plain(v.value))
       .find((v) => known.has(v));
     out.push({ name: map.name, nodes, edges, directed, visited, ...(current ? { current } : {}), frontier });
