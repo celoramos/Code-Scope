@@ -10,6 +10,8 @@ import { indexNames } from '../model/indexNames';
 import { parseCondition, type Syntax } from '../model/condition';
 import { dropVariables, notYetDeclared } from '../model/declared';
 import { enclosingFunction } from '../model/enclosing';
+import { functionAt } from '../model/functionAt';
+import { NAME_END, usesName } from '../model/names';
 import { usedNames } from '../model/outer';
 import { pointerLengths } from '../model/pointerLengths';
 import type { Snapshot } from '../model/snapshot';
@@ -85,6 +87,10 @@ export async function collectStep(session: Session, threadId: number | undefined
       const fn = enclosingFunction(s.text, line, python);
       return fn ? { used: usedNames(fn, python), declared: adapter.outerNames?.(s.text) ?? [] } : undefined;
     },
+    functionAt: async (file, line, name, adapter) => {
+      const s = await sourceOf(file);
+      return s ? functionAt(s.text, line, name, adapter.id === 'python') : undefined;
+    },
     pointerLengths: async (file, line) => {
       const s = await sourceOf(file);
       return s ? pointerLengths(s.text, line) : undefined;
@@ -118,6 +124,10 @@ export async function collectStep(session: Session, threadId: number | undefined
   const syntax = conditionSyntax(collected.adapter.id);
   const block = source ? blockOf(source.lines, snap.line, syntax, collected.raw.frame.column) : undefined;
   if (block) snap.block = block;
+  // O debugpy também conta o que a biblioteca chamou por dentro (o decorating_function do lru_cache): só
+  // interessa a função que o código do aluno escreve, na linha que rodou ou num def.
+  const gave = snap.returned?.function;
+  if (gave && source && !usesName(opts.previous?.code ?? '', gave) && !new RegExp(`^\\s*(?:async\\s+)?(?:def|class)\\s+${gave}${NAME_END}`, 'mu').test(source.text)) delete snap.returned;
   // A linha parada testa uma condição? Cada parte vira verdadeiro ou falso antes de rodar. Parado no corpo,
   // na mesma linha, a condição já foi testada: perguntar de novo diria "vai entrar no if" a quem já entrou.
   const parsed = snap.exception || block?.inside ? undefined : parseCondition(snap.code, syntax);

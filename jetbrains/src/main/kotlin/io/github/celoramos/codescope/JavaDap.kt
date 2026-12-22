@@ -62,7 +62,7 @@ class JavaDap(
 
     fun handle(command: String, args: JsonObject?): JsonElement = when (command) {
         "threads" -> obj("threads" to JsonArray().apply { add(obj("id" to 1, "name" to "main")) })
-        "stackTrace" -> jdi { stackTrace() }
+        "stackTrace" -> jdi { stackTrace(args?.get("startFrame")?.asInt ?: 0, args?.get("levels")?.asInt ?: 20) }
         "scopes" -> {
             val frameId = args?.get("frameId")?.asInt ?: 1
             obj("scopes" to JsonArray().apply { add(obj("name" to "Local", "variablesReference" to ref(Locals(frameId - 1)), "expensive" to false)) })
@@ -79,9 +79,12 @@ class JavaDap(
 
     private fun frames(): List<StackFrameProxyImpl> = context.thread?.frames().orEmpty()
 
-    private fun stackTrace(): JsonObject {
+    /** Os quadros pedidos, com o total: a recursão funda passa dos primeiros, e o painel precisa contar todos. */
+    private fun stackTrace(start: Int, levels: Int): JsonObject {
         val list = JsonArray()
-        frames().take(20).forEachIndexed { i, frame ->
+        val all = frames()
+        all.asSequence().drop(start).take(levels).forEachIndexed { k, frame ->
+            val i = start + k
             val location = frame.location()
             val method = location.method()
             val args = method.argumentTypeNames().joinToString(",") { simpleName(it) }
@@ -101,7 +104,7 @@ class JavaDap(
             if (!inProject) f.addProperty("presentationHint", "subtle")
             list.add(f)
         }
-        return obj("stackFrames" to list, "totalFrames" to list.size())
+        return obj("stackFrames" to list, "totalFrames" to all.size)
     }
 
     private fun variables(reference: Int, start: Int, count: Int): JsonArray {

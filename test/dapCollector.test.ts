@@ -82,9 +82,9 @@ describe('collectSnapshot', () => {
     };
     const got = await collectSnapshot(session, 1, javaAdapter);
     assert.deepEqual(got?.snapshot.calls, [
-      { name: 'main', line: 12, owner: 'Fatorial', vars: [] },
-      { name: 'fatorial', line: 6, owner: 'Fatorial', vars: [{ name: 'n', value: '4' }] },
-      { name: 'fatorial', line: 3, owner: 'Fatorial', vars: [{ name: 'n', value: '3' }] },
+      { name: 'main', fn: 'Fatorial.main(String[])', line: 12, owner: 'Fatorial', vars: [] },
+      { name: 'fatorial', fn: 'Fatorial.fatorial(int)', line: 6, owner: 'Fatorial', vars: [{ name: 'n', value: '4' }] },
+      { name: 'fatorial', fn: 'Fatorial.fatorial(int)', line: 3, owner: 'Fatorial', vars: [{ name: 'n', value: '3' }] },
     ]);
   });
 
@@ -106,7 +106,8 @@ describe('collectSnapshot', () => {
                     { name: 'valor', value: '24', type: 'number', variablesReference: 0 },
                     { name: 'Return value', value: '24', type: 'number', variablesReference: 0 },
                   ]
-                : [],
+                : // O Node põe estas em todo arquivo; é por elas que o quadro é o arquivo, e não uma arrow.
+                  ['exports', 'require', 'module'].map((name) => ({ name, value: 'ƒ', type: 'Function', variablesReference: 0 })),
           };
         }
         throw new Error(command);

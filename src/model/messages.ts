@@ -93,11 +93,32 @@ export interface Messages {
   handledJump(line: number, name: string): string;
 
   /** vars já vem como "n = 3, i = 0". */
-  callEntered(name: string, vars: string): string;
+  /** name undefined, aqui e abaixo: a função não tem nome (arrow, lambda). */
+  callEntered(name: string | undefined, vars: string): string;
   callRecursive(name: string, vars: string, copies: number): string;
-  callReturned(name: string, value: string | undefined, to: string | undefined): string;
+  /** A recursão passou por outra função: by chamou name, que já estava na pilha. */
+  callRecursiveVia(name: string, by: string, vars: string, copies: number): string;
+  callReturned(name: string | undefined, value: string | undefined, to: string | undefined): string;
+  /** A chamada acabou e a mesma função foi chamada de novo, no mesmo lugar (o callback do map). */
+  callAgain(name: string | undefined, value: string | undefined, vars: string): string;
+  /** A função pausou num yield ou num await, sem terminar. */
+  callPaused(name: string | undefined, by: 'yield' | 'await'): string;
+  callSwitched(name: string | undefined, by: 'yield' | 'await', vars: string): string;
+  callResumed(name: string | undefined, vars: string): string;
+  /** Muitas chamadas entraram ou saíram num passo só. */
+  callsStarted(count: number, top: string | undefined, vars: string): string;
+  callsEnded(count: number): string;
+  classBodyEntered(name: string): string;
+  classBodyEnded(name: string): string;
+  /** Os campos ou a parte static que a classe prepara sozinha. */
+  classSetupEntered(what: 'fields' | 'statics', owner: string | undefined): string;
+  classSetupEnded(what: 'fields' | 'statics', owner: string | undefined): string;
+  itemsEntered: string;
+  itemsEnded: string;
+  moduleEntered(file: string): string;
+  moduleEnded(file: string): string;
   /** A função parada chegou ao return e já sabe o que vai devolver. */
-  callReturning(name: string, value: string): string;
+  callReturning(name: string | undefined, value: string): string;
   /** Uma chamada inteira aconteceu dentro do passo (F10 por cima dela). */
   callGaveBack(name: string, value: string): string;
   callPolymorphic(method: string, owner: string, base: string): string;
@@ -272,12 +293,39 @@ const pt: Messages = {
   handledJump: (line, name) =>
     `A linha ${line} deu erro, e o programa pulou direto para o catch: o resto do try não rodou. O erro ficou guardado em ${name}, e o programa continua.`,
   callEntered: (name, vars) =>
-    `O programa entrou na função ${name}${vars ? `, com ${vars}` : ''}. Quem chamou fica esperando ela terminar.`,
+    `O programa entrou ${name ? `na função ${name}` : 'numa função sem nome'}${vars ? `, com ${vars}` : ''}. Quem chamou fica esperando ela terminar.`,
   callRecursive: (name, vars, copies) =>
     `${name} chamou ${name} de novo (recursão)${vars ? `, agora com ${vars}` : ''}. Há ${copies} chamadas de ${name} na pilha, cada uma com as próprias variáveis.`,
+  callRecursiveVia: (name, by, vars, copies) =>
+    `${by} chamou ${name}, que já estava na pilha (recursão)${vars ? `, agora com ${vars}` : ''}. Há ${copies} chamadas de ${name} na pilha, cada uma com as próprias variáveis.`,
   callReturned: (name, value, to) =>
-    `${name} terminou${value !== undefined ? ` e devolveu ${value}` : ''}. ${to ? `A chamada de ${to}` : 'Quem chamou'} continua de onde parou.`,
-  callReturning: (name, value) => `${name} chegou ao return: vai devolver ${value} para quem chamou.`,
+    `${name ?? 'A função sem nome'} terminou${value !== undefined ? ` e devolveu ${value}` : ''}. ${to ? `A chamada de ${to}` : 'Quem chamou'} continua de onde parou.`,
+  callAgain: (name, value, vars) =>
+    `${name ?? 'A função sem nome'} terminou${value !== undefined ? ` e devolveu ${value}` : ''}. O programa entrou nela de novo${vars ? `, agora com ${vars}` : ''}.`,
+  callPaused: (name, by) =>
+    by === 'yield'
+      ? `${name ?? 'A função sem nome'} entregou um valor com yield e pausou: ela continua dali quando pedirem o próximo.`
+      : `${name ?? 'A função sem nome'} chegou a um await e pausou: ela continua dali quando a espera acabar, e enquanto isso o resto do programa anda.`,
+  callSwitched: (name, by, vars) =>
+    `${name ?? 'A função sem nome'} ${by === 'yield' ? 'entregou um valor com yield' : 'chegou a um await'} e pausou. Agora anda outra chamada ${name ? `de ${name}` : 'dela'}${vars ? `, com ${vars}` : ''}.`,
+  callResumed: (name, vars) => `${name ?? 'A função sem nome'} voltou a rodar de onde tinha pausado${vars ? `, com ${vars}` : ''}.`,
+  callsStarted: (count, top, vars) =>
+    `${count} chamadas começaram desde a última parada. A que está rodando é ${top ?? 'uma função sem nome'}${vars ? `, com ${vars}` : ''}.`,
+  callsEnded: (count) => `${count} chamadas terminaram de uma vez. Quem chamou continua de onde parou.`,
+  classBodyEntered: (name) =>
+    `O programa está montando a classe ${name}: as linhas soltas dela rodam agora, e o código de cada método só roda quando ele for chamado.`,
+  classBodyEnded: (name) => `A classe ${name} ficou pronta.`,
+  classSetupEntered: (what, owner) =>
+    what === 'fields'
+      ? `O programa está criando os campos ${owner ? `de ${owner}` : 'do objeto'} que a classe já traz com valor.`
+      : `O programa está preparando a parte static ${owner ? `de ${owner}` : 'da classe'}: ela roda uma vez só, antes de a classe ser usada.`,
+  classSetupEnded: (what, owner) =>
+    what === 'fields' ? `Os campos ${owner ? `de ${owner}` : 'do objeto'} foram criados.` : `A parte static ${owner ? `de ${owner}` : 'da classe'} ficou pronta.`,
+  itemsEntered: 'O programa vai gerar os itens desta linha, um de cada vez.',
+  itemsEnded: 'Acabou a geração dos itens. A linha continua de onde parou.',
+  moduleEntered: (file) => `O programa começou a rodar o arquivo ${file}, que foi importado.`,
+  moduleEnded: (file) => `O arquivo ${file} terminou de rodar. Quem importou continua de onde parou.`,
+  callReturning: (name, value) => `${name ?? 'A função sem nome'} chegou ao return: vai devolver ${value} para quem chamou.`,
   callGaveBack: (name, value) => `A chamada de ${name} rodou inteira neste passo e devolveu ${value}.`,
   callPolymorphic: (method, owner, base) =>
     `O objeto é um ${owner}, então rodou o ${method} de ${owner}, e não o de ${base}: cada classe pode ter a sua versão do mesmo método (polimorfismo).`,
@@ -455,12 +503,38 @@ const en: Messages = {
   handledJump: (line, name) =>
     `Line ${line} raised an error, and the program jumped straight to the catch: the rest of the try did not run. The error is stored in ${name}, and the program goes on.`,
   callEntered: (name, vars) =>
-    `The program entered the function ${name}${vars ? `, with ${vars}` : ''}. The caller waits for it to finish.`,
+    `The program entered ${name ? `the function ${name}` : 'an unnamed function'}${vars ? `, with ${vars}` : ''}. The caller waits for it to finish.`,
   callRecursive: (name, vars, copies) =>
     `${name} called ${name} again (recursion)${vars ? `, now with ${vars}` : ''}. There are ${copies} calls of ${name} on the stack, each with its own variables.`,
+  callRecursiveVia: (name, by, vars, copies) =>
+    `${by} called ${name}, which was already on the stack (recursion)${vars ? `, now with ${vars}` : ''}. There are ${copies} calls of ${name} on the stack, each with its own variables.`,
   callReturned: (name, value, to) =>
-    `${name} finished${value !== undefined ? ` and returned ${value}` : ''}. ${to ? `The call of ${to}` : 'The caller'} continues where it stopped.`,
-  callReturning: (name, value) => `${name} reached the return: it will give ${value} back to the caller.`,
+    `${name ?? 'The unnamed function'} finished${value !== undefined ? ` and returned ${value}` : ''}. ${to ? `The call of ${to}` : 'The caller'} continues where it stopped.`,
+  callAgain: (name, value, vars) =>
+    `${name ?? 'The unnamed function'} finished${value !== undefined ? ` and returned ${value}` : ''}. The program entered it again${vars ? `, now with ${vars}` : ''}.`,
+  callPaused: (name, by) =>
+    by === 'yield'
+      ? `${name ?? 'The unnamed function'} handed over a value with yield and paused: it continues from there when the next one is requested.`
+      : `${name ?? 'The unnamed function'} reached an await and paused: it continues from there when the wait is over, and meanwhile the rest of the program runs.`,
+  callSwitched: (name, by, vars) =>
+    `${name ?? 'The unnamed function'} ${by === 'yield' ? 'handed over a value with yield' : 'reached an await'} and paused. Now another call of ${name ?? 'it'} is running${vars ? `, with ${vars}` : ''}.`,
+  callResumed: (name, vars) => `${name ?? 'The unnamed function'} is running again from where it had paused${vars ? `, with ${vars}` : ''}.`,
+  callsStarted: (count, top, vars) =>
+    `${count} calls started since the last stop. The one running is ${top ?? 'an unnamed function'}${vars ? `, with ${vars}` : ''}.`,
+  callsEnded: (count) => `${count} calls finished at once. The caller continues where it stopped.`,
+  classBodyEntered: (name) =>
+    `The program is building the class ${name}: its loose lines run now, and the code of each method only runs when it is called.`,
+  classBodyEnded: (name) => `The class ${name} is ready.`,
+  classSetupEntered: (what, owner) =>
+    what === 'fields'
+      ? `The program is creating the fields of ${owner ?? 'the object'} that the class already gives a value to.`
+      : `The program is preparing the static part of ${owner ?? 'the class'}: it runs only once, before the class is used.`,
+  classSetupEnded: (what, owner) => (what === 'fields' ? `The fields of ${owner ?? 'the object'} were created.` : `The static part of ${owner ?? 'the class'} is ready.`),
+  itemsEntered: 'The program will generate the items of this line, one at a time.',
+  itemsEnded: 'The items are all generated. The line continues where it stopped.',
+  moduleEntered: (file) => `The program started running the file ${file}, which was imported.`,
+  moduleEnded: (file) => `The file ${file} finished running. Whoever imported it continues where it stopped.`,
+  callReturning: (name, value) => `${name ?? 'The unnamed function'} reached the return: it will give ${value} back to the caller.`,
   callGaveBack: (name, value) => `The call of ${name} ran entirely in this step and returned ${value}.`,
   callPolymorphic: (method, owner, base) =>
     `The object is a ${owner}, so ${owner}'s ${method} ran, not ${base}'s: each class can have its own version of the same method (polymorphism).`,

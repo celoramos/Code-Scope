@@ -54,8 +54,14 @@
   background: color-mix(in srgb, var(--cs-active) 12%, var(--cs-cell-bg));
 }
 
-.call-frame.is-program {
+.call-frame.is-program,
+.call-frame.is-more {
   border-style: dashed;
+}
+
+.call-frame.is-more {
+  color: var(--cs-muted);
+  font-size: var(--cs-small);
 }
 
 .call-head {

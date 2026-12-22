@@ -361,3 +361,38 @@ describe('nomes com acento no texto do painel', () => {
     assert.deepEqual(panel.errors, []);
   });
 });
+
+describe('pilha de chamadas no painel', () => {
+  const at = (n: number, extra: Partial<Snapshot> = {}): Snapshot => {
+    const all = [{ name: '<module>', line: 6, program: true, vars: [] }, ...Array.from({ length: n }, (_, i) => ({ name: 'fat', line: 4, vars: [{ name: 'n', value: String(40 - i) }] }))];
+    const cut = Math.max(0, all.length - 12);
+    return { file: '/f.py', line: 2, arrays: [], pointers: [], calls: all.slice(cut), ...(cut ? { callsBelow: { total: cut, functions: cut - 1, same: { fat: cut - 1 } } } : {}), ...extra };
+  };
+  const text = (doc: Document, sel: string) => [...doc.querySelectorAll(sel)].map((e) => e.textContent);
+
+  it('conta a pilha inteira e avisa das chamadas que não cabem', () => {
+    const p = openPanel();
+    p.stop(at(20));
+    p.stop(at(21));
+    assert.deepEqual(text(p.doc, '#calls-count'), ['21 chamadas']);
+    assert.deepEqual(text(p.doc, '.call-frame.is-more'), ['mais 9 chamadas esperando embaixo']);
+    // Só a chamada nova desce no topo.
+    assert.equal(p.doc.querySelectorAll('.call-frame.is-entering').length, 1);
+    assert.ok(p.doc.querySelector('.call-frame.is-current.is-entering'));
+    assert.deepEqual(p.errors, []);
+  });
+
+  it('trinta chamadas que acabam juntas não viram trinta cartões saindo', () => {
+    const p = openPanel();
+    p.stop(at(30));
+    p.stop(at(1));
+    assert.ok(p.doc.querySelectorAll('.call-frame.is-leaving').length <= 3);
+  });
+
+  it('função sem nome, corpo de classe e arquivo importado têm rótulo', () => {
+    const p = openPanel();
+    const program = { name: '<module>', line: 1, program: true, fn: 'main.py', vars: [] };
+    p.stop({ file: '/f.py', line: 2, arrays: [], pointers: [], calls: [program, { name: '<lambda>', kind: 'anonymous', line: 1, vars: [] }, { name: '<genexpr>', kind: 'items', line: 1, vars: [] }, { name: 'No', kind: 'class', line: 1, vars: [] }, { ...program, fn: 'no.py' }] });
+    assert.deepEqual(text(p.doc, '.call-frame .call-name'), ['arquivo no.py', 'classe No', 'itens da linha', 'função sem nome', 'código principal']);
+  });
+});

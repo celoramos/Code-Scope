@@ -153,7 +153,7 @@ function render(frame) {
   renderDetails(frame.details);
   renderCompare(frame.compare);
   renderError(frame.error);
-  renderCalls(s.calls ?? [], frame.calls ?? []);
+  renderCalls(s.calls ?? [], frame.calls ?? [], s.callsBelow);
   renderCallTree(frame.callTree);
   renderVars(s.pointers, s.scalars ?? [], frame.changes, arrowNames, frame.shadows);
   renderTrace(frame.trace, frame.step);

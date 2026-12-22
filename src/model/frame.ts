@@ -1,5 +1,5 @@
 import { checkExercise, type ExerciseView } from './annotations';
-import { callChanges, describeCall, polymorphismNote, returnNote, type CallChange } from './calls';
+import { callChanges, describeCalls, returnNote, type CallChange } from './calls';
 import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
 import { diff, type Change } from './diff';
@@ -116,7 +116,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
   const error = explainError(snapshot, options.language) ?? (switched ? undefined : explainHandled(prev, snapshot, options.language));
   let explanation: string[] = [];
   if (options.beginnerMode && switched) {
-    explanation = calls.flatMap((c) => [describeCall(c, options.language), polymorphismNote(c, snapshot.classes, options.language)].filter(isText));
+    explanation = describeCalls(calls, snapshot.classes, options.language);
   } else if (options.beginnerMode) {
     const heapNotes = prev
       ? [...explainHeap(prev, snapshot, options.language), ...scopeNotes(prev, snapshot, options.language), ...numberNotes(prev, snapshot, options.language), ...mutationNotes(prev, snapshot, options.language), ...setNotes(prev, snapshot, options.language), ...graphNotes(prev, snapshot, options.language), ...priorityNotes(prev, snapshot, options.language)]

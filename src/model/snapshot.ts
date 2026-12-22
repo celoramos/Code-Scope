@@ -125,6 +125,8 @@ export interface Snapshot {
   condition?: ConditionInfo;
   /** Onde fica o corpo do if ou do laço da linha parada. */
   block?: Block;
+  /** O que há na pilha embaixo de calls, quando ela não coube. */
+  callsBelow?: CallsBelow;
   /** Erro que um catch capturou e guardou numa variável (o "e"). */
   caught?: { name: string; type: string; message?: string };
   /** Classes do arquivo: de quem herdam e que métodos escrevem. */
@@ -150,8 +152,34 @@ export interface CallFrame {
   owner?: string;
   /** Código de fora de qualquer função (o "<module>" do Python). */
   program?: boolean;
+  /**
+   * Qual função é, quando o nome não basta: duas classes têm __init__, e o Java tem busca(v, x)
+   * e busca(v, x, i). No código de fora das funções, o nome do arquivo.
+   */
+  fn?: string;
+  /** O que está rodando, quando não é uma função com nome. */
+  kind?: CallKind;
+  /** Nomes de vars que são desta chamada, na ordem dos parâmetros: sem as variáveis de fora e, no começo dela, sem as que ainda não existem. */
+  args?: string[];
+  /** A função já tinha rodado um pedaço e pausado (yield, await) antes desta parada. */
+  resumed?: true;
   /** Variáveis simples da chamada, já como texto. */
   vars: Scalar[];
+}
+
+/**
+ * anonymous: arrow, lambda; class: o corpo de uma class do Python; fields e statics: os campos e
+ * a parte static que a linguagem prepara sozinha; items: a conta (x for x in v) do Python.
+ */
+export type CallKind = 'anonymous' | 'class' | 'fields' | 'statics' | 'items';
+
+/** Chamadas que esperam embaixo das que o painel leu: a recursão funda tem centenas. */
+export interface CallsBelow {
+  total: number;
+  /** Sem o código de fora das funções. */
+  functions: number;
+  /** Quantas de cada função (pela fn, ou pelo nome). */
+  same: Record<string, number>;
 }
 
 export interface ExceptionInfo {

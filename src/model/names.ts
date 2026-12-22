@@ -16,3 +16,8 @@ export const NAME_START = '(?<![\\p{L}\\p{N}_$])';
 
 /** No lugar de \b depois de um nome. */
 export const NAME_END = '(?![\\p{L}\\p{N}_$])';
+
+/** O nome aparece no código, inteiro? */
+export function usesName(code: string, name: string): boolean {
+  return new RegExp(`${NAME_START}${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${NAME_END}`, 'u').test(code);
+}

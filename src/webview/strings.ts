@@ -105,6 +105,15 @@ export interface PanelStrings {
     | 'returned'
     | 'finished'
     | 'callRunning'
+    | 'callsBelow'
+    | 'callsBelowOne'
+    | 'paused'
+    | 'unnamedFunction'
+    | 'itemsFrame'
+    | 'classFrame'
+    | 'fieldsFrame'
+    | 'staticsFrame'
+    | 'moduleFrame'
     | 'sameArray'
     | 'pointsToNull'
     | 'linkedTitle'
@@ -288,6 +297,15 @@ const pt: PanelStrings = {
     returned: 'devolveu {0}',
     finished: 'terminou',
     callRunning: 'rodando',
+    callsBelow: 'mais {0} chamadas esperando embaixo',
+    callsBelowOne: 'mais 1 chamada esperando embaixo',
+    paused: 'pausou',
+    unnamedFunction: 'função sem nome',
+    itemsFrame: 'itens da linha',
+    classFrame: 'classe {0}',
+    fieldsFrame: 'campos {0}',
+    staticsFrame: 'static {0}',
+    moduleFrame: 'arquivo {0}',
     sameArray: 'o mesmo array',
     pointsToNull: 'não aponta para nenhum objeto (null)',
     linkedTitle: 'Lista ligada de {0}',
@@ -470,6 +488,15 @@ const en: PanelStrings = {
     returned: 'returned {0}',
     finished: 'finished',
     callRunning: 'running',
+    callsBelow: '{0} more calls waiting below',
+    callsBelowOne: '1 more call waiting below',
+    paused: 'paused',
+    unnamedFunction: 'unnamed function',
+    itemsFrame: 'items of the line',
+    classFrame: 'class {0}',
+    fieldsFrame: '{0} fields',
+    staticsFrame: '{0} static',
+    moduleFrame: 'file {0}',
     sameArray: 'the same array',
     pointsToNull: 'points to no object (null)',
     linkedTitle: 'Linked list of {0}',

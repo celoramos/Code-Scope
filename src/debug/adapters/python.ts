@@ -48,6 +48,20 @@ export function cleanRepr(text: string): string {
   return text.replace(/<(?:[\w.]+\.)?([\p{L}_][\p{L}\p{N}_]*) object at 0x[0-9a-fA-F]+>/gu, '$1');
 }
 
+/**
+ * Endereço de memória e módulo no texto de funções, classes e geradores: "<function
+ * contador.<locals>.mais at 0x000001BB9588B240>" vira "<function mais>". O objeto comum
+ * ("<__main__.No object at 0x...>") fica como veio, porque o endereço é a identidade dele.
+ */
+export function cleanCallables(text: string): string {
+  if (!text.includes('<')) return text;
+  return text
+    .replace(/<(function|(?:async_)?generator object|coroutine object) ((?:<locals>|<lambda>|<genexpr>|[^<>\s])+) at 0x[0-9a-fA-F]+>/g, (_, kind: string, name: string) => `<${kind} ${name.replace(/^.*<locals>\./, '')}>`)
+    .replace(/<bound method ((?:<locals>|[^<>\s])+) of (?:<[^<>]*>|[^<>]*)>/g, (_, name: string) => `<bound method ${name.replace(/^.*<locals>\./, '')}>`)
+    .replace(/<(built-in method \w+) of [^<>]* at 0x[0-9a-fA-F]+>/g, '<$1>')
+    .replace(/<class '(?:[^'<>]|<locals>)*?([\p{L}\p{N}_]+)'>/gu, "<class '$1'>");
+}
+
 /** Filhos que o debugpy acrescenta a uma coleção e que não são itens dela. */
 function notAnItem(c: DapVariable): boolean {
   return /^(special|function|class) variables$/.test(c.name) || c.name === 'len()' || c.name.startsWith('Too large to show') || c.value.startsWith('<bound method ');
@@ -58,6 +72,9 @@ export const pythonAdapter: LanguageAdapter = {
   label: 'Python',
   debugTypes: ['debugpy', 'python'],
   extensions: ['.py'],
+
+  normalize: (vars) =>
+    vars.map((v) => (v.type === 'str' || !(v.value.includes('<') || v.name.includes('<')) ? v : { ...v, name: v.name.startsWith("'") ? v.name : cleanCallables(v.name), value: cleanCallables(v.value) })),
 
   localScopes(scopes) {
     const locals = scopes.filter((s) => /^locals?$/i.test(s.name));
