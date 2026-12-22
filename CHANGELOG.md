@@ -41,6 +41,7 @@
 - Laços encaixados na mesma linha (`for (...) for (...)`), `while` dentro de uma arrow e `do ... while` têm a condição e o caminho certos.
 - C: o tamanho de `malloc(leTamanho() * sizeof(int))` não é mais perguntado ao programa, porque isso chamava `leTamanho()` de novo a cada passo. O vetor aparece como ponteiro.
 - IntelliJ: o plugin deixa de usar APIs que a plataforma marcou para remoção (`SimpleListCellRenderer.create`, `ReadAction.compute`), para continuar abrindo nas próximas versões da IDE.
+- Python: os valores que sumiam do painel aparecem. `Queue`, `LifoQueue` e `PriorityQueue` mostram os itens, como fila, pilha e fila de prioridade; `array.array` mostra as posições; iterador, gerador, `Match`, `Thread`, `Lock` e arquivo aparecem pelo nome, sem endereço de memória nem caminho. A função ou a classe guardada com outro nome (`op = soma`, `c = contador()`) e a que está dentro de uma lista também aparecem.
 
 ## 0.9.2
 

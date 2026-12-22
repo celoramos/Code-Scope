@@ -90,3 +90,39 @@ export function libraryModules(source: string, maps: Snapshot['maps'] = []): Set
   const names = new Set([...source.matchAll(REQUIRED), ...source.matchAll(IMPORTED)].map((m) => m[1]));
   return new Set(maps.filter((m) => names.has(m.name) && m.entries.some((e) => FUNCTION_ENTRY.test(e.value))).map((m) => m.name));
 }
+
+const LISTED = (list: string) =>
+  list
+    .replace(/[(){}\\\r\n]/g, ' ')
+    .split(',')
+    .map((p) => p.trim().split(/\s+as\s+|\s*:\s*/).pop() ?? '')
+    .filter(Boolean);
+
+/**
+ * Funções e classes que o arquivo escreve ou importa: o painel mostra dados, e o código delas já está
+ * no editor. Vale também para a decorada (@cache), que o debugger mostra como um objeto da biblioteca.
+ */
+export function definedFunctions(source: string, python: boolean): Set<string> {
+  const all = (re: RegExp) => [...source.matchAll(re)].map((m) => m[1]);
+  if (python) {
+    return new Set([
+      ...all(new RegExp(`^[ \\t]*(?:async\\s+)?(?:def|class)\\s+(${IDENT})`, 'gmu')),
+      ...all(new RegExp(`${NAME_START}(${IDENT})\\s*(?::[^=\\n]+)?=\\s*lambda\\b`, 'gu')),
+      ...all(/^[ \t]*from\s+\S+\s+import\s+(\([^)]*\)|.*)/gm).flatMap(LISTED),
+      ...all(/^[ \t]*import\s+(.*)/gm).flatMap(LISTED),
+    ]);
+  }
+  return new Set([
+    ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(?:function\\s*\\*?|class)\\s+(${IDENT})`, 'gu')),
+    ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(${IDENT})\\s*(?::[^=;\\n]+)?=\\s*(?:async\\s*)?(?:function\\b|class\\b|(?:\\((?:[^()]|\\([^()]*\\))*\\)|${IDENT})\\s*(?::[^=;\\n]+)?=>)`, 'gu')),
+    ...all(/(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?(?:require|import)\s*\(/g).flatMap(LISTED),
+    ...all(/\bimport\s*(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\b/g).flatMap(LISTED),
+  ]);
+}
+
+/** Tira do passo as funções que o arquivo define; a guardada com outro nome (op = soma) fica. */
+export function dropDefinitions(s: Snapshot, source: string, python: boolean): void {
+  if (!s.scalars?.some((v) => v.callable || v.value.startsWith('<'))) return;
+  const names = definedFunctions(source, python);
+  s.scalars = s.scalars.filter((v) => !names.has(v.name) || !(v.callable || (python && v.value.startsWith('<'))));
+}

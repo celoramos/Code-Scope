@@ -34,7 +34,7 @@ export type VariableShape =
   /** Inteiro que pode servir de índice (i, j, inicio...). */
   | { kind: 'integer'; value: number }
   /** Qualquer outro valor simples: texto, booleano, número com vírgula, caractere. */
-  | { kind: 'scalar'; value: string }
+  | { kind: 'scalar'; value: string; /** É uma função ou uma classe guardada na variável. */ callable?: true }
   /** Objetos, funções, módulos: ainda não desenhamos. */
   | { kind: 'skip' };
 
@@ -173,6 +173,12 @@ export interface LanguageAdapter {
    * verdade no filho "value": o texto de fora ("Array(2)", "No") não diz o que ele guarda.
    */
   wrappedItem?(child: DapVariable): boolean;
+  /** Filho que não é variável: um grupo delas (o debugpy põe as funções em "function variables"). */
+  variableGroup?(v: DapVariable): boolean;
+  /** A variável é a própria função ou classe, com o nome dela, e não um valor guardado. */
+  isOwnName?(v: DapVariable): boolean;
+  /** Objeto que é só a embalagem de uma lista (queue.Queue): os campos em que ela pode estar e o que ela é. */
+  heldList?(v: DapVariable): { fields: string[]; role: 'queue' | 'stack' | 'heap' } | undefined;
 }
 
 export interface MapEntry {

@@ -127,7 +127,11 @@ export async function collectSnapshot(
   const elements: Record<string, DapVariable[]> = {};
   let caught: Snapshot['caught'];
   const lengths = adapter.pointerSequence ? await opts.pointerLengths?.(file, frame.line).catch(() => undefined) : undefined;
-  for (const v of locals) {
+  for (const local of locals) {
+    // Queue do Python: o que interessa é a lista que ela guarda.
+    const held = adapter.heldList?.(local);
+    const list = held && (await variables(session, local.variablesReference)).find((c) => held.fields.includes(c.name));
+    const v = list ? { ...list, name: local.name } : local;
     // Ponteiro que o código diz ser array: lido como array, com o tamanho que o programa tem agora.
     const length = lengths?.get(v.name);
     const pointer = length !== undefined ? adapter.pointerSequence?.(v, length) : undefined;
@@ -164,7 +168,7 @@ export async function collectSnapshot(
     switch (shape.kind) {
       case 'empty-list':
         // Lista recém-criada: aparece vazia, para o aluno ver ela nascer antes do primeiro add.
-        if (arrays.length < limits.maxArrays) arrays.push({ name: v.name, values: [], length: 0, kind: shape.collection ?? 'list' });
+        if (arrays.length < limits.maxArrays) arrays.push({ name: v.name, values: [], length: 0, kind: held?.role ?? shape.collection ?? 'list' });
         break;
       case 'sequence': {
         if (arrays.length >= limits.maxArrays) break;
@@ -181,6 +185,7 @@ export async function collectSnapshot(
           array.kind = shape.role.role;
           if (shape.role.topFirst) array.values.reverse();
         }
+        if (held) array.kind = held.role;
         arrays.push(array);
         arrayVars.push({ array, v });
         elements[v.name] = children.slice(0, 3);
@@ -195,7 +200,8 @@ export async function collectSnapshot(
         pointers.push({ name: v.name, value: shape.value });
         break;
       case 'scalar':
-        scalars.push({ name: v.name, value: clip(shape.value) });
+        if (!shape.callable) scalars.push({ name: v.name, value: clip(shape.value) });
+        else if (!adapter.isOwnName?.(v)) scalars.push({ name: v.name, value: clip(shape.value), callable: true });
         break;
     }
   }
@@ -300,6 +306,12 @@ async function restOfStack(session: Session, threadId: number, first: DapStackFr
 /** Variáveis mostradas em cada chamada que não é a atual. */
 const MAX_CALL_VARS = 6;
 
+/** Variáveis que o debugger deixou dentro de grupos, ao lado das outras. */
+async function grouped(session: Session, adapter: LanguageAdapter, found: DapVariable[]): Promise<DapVariable[]> {
+  const groups = found.filter((v) => adapter.variableGroup?.(v));
+  return (await Promise.all(groups.map((g) => variables(session, g.variablesReference)))).flat();
+}
+
 /** Variáveis locais de um quadro, juntando os escopos que a linguagem divide. */
 async function readLocals(
   session: Session,
@@ -313,7 +325,8 @@ async function readLocals(
   const hidden: DapVariable[] = [];
   const seenNames = new Set<string>();
   for (const scope of adapter.localScopes(scopes)) {
-    for (const v of await variables(session, scope.variablesReference)) {
+    const found = await variables(session, scope.variablesReference);
+    for (const v of [...found, ...(await grouped(session, adapter, found))]) {
       // O escopo mais interno vem primeiro e esconde o de fora, como no próprio código.
       if (seenNames.has(v.name)) {
         hidden.push(v);
@@ -393,6 +406,9 @@ function isModuleFrame(scopes: DapScope[], locals: DapVariable[]): boolean {
 
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 
+/** Função só entra na linha de uma chamada quando foi passada para ela: a que o corpo cria não é dado. */
+const passed = (v: Scalar, place: FunctionPlace | undefined) => !v.callable || (place !== undefined && isParameter(place, v.name));
+
 async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames: DapStackFrame[], top: Snapshot, ctx: CallContext): Promise<{ calls: CallFrame[]; below?: CallsBelow }> {
   const { userTypes } = ctx;
   const end = stackFrames.findIndex((f) => !isUserFrame(f));
@@ -423,7 +439,7 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
     if (k === 0) {
       own = new Set(ctx.locals.map((v) => v.name));
       if (program && name !== '<module>' && !isModuleFrame(ctx.scopes, ctx.locals)) [program, kind] = [false, 'anonymous'];
-      vars = [...top.pointers.map((p) => ({ name: p.name, value: String(p.value) })), ...(top.scalars ?? [])];
+      vars = [...top.pointers.map((p) => ({ name: p.name, value: String(p.value) })), ...(top.scalars ?? []).filter((v) => passed(v, place))];
       // No Python o nome não traz a classe; o tipo do self traz.
       const self = top.refs?.find((r) => r.name === 'self' || r.name === 'this');
       owner = top.heap?.find((o) => o.id === self?.ref)?.type ?? owner;
@@ -435,7 +451,7 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
       vars = [];
       for (const v of locals.filter((x) => !adapter.returnValue?.(x))) {
         if (vars.length >= MAX_CALL_VARS) break;
-        vars.push(...(await summarizeCall(session, adapter, v, f.id, userTypes)));
+        vars.push(...(await summarizeCall(session, adapter, v, f.id, userTypes)).filter((x) => passed(x, place)));
       }
       const self = locals.find((v) => v.name === 'self' || v.name === 'this');
       const shape = self ? adapter.shape(self) : undefined;
@@ -575,7 +591,7 @@ function summarize(adapter: LanguageAdapter, v: DapVariable): Scalar[] {
     case 'integer':
       return [{ name: v.name, value: String(shape.value) }];
     case 'scalar':
-      return [{ name: v.name, value: shape.value }];
+      return [{ name: v.name, value: shape.value, ...(shape.callable ? { callable: true as const } : {}) }];
     // Sem abrir, o tamanho não vai entre colchetes: "[3]" seria lido como um array com o 3 dentro,
     // e "{3}" como um conjunto.
     case 'sequence':
@@ -650,6 +666,10 @@ async function readSequence(
   // Coleções grandes podem vir agrupadas em "[0..99]"; o primeiro grupo basta.
   const group = children.find((c) => isRangeGroup(c.name));
   if (group) children = await variables(session, group.variablesReference);
+
+  // Lista de funções: o debugpy tira essas posições da lista e põe no grupo das funções.
+  const reported = adapter.variableGroup ? adapter.reportedSize?.(children) : undefined;
+  if (reported !== undefined && children.filter((c) => adapter.elementIndex(c.name) !== undefined).length < Math.min(reported, max)) children = [...children, ...(await grouped(session, adapter, children))];
 
   const indices = children.map((c) => adapter.elementIndex(c.name)).filter((i) => i !== undefined);
   const length = adapter.reportedSize?.(children) ?? shape.length ?? (indices.length > 0 ? Math.max(...indices) + 1 : 0);

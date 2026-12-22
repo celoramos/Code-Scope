@@ -1,6 +1,7 @@
 import type { DapVariable } from '../dap';
 import { IDENT, NAME_END, NAME_START } from '../../model/names';
 import { asInteger, methodsCalledOn, numericIndex, type CollectionRole, type LanguageAdapter, type VariableShape } from './adapter';
+import { heldList, isCallable, isGroup, isOwnName, opaqueText } from './pythonValues';
 
 /*
  * Python pelo debugpy (extensão ms-python.debugpy). Formatos observados no
@@ -47,7 +48,7 @@ export function pythonRole(source: string, name: string): CollectionRole | undef
 }
 
 /** Tipos com filhos que não são objetos de uma classe do aluno. */
-const NOT_OBJECTS = new Set(['function', 'builtin_function_or_method', 'method', 'module', 'type', 'generator', 'coroutine', 'range', 'bytes', 'bytearray']);
+const NOT_OBJECTS = new Set(['function', 'builtin_function_or_method', 'method', 'module', 'type', 'generator', 'coroutine', 'async_generator', 'memoryview', 'range', 'bytes', 'bytearray']);
 
 /**
  * Repr padrão de um objeto dentro de outro texto ("[<__main__.Ponto object at 0x7f...>]", a chave de
@@ -110,18 +111,28 @@ export const pythonAdapter: LanguageAdapter = {
       return n !== undefined ? { kind: 'integer', value: n } : { kind: 'scalar', value: v.value };
     }
     if (v.type && SCALARS.has(v.type)) return { kind: 'scalar', value: v.value };
+    if (isCallable(v)) return { kind: 'scalar', value: v.value, callable: true };
     const obj = PY_OBJECT.exec(v.value);
     if (obj && v.variablesReference > 0) return { kind: 'object', type: obj[1].split('.').pop() ?? obj[1], id: obj[2].toLowerCase() };
     const member = /^<([\p{L}\p{N}_]+\.[\p{L}\p{N}_]+): .*>$/u.exec(v.value);
     if (member && v.type && member[1].startsWith(`${v.type}.`)) return { kind: 'scalar', value: member[1] };
     // dataclass e __repr__ próprio trocam o texto, então o endereço some do valor; quem compara é "is".
     if (v.variablesReference > 0 && v.type && !NOT_OBJECTS.has(v.type)) return { kind: 'object', type: v.type };
-    return { kind: 'skip' };
+    // Iterador, gerador, trava: não há o que abrir, mas a variável existe.
+    return v.type !== 'module' && v.value.startsWith('<') ? { kind: 'scalar', value: opaqueText(v.value) } : { kind: 'skip' };
   },
 
   // Objeto de biblioteca com repr legível (Decimal('1.10'), datetime.date(2026, 1, 1), Fraction(1, 3)):
-  // o próprio repr. O repr padrão (<random.Random object at 0x...>) não diz nada e fica de fora.
-  libraryText: async (v) => (v.value.startsWith('<') ? undefined : v.value),
+  // o próprio repr. Do repr padrão (<random.Random object at 0x...>) fica o nome da classe.
+  libraryText: async (v) => (v.value.startsWith('<') ? opaqueText(v.value) : v.value),
+  variableGroup: isGroup,
+  isOwnName,
+  heldList,
+  indirectSequence(v) {
+    if (v.type !== 'array' || !v.value.startsWith('array(')) return undefined;
+    const name = v.evaluateName ?? v.name;
+    return { length: `len(${name})`, items: (count) => `(${name})[:${count}].tolist()` };
+  },
 
   // "special variables", "function variables", "class variables" e "len()" são do debugpy.
   objectFields: (fields) => fields.filter((f) => !/^(special|function|class) variables$/.test(f.name) && f.name !== 'len()'),

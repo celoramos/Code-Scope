@@ -11,7 +11,7 @@ import { parseClasses } from '../model/classes';
 import { walkedBy } from '../model/graph';
 import { indexNames } from '../model/indexNames';
 import { parseCondition, type Syntax } from '../model/condition';
-import { dropVariables, libraryModules, notYetDeclared } from '../model/declared';
+import { dropDefinitions, dropVariables, libraryModules, notYetDeclared } from '../model/declared';
 import { enclosingFunction } from '../model/enclosing';
 import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
 import { functionAt } from '../model/functionAt';
@@ -116,6 +116,7 @@ export async function collectStep(session: Session, threadId: number | undefined
     dropVariables(snap, notYetDeclared(source.text, snap.line, names));
   }
   if (source && collected.adapter.id === 'javascript') dropVariables(snap, libraryModules(source.text, snap.maps));
+  if (source) dropDefinitions(snap, source.text, collected.adapter.id === 'python');
   // Dicionário de listas pode ser um grafo: na função parada, quem percorre as vizinhas é o nó atual da busca.
   const lists = source ? (snap.maps ?? []).filter((m) => m.entries.some((e) => e.items)) : [];
   if (source && lists.length > 0) {

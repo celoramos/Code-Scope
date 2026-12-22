@@ -90,6 +90,8 @@ export interface Pointer {
 export interface Scalar {
   name: string;
   value: string;
+  /** Uma função ou uma classe guardada na variável. */
+  callable?: true;
 }
 
 export interface Snapshot {
