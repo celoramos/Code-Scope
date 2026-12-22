@@ -6,6 +6,8 @@
 
 export type Language = 'pt' | 'en';
 
+import type { Structure } from './diff';
+
 export type CollectionKind = 'list' | 'stack' | 'queue' | 'deque' | 'heap';
 
 export type ErrorKindName = 'index' | 'null' | 'zero' | 'key' | 'format' | 'recursion' | 'name' | 'type' | 'other';
@@ -44,6 +46,8 @@ export interface Messages {
   arrayCreated(array: string, length: number): string;
   arrayRemoved(array: string): string;
   arrayResized(array: string, from: number, to: number): string;
+  /** O nome aponta para outra lista: a de antes não mudou. */
+  replaced(kind: Structure | 'map', name: string, items: string): string;
 
   pushed(array: string, value: string): string;
   enqueued(array: string, value: string): string;
@@ -206,6 +210,19 @@ function joinList(vs: string[], and: string, more: string): string {
 }
 const ptSize = (rows: number, cols: number) => `${count(rows, 'linha', 'linhas')} e ${count(cols, 'coluna', 'colunas')}`;
 
+const ptOther: Record<Structure | 'map', string> = {
+  array: 'outro array',
+  list: 'outra lista',
+  stack: 'outra pilha',
+  queue: 'outra fila',
+  deque: 'outro deque',
+  heap: 'outra fila de prioridade',
+  matrix: 'outra matriz',
+  set: 'outro conjunto',
+  text: 'outro texto',
+  map: 'outro dicionário',
+};
+
 const pt: Messages = {
   jumped: (line) => `O programa correu até o breakpoint da linha ${line}. O que aparece abaixo é tudo que mudou desde a parada anterior, de uma vez.`,
   skipped: (steps) =>
@@ -234,6 +251,7 @@ const pt: Messages = {
   arrayCreated: (arr, n) => `O array ${arr} foi criado com ${ptPositions(n)}.`,
   arrayRemoved: (arr) => `O array ${arr} saiu de escopo.`,
   arrayResized: (arr, from, to) => `${arr} agora tem ${ptPositions(to)} (antes tinha ${from}).`,
+  replaced: (kind, name, items) => `${name} agora é ${ptOther[kind]}: ${items}.`,
 
   pushed: (arr, v) => `${v} foi empilhado no topo de ${arr}.`,
   enqueued: (arr, v) => `${v} entrou no fim da fila ${arr}.`,
@@ -457,6 +475,7 @@ const en: Messages = {
   arrayCreated: (arr, n) => `The array ${arr} was created with ${enPositions(n)}.`,
   arrayRemoved: (arr) => `The array ${arr} went out of scope.`,
   arrayResized: (arr, from, to) => `${arr} now has ${enPositions(to)} (it had ${from} before).`,
+  replaced: (kind, name, items) => `${name} is now a different ${kind === 'map' ? 'dictionary' : kind}: ${items}.`,
 
   pushed: (arr, v) => `${v} was pushed onto the top of ${arr}.`,
   enqueued: (arr, v) => `${v} joined the back of the queue ${arr}.`,

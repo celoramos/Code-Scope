@@ -1,3 +1,4 @@
+import { rebinds } from './rebind';
 import type { ArrayVar, Snapshot } from './snapshot';
 
 export type Structure = 'array' | 'list' | 'stack' | 'queue' | 'matrix' | 'text' | 'set' | 'deque' | 'heap';
@@ -21,6 +22,8 @@ export type Change =
   | { kind: 'set-add'; array: string; value: string }
   | { kind: 'set-remove'; array: string; value: string }
   | { kind: 'array-added'; array: string; length: number; structure: Structure; cols?: number }
+  /** O nome passou a apontar para outra lista; text são os itens dela. */
+  | { kind: 'array-replaced'; array: string; structure: Structure; text: string }
   | { kind: 'array-removed'; array: string }
   | { kind: 'array-resized'; array: string; from: number; to: number; structure?: Structure }
   | { kind: 'pointer'; name: string; from?: number; to?: number }
@@ -29,6 +32,7 @@ export type Change =
   | { kind: 'map-put'; map: string; key: string; value: string; from?: string }
   | { kind: 'map-remove'; map: string; key: string; value: string }
   | { kind: 'map-added'; map: string; length: number }
+  | { kind: 'map-replaced'; map: string; text: string }
   | { kind: 'map-removed'; map: string };
 
 /**
@@ -41,21 +45,20 @@ export function diff(prev: Snapshot | undefined, next: Snapshot, older?: Snapsho
   const changes: Change[] = [];
   const before = byName(prev.arrays);
   const oldest = older ? byName(older.arrays) : undefined;
+  // Num salto ou num passo não lido, a linha anterior não é a que mudou o nome.
+  const ran = next.jumped || next.skipped ? undefined : prev.code;
 
   for (const arr of next.arrays) {
     const p = before.get(arr.name);
     if (!p) {
       changes.push(added(arr));
-    } else if (arr.kind === 'set' && p.kind === 'set') {
-      changes.push(...setChanges(p, arr));
-    } else if (p.rows && arr.rows) {
-      changes.push(...matrixChanges(p, arr, oldest?.get(arr.name)));
-    } else if (p.length !== arr.length) {
-      // Array não cresce: tamanho diferente é outro array. Só coleções ganham e perdem itens.
-      const list = arr.kind && arr.kind !== 'array' ? listChange(p, arr) : undefined;
-      changes.push(list ?? { kind: 'array-resized', array: arr.name, from: p.length, to: arr.length, ...(arr.kind === 'text' ? { structure: 'text' as const } : {}) });
+      continue;
+    }
+    const inside = changesInside(p, arr, oldest?.get(arr.name));
+    if (inside.length > 0 && arr.kind !== 'text' && rebinds(ran, arr.name, next.file)) {
+      changes.push({ kind: 'array-replaced', array: arr.name, structure: arr.rows ? 'matrix' : (arr.kind ?? 'array'), text: itemsText(arr) });
     } else {
-      changes.push(...completeTwoStepSwaps(arrayChanges(p, arr), oldest?.get(arr.name), arr));
+      changes.push(...inside);
     }
   }
   const after = byName(next.arrays);
@@ -63,8 +66,31 @@ export function diff(prev: Snapshot | undefined, next: Snapshot, older?: Snapsho
     if (!after.has(p.name)) changes.push({ kind: 'array-removed', array: p.name });
   }
 
-  changes.push(...dictionaryChanges(prev, next), ...pointerChanges(prev, next), ...scalarChanges(prev, next));
+  changes.push(...dictionaryChanges(prev, next, ran), ...pointerChanges(prev, next), ...scalarChanges(prev, next));
   return changes;
+}
+
+/** O que mudou dentro da mesma lista, do mesmo conjunto ou da mesma matriz. */
+function changesInside(p: ArrayVar, arr: ArrayVar, oldest: ArrayVar | undefined): Change[] {
+  if (arr.kind === 'set' && p.kind === 'set') return setChanges(p, arr);
+  if (p.rows && arr.rows) return matrixChanges(p, arr, oldest);
+  if (p.length === arr.length) return completeTwoStepSwaps(arrayChanges(p, arr), oldest, arr);
+  // Array não cresce: tamanho diferente é outro array. Só coleções ganham e perdem itens.
+  const list = arr.kind && arr.kind !== 'array' ? listChange(p, arr) : undefined;
+  return [list ?? { kind: 'array-resized', array: arr.name, from: p.length, to: arr.length, ...(arr.kind === 'text' ? { structure: 'text' as const } : {}) }];
+}
+
+/** Itens mostrados na frase de uma lista que tomou o lugar de outra. */
+const MAX_TEXT_ITEMS = 8;
+
+function firstItems(items: string[], length: number): string {
+  const shown = items.slice(0, MAX_TEXT_ITEMS);
+  return `${shown.join(', ')}${length > shown.length ? ', …' : ''}`;
+}
+
+function itemsText(arr: ArrayVar): string {
+  const items = arr.rows ? arr.rows.map((r) => `[${firstItems(r.values, r.length)}]`) : arr.values;
+  return arr.kind === 'set' ? `{${firstItems(items, arr.length)}}` : `[${firstItems(items, arr.length)}]`;
 }
 
 /** Posições alteradas de um mesmo array, juntando pares que trocaram de valor. */
@@ -228,7 +254,7 @@ function byName(arrays: ArrayVar[]): Map<string, ArrayVar> {
 }
 
 /** Chaves que entraram, saíram ou trocaram de valor em cada dicionário. */
-function dictionaryChanges(prev: Snapshot, next: Snapshot): Change[] {
+function dictionaryChanges(prev: Snapshot, next: Snapshot, ran: string | undefined): Change[] {
   const changes: Change[] = [];
   const before = new Map((prev.maps ?? []).map((m) => [m.name, m]));
   for (const m of next.maps ?? []) {
@@ -237,16 +263,22 @@ function dictionaryChanges(prev: Snapshot, next: Snapshot): Change[] {
       changes.push({ kind: 'map-added', map: m.name, length: m.length });
       continue;
     }
+    const inside: Change[] = [];
     const old = new Map(p.entries.map((e) => [e.key, e.value]));
     const now = new Set(m.entries.map((e) => e.key));
     for (const e of m.entries) {
       const was = old.get(e.key);
-      if (was === undefined) changes.push({ kind: 'map-put', map: m.name, key: e.key, value: e.value });
-      else if (was !== e.value) changes.push({ kind: 'map-put', map: m.name, key: e.key, value: e.value, from: was });
+      if (was === undefined) inside.push({ kind: 'map-put', map: m.name, key: e.key, value: e.value });
+      else if (was !== e.value) inside.push({ kind: 'map-put', map: m.name, key: e.key, value: e.value, from: was });
     }
     // Só dá para dizer que uma chave saiu quando o dicionário inteiro foi lido.
     if (p.entries.length === p.length && m.entries.length === m.length) {
-      for (const e of p.entries) if (!now.has(e.key)) changes.push({ kind: 'map-remove', map: m.name, key: e.key, value: e.value });
+      for (const e of p.entries) if (!now.has(e.key)) inside.push({ kind: 'map-remove', map: m.name, key: e.key, value: e.value });
+    }
+    if (inside.length > 0 && rebinds(ran, m.name, next.file)) {
+      changes.push({ kind: 'map-replaced', map: m.name, text: `{${firstItems(m.entries.map((e) => `${e.key}: ${e.value}`), m.length)}}` });
+    } else {
+      changes.push(...inside);
     }
   }
   const after = new Set((next.maps ?? []).map((m) => m.name));

@@ -146,6 +146,19 @@ describe('painel (main.js num DOM)', () => {
     assert.deepEqual(panel.errors, []);
   });
 
+  it('nome que passa a ser outra lista: o bloco entra como novo, sem animar troca de posição', () => {
+    const panel = openPanel();
+    const step = (code: string, values: string[]): Snapshot => ({ line: 5, file: 'A.java', code, arrays: [{ name: 'linha', values, length: values.length }], pointers: [] });
+    panel.stop(step('for (int[] linha : m) {', ['1', '2']));
+    panel.stop(step('soma(linha);', ['2', '1']));
+    assert.ok(panel.doc.querySelector('.array.is-new'));
+    assert.equal(panel.doc.querySelectorAll('.cell.swap-up, .cell.is-changed').length, 0);
+    assert.deepEqual(texts(panel.doc, '#arrays .cell-value'), ['2', '1']);
+    assert.ok(texts(panel.doc, '#explanation li').includes('linha agora é outro array: [2, 1].'), texts(panel.doc, '#explanation li').join(' | '));
+    panel.stop(step('fim();', ['2', '1']));
+    assert.equal(panel.doc.querySelector('.array.is-new'), null);
+  });
+
   it('array: uma célula por posição, com os valores do programa', () => {
     const panel = replay('BubbleSort');
     const values = texts(panel.doc, '#arrays .cell-value');

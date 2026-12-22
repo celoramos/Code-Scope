@@ -28,6 +28,10 @@ function detail(c: Change): string | undefined {
       return `${c.array} − ${c.value}`;
     case 'array-resized':
       return `${c.array}: ${c.from} → ${c.to}`;
+    case 'array-replaced':
+      return `${c.array} = ${c.text}`;
+    case 'map-replaced':
+      return `${c.map} = ${c.text}`;
     case 'pointer':
     case 'scalar':
       return `${c.name}: ${c.from ?? '∅'} → ${c.to ?? '∅'}`;

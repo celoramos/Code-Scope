@@ -38,6 +38,10 @@ function sentence(c: Change, m: Messages): string {
       return m.arrayCreated(c.array, c.length);
     case 'array-removed':
       return m.arrayRemoved(c.array);
+    case 'array-replaced':
+      return m.replaced(c.structure, c.array, c.text);
+    case 'map-replaced':
+      return m.replaced('map', c.map, c.text);
     case 'array-resized':
       if (c.structure === 'text') return m.textChanged(c.array, c.to);
       return m.arrayResized(c.array, c.from, c.to);

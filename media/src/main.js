@@ -173,7 +173,8 @@ function render(frame) {
       block.remove();
       block = undefined;
     }
-    const isNew = !block;
+    // O nome que passou a ser outra lista entra como um bloco novo: nada andou dentro da antiga.
+    const isNew = !block || frame.changes.some((c) => c.kind === 'array-replaced' && c.array === arr.name);
     if (!block) {
       block = kind === 'matrix' ? createMatrixBlock(arr.name) : createBlock(arr.name, kind, arr.kind === 'deque');
       block.dataset.kind = kind;
