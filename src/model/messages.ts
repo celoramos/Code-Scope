@@ -151,7 +151,10 @@ export interface Messages {
   rangeNarrowed(array: string, from: number, to: number, dropped: number): string;
   rangeEmpty(array: string): string;
   /** keyword: if, elif, while, for. */
-  conditionResult(keyword: string, line: number, result: boolean): string;
+  /** first: o laço está começando, nenhuma volta rodou. */
+  conditionResult(keyword: string, line: number, result: boolean, first?: boolean): string;
+  /** No for, o começo (int i = 0) ou o passo (i++) rodam antes de a condição ser testada. */
+  forAhead(phase: 'start' | 'step', code: string, vars: { name: string; value: string }[]): string;
   /** A parte que decidiu sozinha: as seguintes nem rodam. */
   shortCircuit(part: string, value: boolean): string;
   textCreated(name: string, letters: number): string;
@@ -368,12 +371,21 @@ const pt: Messages = {
   textAppend: (name, letter, middle) =>
     `${name} ganhou ${letter} ${middle ? 'no meio' : 'no fim'}. Na verdade o + criou um texto novo juntando os dois: um texto não muda depois de criado, a variável é que passa a guardar o novo.`,
   textChanged: (name, n) => `${name} agora guarda outro texto, com ${count(n, 'letra', 'letras')}.`,
-  conditionResult: (kw, line, result) => {
+  forAhead: (phase, code, vars) => {
+    const values = ptList(vars.map((v) => `${v.name} valendo ${v.value}`));
+    if (phase === 'start') return `O laço começa ${values ? `com ${values}` : `rodando ${code}`}; depois a condição é testada.`;
+    return `Primeiro roda o ${code}${values ? `, que deixa ${values}` : ''}; só depois a condição é testada.`;
+  },
+  conditionResult: (kw, line, result, first) => {
     const loop = kw === 'while' || kw === 'for';
     const then = loop
       ? result
-        ? 'o laço roda mais uma vez'
-        : 'o laço termina'
+        ? first
+          ? 'o laço roda'
+          : 'o laço roda mais uma vez'
+        : first
+          ? 'o laço não roda nenhuma vez'
+          : 'o laço termina'
       : result
         ? `o programa vai entrar no ${kw}`
         : `o programa vai pular o bloco do ${kw}`;
@@ -577,12 +589,21 @@ const en: Messages = {
   textAppend: (name, letter, middle) =>
     `${name} got ${letter} ${middle ? 'in the middle' : 'at the end'}. Actually, + created a new text joining the two: a text does not change after it is created, the variable just holds the new one.`,
   textChanged: (name, n) => `${name} now holds another text, with ${count(n, 'letter', 'letters')}.`,
-  conditionResult: (kw, line, result) => {
+  forAhead: (phase, code, vars) => {
+    const values = enList(vars.map((v) => `${v.name} at ${v.value}`));
+    if (phase === 'start') return `The loop starts ${values ? `with ${values}` : `by running ${code}`}; then the condition is tested.`;
+    return `First ${code} runs${values ? `, which leaves ${values}` : ''}; only then is the condition tested.`;
+  },
+  conditionResult: (kw, line, result, first) => {
     const loop = kw === 'while' || kw === 'for';
     const then = loop
       ? result
-        ? 'the loop runs once more'
-        : 'the loop ends'
+        ? first
+          ? 'the loop runs'
+          : 'the loop runs once more'
+        : first
+          ? 'the loop never runs'
+          : 'the loop ends'
       : result
         ? `the program will enter the ${kw}`
         : `the program will skip the ${kw} block`;

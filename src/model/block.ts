@@ -15,6 +15,19 @@ export interface Block {
   inline?: true;
   /** O programa parou no corpo, e não na condição (o js-debug para mais de uma vez na mesma linha). */
   inside?: true;
+  /** O programa parou depois do corpo, ainda na mesma linha: if (a) x(); y(); */
+  after?: true;
+  /** do { ... } while (x): o corpo vem antes do teste. */
+  tail?: true;
+  /** Onde o if ou o laço começa no texto da linha (sem o recuo), quando não é o primeiro dela. */
+  at?: number;
+}
+
+/** O if ou o laço da linha em que o programa parou. */
+export interface HeaderPlace {
+  /** Coluna em que ele começa, a partir de 0. */
+  from: number;
+  where: 'header' | 'body' | 'after';
 }
 
 const HEADER = /^\s*(?:\}\s*)?(?:else\s+)?(?:if|for|foreach|while)\s*\(/;
@@ -55,9 +68,9 @@ function closing(rows: string[], at: Place, open: string, close: string): Place 
   return undefined;
 }
 
-/** Última linha do comando que começa em at: até o ";" dele, ou o fim do if ou laço que ele for. */
-function statementEnd(rows: string[], at: Place): number | undefined {
-  if (rows[at.row][at.col] === '{') return closing(rows, at, '{', '}')?.row;
+/** Fim do comando que começa em at: o ";" dele, ou o fim do if ou laço que ele for. */
+function statementEnd(rows: string[], at: Place): Place | undefined {
+  if (rows[at.row][at.col] === '{') return closing(rows, at, '{', '}');
   const rest = rows[at.row].slice(at.col);
   if (HEADER.test(rest)) {
     const paren = closing(rows, { row: at.row, col: at.col + rest.indexOf('(') }, '(', ')');
@@ -70,18 +83,66 @@ function statementEnd(rows: string[], at: Place): number | undefined {
       const ch = rows[row][col];
       if ('([{'.includes(ch)) depth++;
       else if (')]}'.includes(ch)) depth--;
-      if (depth < 0 || (ch === ';' && depth === 0)) return row;
+      if (depth < 0 || (ch === ';' && depth === 0)) return { row, col };
     }
     // JavaScript sem ponto e vírgula: a linha acabou com tudo fechado.
-    if (depth === 0 && !/[-+*/%=<>&|,.?:]\s*$/.test(rows[row])) return row;
+    if (depth === 0 && !/[-+*/%=<>&|,.?:]\s*$/.test(rows[row])) return { row, col: rows[row].length };
   }
   return undefined;
 }
 
+const rowsFrom = (lines: readonly string[], line: number, syntax: Syntax) =>
+  lines.slice(line - 1, line - 1 + MAX_LINES).map((l) => code(l, syntax === 'python'));
+
+/** Cabeçalhos no meio da linha: for (...) for (...) if (...), e o while dentro de uma arrow. */
+const ANY_HEADER = new RegExp(`(?<![\\p{L}\\p{N}_$.])(?:if|for|foreach|while)\\s*\\(`, 'gu');
+
+/**
+ * Em qual if ou laço da linha o programa parou. Sem a coluna (ou com a do começo da linha, que é o que
+ * dizem os debuggers que param uma vez por linha), é o primeiro. undefined quando não é em nenhum.
+ */
+export function headerAt(lines: readonly string[], line: number, syntax: Syntax, column?: number): HeaderPlace | undefined {
+  const rows = rowsFrom(lines, line, syntax);
+  if (rows.length === 0) return undefined;
+  const indent = Math.max(rows[0].search(/\S/), 0);
+  const first: HeaderPlace = { from: indent, where: 'header' };
+  if (column === undefined || column - 1 <= indent) return first;
+  const col = column - 1;
+  if (syntax !== 'c') {
+    const found = syntax === 'python' ? pythonBlock(rows) : braceBlock(rows, true);
+    return found && found.body.row === 0 && col >= found.body.col ? { from: indent, where: 'body' } : first;
+  }
+  let body: HeaderPlace | undefined;
+  let after: HeaderPlace | undefined;
+  let header: HeaderPlace | undefined;
+  for (const m of rows[0].matchAll(ANY_HEADER)) {
+    if (m.index > col) break;
+    const paren = closing(rows, { row: 0, col: m.index + m[0].length - 1 }, '(', ')');
+    if (!paren || paren.row > 0 || col <= paren.col) {
+      header = { from: m.index, where: 'header' };
+      continue;
+    }
+    const start = firstCode(rows, { row: paren.row, col: paren.col + 1 });
+    const end = start && start.row === 0 ? statementEnd(rows, start) : undefined;
+    if (!end) continue;
+    if (end.row > 0 || col <= end.col) body = { from: m.index, where: 'body' };
+    else after = { from: m.index, where: 'after' };
+  }
+  // O de dentro ganha: em for (...) if (x) y(), parar no x é estar no teste do if.
+  if (header && (!body || header.from > body.from)) return header;
+  return body ?? after;
+}
+
 /** Corpo do if ou do laço que começa na linha; column é a coluna da parada (a partir de 1), quando se sabe. */
 export function blockOf(lines: readonly string[], line: number, syntax: Syntax, column?: number): Block | undefined {
-  const rows = lines.slice(line - 1, line - 1 + MAX_LINES).map((l) => code(l, syntax === 'python'));
-  if (rows.length === 0) return undefined;
+  const place = headerAt(lines, line, syntax, column);
+  if (!place) return undefined;
+  const rows = rowsFrom(lines, line, syntax);
+  const indent = rows[0].search(/\S/);
+  const doLoop = syntax !== 'c' ? undefined : place.from > indent && doBefore(rows[0].slice(0, place.from)) ? { from: line, to: line, inline: true as const, tail: true as const, at: place.from - indent } : doWhile(lines, line, rows);
+  if (doLoop) return doLoop;
+  // O que vem antes do cabeçalho vira espaço: as colunas continuam valendo.
+  if (place.from > indent) rows[0] = ' '.repeat(place.from) + rows[0].slice(place.from);
   const found = syntax === 'python' ? pythonBlock(rows) : braceBlock(rows, syntax === 'go');
   if (!found) return undefined;
   const { body, to } = found;
@@ -90,8 +151,41 @@ export function blockOf(lines: readonly string[], line: number, syntax: Syntax, 
     from: line + body.row,
     to: line + to,
     ...(inline ? { inline } : {}),
-    ...(inline && column !== undefined && column > body.col ? { inside: true as const } : {}),
+    ...(inline && place.where === 'body' ? { inside: true as const } : {}),
+    ...(place.where === 'after' ? { after: true as const } : {}),
+    ...(place.from > indent ? { at: place.from - indent } : {}),
   };
+}
+
+/** "do i++; " ou "do { i++; } " antes do while, na mesma linha. */
+function doBefore(text: string): boolean {
+  const at = [...text.matchAll(/(?<![\p{L}\p{N}_$.])do(?![\p{L}\p{N}_$])/gu)].pop()?.index;
+  const body = at === undefined ? '' : text.slice(at + 2).trim();
+  return body.startsWith('{') ? closing([body], { row: 0, col: 0 }, '{', '}')?.col === body.length - 1 : body.endsWith(';');
+}
+
+/** A linha fecha um do { ... } while (x);? O corpo está para cima. */
+function doWhile(lines: readonly string[], line: number, rows: string[]): Block | undefined {
+  if (!/^\s*(?:\}\s*)?while\s*\(.*\)\s*;?\s*$/.test(rows[0])) return undefined;
+  // A chave que fecha o corpo está na própria linha, ou sozinha na de cima.
+  let row = line - 1;
+  if (!/^\s*\}/.test(rows[0])) {
+    do row--;
+    while (row >= 0 && !lines[row].trim());
+    if (row < 0 || !/^\s*\}\s*$/.test(code(lines[row], false)) || !/;\s*$/.test(rows[0])) return undefined;
+  }
+  let depth = 0;
+  for (const end = row, first = Math.max(0, row - MAX_LINES); row >= first; row--) {
+    const text = code(lines[row], false);
+    for (let col = row === end ? text.indexOf('}') : text.length - 1; col >= 0; col--) {
+      if (text[col] === '}') depth++;
+      else if (text[col] === '{' && --depth === 0) {
+        const before = text.slice(0, col).trim() || (row > 0 ? code(lines[row - 1], false).trim() : '');
+        return /(?:^|[^\p{L}\p{N}_$])do$/u.test(before) ? { from: row + 2, to: line - 1, tail: true } : undefined;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** O ":" que fecha a condição no Python: o primeiro fora de parênteses, colchetes e chaves. */
@@ -144,8 +238,8 @@ function braceBlock(rows: string[], go: boolean): { body: Place; to: number } | 
   }
   if (!start) return undefined;
   if (rows[start.row][start.col] !== '{') {
-    const to = statementEnd(rows, start);
-    return to === undefined ? undefined : { body: start, to };
+    const end = statementEnd(rows, start);
+    return end && { body: start, to: end.row };
   }
   const close = closing(rows, start, '{', '}');
   if (!close) return undefined;

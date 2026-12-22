@@ -92,6 +92,54 @@ describe('o caminho que o programa tomou', () => {
     assert.deepEqual(await phrases('/a.js', 'for (const x of v) if (x > 3) break;\nfim();\n', [1, 2]), ['Nada mudou neste passo.']);
   });
 
+  it('laços encaixados na mesma linha: a coluna diz qual condição será testada', async () => {
+    const js = '  for (let k = 0; k < 3; k++) for (let i = 0; i < 4; i++) m[k][i]++;\nfim();\n';
+    const col = (s: string) => ({ line: 1, column: js.indexOf(s) + 1 });
+    const inner = js.indexOf('for (let i') - 2;
+    assert.deepEqual(blockOf(lines(js), 1, 'c', col('k < 3').column), { from: 1, to: 1, inline: true });
+    assert.deepEqual(blockOf(lines(js), 1, 'c', col('i < 4').column), { from: 1, to: 1, inline: true, at: inner });
+    assert.deepEqual(blockOf(lines(js), 1, 'c', col('m[k]').column), { from: 1, to: 1, inline: true, inside: true, at: inner });
+    assert.deepEqual(blockOf(lines(js), 1, 'c', col('k++').column), { from: 1, to: 1, inline: true });
+    const flow = async (from: string, to: string) => (await phrases('/a.js', js, [col(from), col(to)], () => 'true'))[0];
+    assert.equal(await flow('k < 3', 'let i'), 'A condição do laço na linha 1 é verdadeira: o programa entra no corpo do laço.');
+    assert.equal(await flow('i < 4', 'm[k]'), 'A condição do laço na linha 1 é verdadeira: o programa entra no corpo do laço.');
+    assert.equal(await flow('i < 4', 'k++'), 'A condição do laço na linha 1 ficou falsa: o laço terminou.');
+  });
+
+  it('o while no meio da linha, dentro de uma arrow', () => {
+    const arrow = 'v.forEach((q) => { while (q-- > 0) r.push(q); });';
+    const at = arrow.indexOf('while');
+    assert.deepEqual(blockOf([arrow], 1, 'c', arrow.indexOf('q--') + 1), { from: 1, to: 1, inline: true, at });
+    assert.deepEqual(blockOf([arrow], 1, 'c', arrow.indexOf('r.push') + 1), { from: 1, to: 1, inline: true, inside: true, at });
+    assert.equal(blockOf([arrow], 1, 'c', arrow.indexOf('forEach') + 1), undefined);
+  });
+
+  it('depois do corpo, na mesma linha, não é o corpo', async () => {
+    const js = '  if (a) x(); y();\nfim();\n';
+    const col = (s: string) => ({ line: 1, column: js.indexOf(s) + 1 });
+    assert.deepEqual(blockOf(lines(js), 1, 'c', col('y()').column), { from: 1, to: 1, inline: true, after: true });
+    assert.deepEqual(await phrases('/a.js', js, [col('if'), col('y()')], () => 'false'), ['A condição da linha 1 foi falsa: o programa pulou o bloco do if.']);
+    assert.deepEqual(await phrases('/a.js', js, [col('y()'), 2], () => 'true'), ['Nada mudou neste passo.']);
+  });
+
+  it('do while: voltar para cima é mais uma volta; seguir é o fim', async () => {
+    const js = 'do {\n  i++;\n} while (i < 3);\nfim();\n';
+    assert.deepEqual(await phrases('/a.js', js, [3, 2], () => 'true'), ['A condição do laço na linha 3 é verdadeira: o programa entra no corpo do laço.']);
+    assert.deepEqual(await phrases('/a.js', js, [3, 4], () => 'false'), ['A condição do laço na linha 3 ficou falsa: o laço terminou.']);
+    assert.deepEqual(blockOf(lines('do\n{\n  i++;\n}\nwhile (i < 3);\n'), 5, 'c'), { from: 3, to: 4, tail: true });
+    // Um while comum depois de um bloco não é o fim de um do.
+    assert.equal(blockOf(lines('if (a) {\n  x();\n}\nwhile (i < 3) {\n  y();\n}\n'), 4, 'c')?.tail, undefined);
+  });
+
+  it('do while numa linha só', async () => {
+    for (const js of ['  do i++; while (i < 3);\nfim();\n', '  do { i++; } while (i < 3);\nfim();\n']) {
+      const col = (s: string) => ({ line: 1, column: js.indexOf(s) + 1 });
+      assert.deepEqual(blockOf(lines(js), 1, 'c', col('i < 3').column), { from: 1, to: 1, inline: true, tail: true, at: js.indexOf('while') - 2 });
+      assert.deepEqual(await phrases('/a.js', js, [col('i < 3'), col('i++')], () => 'true'), ['A condição do laço na linha 1 é verdadeira: o programa entra no corpo do laço.']);
+      assert.deepEqual(await phrases('/a.js', js, [col('i < 3'), 2], () => 'false'), ['A condição do laço na linha 1 ficou falsa: o laço terminou.']);
+    }
+  });
+
   it('parado no corpo, na mesma linha do if, a condição já foi testada', async () => {
     const js = 'if (i < 3) { i++; j++; }\nfim();\n';
     assert.deepEqual(await phrases('/a.js', js, [{ line: 1, column: 5 }, { line: 1, column: 14 }], () => 'true'), ['A condição da linha 1 foi verdadeira: o programa entrou no if.']);

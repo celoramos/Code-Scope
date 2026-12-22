@@ -17,19 +17,20 @@ export interface LineRef {
 }
 
 const CONDITION = /^(?:\}\s*)?(?:else\s+if|elif|if)\b/;
-const LOOP = /^(?:async\s+)?(?:for|foreach|while)\b/;
+const LOOP = /^(?:\}\s*)?(?:async\s+)?(?:for|foreach|while)\b/;
 /** Sair de um laço de uma linha por aqui não é a condição ter ficado falsa. */
 const EARLY_EXIT = /\b(?:break|return|throw|raise|goto)\b/;
 
 /** result: o que a condição da linha que rodou deu, quando o painel pôde perguntar antes. */
 export function explainFlow(executed: LineRef | undefined, next: LineRef, language: Language = 'pt', result?: boolean): string | undefined {
   const m = MESSAGES[language];
-  const code = executed?.code;
+  // O laço de dentro, em for (...) for (...), começa no meio da linha.
+  const code = executed?.code?.slice(executed.block?.at ?? 0);
   if (!executed || code === undefined) return undefined;
 
   if (/^break\b/.test(code)) return m.flowBreak;
 
-  if (LOOP.test(next.code ?? '') && next.line < executed.line) {
+  if (LOOP.test(next.code ?? '') && next.line < executed.line && !executed.block?.tail) {
     return m.flowLoopEnd(next.line);
   }
 
@@ -50,10 +51,18 @@ function wentIn(executed: LineRef & { code: string }, next: LineRef, result: boo
     // Sem o código do arquivo: a linha seguinte é o corpo; mais adiante, passou por cima dele.
     return next.line === executed.line + 1 ? true : next.line > executed.line + 1 ? false : undefined;
   }
-  // Já estava no corpo, na mesma linha: a condição foi testada num passo anterior.
-  if (block.inside) return undefined;
+  // Já estava no corpo, ou depois dele, na mesma linha: a condição foi testada num passo anterior.
+  if (block.inside || block.after) return undefined;
+  // do i++; while (i < 3); numa linha só: voltar para qualquer ponto dela que não seja o teste é mais uma volta.
+  if (block.inline && block.tail) return next.line !== executed.line ? false : next.block?.at === block.at ? undefined : true;
   if (block.inline) {
-    if (next.line === executed.line) return next.block?.inside ? true : undefined;
+    if (next.line === executed.line) {
+      if (!next.block) return undefined;
+      // for (...) for (...) na mesma linha: ir para o de dentro é entrar no corpo; voltar para o de fora, sair.
+      const [here, there] = [block.at ?? 0, next.block.at ?? 0];
+      if (there !== here) return there > here ? true : EARLY_EXIT.test(executed.code) ? undefined : false;
+      return next.block.inside ? true : next.block.after ? result : undefined;
+    }
     if (!loop) return result;
     return EARLY_EXIT.test(executed.code) ? undefined : false;
   }

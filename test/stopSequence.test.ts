@@ -22,7 +22,10 @@ describe('StopSequence: paradas que chegam durante a leitura', () => {
     s.finish(a);
     s.finish(b);
     assert.ok(s.isCurrent(c));
+    // A leitura desta parada já precisa saber, antes de publicar.
+    assert.equal(s.missed, true);
     assert.equal(s.takeLost(), 2);
+    assert.equal(s.missed, false);
     assert.equal(s.takeLost(), 0);
   });
 

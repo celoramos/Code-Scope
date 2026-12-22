@@ -102,6 +102,7 @@ export class ScopeController implements vscode.Disposable {
           readSource,
           projectDeclarations: (file, extensions) => this.declarations.get(file, extensions),
           previous: this.history.last(),
+          missed: this.stops.missed,
           reason,
         });
       } finally {

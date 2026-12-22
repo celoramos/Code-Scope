@@ -28,6 +28,9 @@
 - Python: o corpo de uma `class`, os itens de `(x for x in v)` e o arquivo de um `import` ganham frases próprias. Antes eram "entrou na função No", "entrou na função <genexpr>" e "entrou na função <module>".
 - O `undefined` e o `None` de uma função sem `return` não aparecem mais como valor devolvido; o endereço de memória some do texto de funções, classes e geradores no Python, e as funções internas da biblioteca não são contadas.
 - Muitas chamadas que terminam juntas, como num erro que sobe por 30 níveis, viram uma frase só.
+- `for (int i = 0; i < 4; i++)`: a condição mostrada já conta com o começo e com o `i++`, que rodam antes dela. Antes, com `i` em 3 e o `i++` por rodar, o painel dizia "3 < 4, o laço roda mais uma vez" num laço que terminava ali. A frase agora diz a ordem ("Primeiro roda o i++, que deixa i valendo 4; só depois a condição é testada"). Quando o passo muda o programa (`c = le()`) ou não dá para saber em que pedaço o programa está, nada é afirmado.
+- A primeira volta de um laço não é mais "mais uma vez", e um laço que já começa falso diz que não roda nenhuma vez.
+- Laços encaixados na mesma linha (`for (...) for (...)`), `while` dentro de uma arrow e `do ... while` têm a condição e o caminho certos.
 - C: o tamanho de `malloc(leTamanho() * sizeof(int))` não é mais perguntado ao programa, porque isso chamava `leTamanho()` de novo a cada passo. O vetor aparece como ponteiro.
 - IntelliJ: o plugin deixa de usar APIs que a plataforma marcou para remoção (`SimpleListCellRenderer.create`, `ReadAction.compute`), para continuar abrindo nas próximas versões da IDE.
 

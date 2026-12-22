@@ -1,6 +1,6 @@
 import type { ClassInfo } from './classes';
 import { MESSAGES, type Language } from './messages';
-import { IDENT } from './names';
+import { IDENT, usesName } from './names';
 import type { Snapshot } from './snapshot';
 
 /*
@@ -113,6 +113,8 @@ export function samenessNotes(s: Snapshot, language: Language): string[] {
   const out: string[] = [];
   for (const part of c.parts) {
     if (part.value === undefined) continue;
+    // p != null com p = p.prox por rodar: o p comparado não é o que está no painel.
+    if (c.ahead?.vars.some((v) => usesName(part.text, v.name))) continue;
     const cmp = parseComparison(part.text);
     if (!cmp) continue;
     const a = sideOf(cmp.a, s);

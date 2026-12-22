@@ -1,4 +1,5 @@
 import { pythonColon } from './block';
+import type { Ahead } from './forHeader';
 import { evalIndex } from './indexExpr';
 import { MESSAGES, type Language } from './messages';
 import { IDENT, NAME_END, NAME_START } from './names';
@@ -39,13 +40,21 @@ export interface ConditionInfo {
   parts: ConditionPart[];
   ops: ParsedCondition['ops'];
   result?: boolean;
+  /** No for, o começo ou o passo ainda vão rodar antes do teste: os valores das partes já são os de depois. */
+  ahead?: Ahead;
+  /** O laço está começando: nenhuma volta rodou ainda. */
+  first?: true;
 }
 
 /** Frases do modo iniciante sobre a condição que vai ser testada. */
 export function explainCondition(c: ConditionInfo | undefined, language: Language): string[] {
   if (!c || c.result === undefined) return [];
   const m = MESSAGES[language];
-  const out = [m.conditionResult(c.keyword, c.line, c.result)];
+  const out = [m.conditionResult(c.keyword, c.line, c.result, c.first === true)];
+  if (c.ahead?.code) {
+    const vars = c.ahead.vars.flatMap((v) => (v.value === undefined ? [] : [{ name: v.name, value: v.value }]));
+    out.unshift(m.forAhead(c.ahead.phase, c.ahead.code, vars.length === c.ahead.vars.length ? vars : []));
+  }
   // A última parte avaliada antes das puladas foi a que decidiu.
   const firstSkipped = c.parts.findIndex((p) => p.skipped);
   const decider = firstSkipped > 0 ? c.parts[firstSkipped - 1] : undefined;
@@ -208,7 +217,7 @@ export function combine(values: (boolean | undefined)[], ops: ('&&' | '||')[]): 
 }
 
 /** Texto entre o "(" na posição open e o ")" que fecha ele. */
-function balanced(text: string, open: number): string | undefined {
+export function balanced(text: string, open: number): string | undefined {
   let depth = 0;
   let quote: string | undefined;
   for (let i = open; i < text.length; i++) {
@@ -226,7 +235,7 @@ function balanced(text: string, open: number): string | undefined {
 }
 
 /** Parte o texto nos separadores que estão fora de parênteses, colchetes e aspas. */
-function splitTop(text: string, seps: string[]): { parts: string[]; ops: string[] } {
+export function splitTop(text: string, seps: string[]): { parts: string[]; ops: string[] } {
   const parts: string[] = [];
   const ops: string[] = [];
   let depth = 0;

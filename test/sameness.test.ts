@@ -32,6 +32,11 @@ describe('identidade e igualdade', () => {
     assert.match(note, /compare field by field/);
   });
 
+  it('no passo do for, o p da condição ainda vai mudar: nada a dizer sobre o p de agora', () => {
+    const next = { ...cond('p != q', true), keyword: 'for' as const, ahead: { phase: 'step' as const, code: 'p = p.prox', vars: [{ name: 'p' }] } };
+    assert.deepEqual(samenessNotes(base('A.java', next, pontos), 'pt'), []);
+  });
+
   it('equals de uma classe que não escreveu equals', () => {
     const [note] = samenessNotes(base('A.java', cond('p.equals(q)', false), pontos), 'pt');
     assert.match(note, /a classe Ponto não escreveu equals/);

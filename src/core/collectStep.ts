@@ -1,15 +1,17 @@
 import { collectSnapshot, type Collected, type Limits, type Session } from '../debug/dapCollector';
 import { applyCollectionRoles, pickAdapter } from '../debug/adapters';
 import { declaredClasses, declaredEnums } from '../debug/adapters/adapter';
-import { evaluateCondition } from '../debug/conditionEval';
+import { evaluateCondition, type HeaderRun } from '../debug/conditionEval';
 import { readExceptionInfo, type ExceptionInfoBody } from '../debug/exceptionFilters';
 import { parseAnnotations } from '../model/annotations';
-import { blockOf } from '../model/block';
+import { blockOf, headerAt } from '../model/block';
+import { callChanges } from '../model/calls';
 import { parseClasses } from '../model/classes';
 import { indexNames } from '../model/indexNames';
 import { parseCondition, type Syntax } from '../model/condition';
 import { dropVariables, notYetDeclared } from '../model/declared';
 import { enclosingFunction } from '../model/enclosing';
+import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
 import { functionAt } from '../model/functionAt';
 import { NAME_END, usesName } from '../model/names';
 import { usedNames } from '../model/outer';
@@ -47,6 +49,8 @@ export interface StepOptions {
   projectDeclarations?: (file: string, extensions: readonly string[]) => Promise<Declarations> | undefined;
   previous?: Snapshot;
   reason?: string;
+  /** Houve paradas que o painel não leu entre previous e esta. */
+  missed?: boolean;
 }
 
 export interface Step {
@@ -122,7 +126,10 @@ export async function collectStep(session: Session, threadId: number | undefined
   if (opts.reason === 'breakpoint' && opts.previous) snap.jumped = true;
   if (opts.reason === 'exception') snap.exception = await readException(session, thread);
   const syntax = conditionSyntax(collected.adapter.id);
-  const block = source ? blockOf(source.lines, snap.line, syntax, collected.raw.frame.column) : undefined;
+  const column = collected.raw.frame.column;
+  const line = source?.lines[snap.line - 1];
+  const place = source ? headerAt(source.lines, snap.line, syntax, column) : undefined;
+  const block = source ? blockOf(source.lines, snap.line, syntax, column) : undefined;
   if (block) snap.block = block;
   // O debugpy também conta o que a biblioteca chamou por dentro (o decorating_function do lru_cache): só
   // interessa a função que o código do aluno escreve, na linha que rodou ou num def.
@@ -130,9 +137,62 @@ export async function collectStep(session: Session, threadId: number | undefined
   if (gave && source && !usesName(opts.previous?.code ?? '', gave) && !new RegExp(`^\\s*(?:async\\s+)?(?:def|class)\\s+${gave}${NAME_END}`, 'mu').test(source.text)) delete snap.returned;
   // A linha parada testa uma condição? Cada parte vira verdadeiro ou falso antes de rodar. Parado no corpo,
   // na mesma linha, a condição já foi testada: perguntar de novo diria "vai entrar no if" a quem já entrou.
-  const parsed = snap.exception || block?.inside ? undefined : parseCondition(snap.code, syntax);
-  if (parsed) snap.condition = await evaluateCondition(session, collected.raw.frame.id, parsed, snap);
+  // Com for (...) for (...) na mesma linha, vale o laço em que o programa está.
+  const parsed = snap.exception || place?.where !== 'header' ? undefined : parseCondition(line?.slice(place.from), syntax);
+  if (parsed) {
+    const run = parsed.keyword === 'for' && line !== undefined && place ? headerRun(line, place.from, column, snap, opts, collected.adapter.id) : undefined;
+    // O passo muda o programa (c = le()): o que a condição vai dar, só rodando.
+    if (run === 'unknown') return { snapshot: snap, collected };
+    snap.condition = await evaluateCondition(session, collected.raw.frame.id, parsed, snap, run);
+    if (startsLoop(snap, opts, run)) snap.condition.first = true;
+  }
   return { snapshot: snap, collected };
+}
+
+/** O começo ou o passo do for que rodam antes da condição; 'unknown' quando não dá para saber em que pedaço o programa está. */
+function headerRun(line: string, from: number, column: number | undefined, snap: Snapshot, opts: StepOptions, adapter: string): HeaderRun | 'unknown' | undefined {
+  const syntax = conditionSyntax(adapter);
+  const header = forHeader(line, from, syntax);
+  if (!header) return undefined;
+  const byColumn = phaseByColumn(header, column);
+  if (byColumn === 'test') return undefined;
+  const phase = byColumn ?? phaseByPath(header, snap, opts, adapter);
+  if (!phase) return 'unknown';
+  const code = pendingCode(header, phase, byColumn && column);
+  const vars = assignments(code, syntax);
+  if (!vars) return 'unknown';
+  // O Delve não acha o i parado na linha do for: a conta leva o valor que ele tinha no corpo.
+  const known = new Map(snap.pointers.map((p) => [p.name, String(p.value)]));
+  const own = adapter === 'go' && phase === 'step' ? new Map(vars.flatMap((v) => (known.has(v.name) ? [[v.name, known.get(v.name) as string] as const] : []))) : undefined;
+  return {
+    phase,
+    code,
+    vars: own ? vars.map((v) => ({ name: v.name, expr: replaceNames(v.expr, own) })) : vars,
+    ...(byColumn ? { again: true as const } : {}),
+  };
+}
+
+/** Sem a coluna: o Java esconde a variável do for até ela nascer; nos outros, vale de onde o programa veio. */
+function phaseByPath(header: ForHeader, snap: Snapshot, opts: StepOptions, adapter: string): 'start' | 'step' | undefined {
+  const created = adapter === 'java' ? declaredInHeader(header.start) : undefined;
+  const visible = (name: string) => [...snap.pointers, ...(snap.scalars ?? []), ...(snap.refs ?? []), ...snap.arrays, ...(snap.maps ?? [])].some((v) => v.name === name);
+  if (created && !visible(created)) return 'start';
+  // Com paradas perdidas, a anterior não é a que veio logo antes desta.
+  const arrival = opts.missed ? undefined : loopArrival(opts.previous, snap, snap.block, opts.reason);
+  if (arrival) return arrival === 'start' ? 'start' : 'step';
+  // Já existe, e o programa não estava nesta linha esperando uma função voltar: é uma volta.
+  return created && (opts.missed || !waitedHere(opts.previous, snap)) ? 'step' : undefined;
+}
+
+/** O laço está começando agora? No js-debug, o teste vem numa parada depois da do começo. */
+function startsLoop(snap: Snapshot, opts: StepOptions, run: HeaderRun | undefined): boolean {
+  const c = snap.condition;
+  if (!c || (c.keyword !== 'while' && c.keyword !== 'for') || snap.block?.tail) return false;
+  if (run) return run.phase === 'start';
+  const before = opts.previous;
+  if (opts.missed || !before) return false;
+  if (before.line === snap.line && before.block?.at === snap.block?.at && before.condition?.ahead) return before.condition.ahead.phase === 'start' && callChanges(before, snap).length === 0;
+  return c.keyword === 'while' && loopArrival(before, snap, snap.block, opts.reason) === 'start';
 }
 
 function conditionSyntax(adapter: string): Syntax {

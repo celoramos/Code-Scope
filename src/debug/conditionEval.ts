@@ -1,5 +1,11 @@
 import { combine, isSafe, substitute, type ConditionInfo, type ConditionPart, type ParsedCondition } from '../model/condition';
+import { afterAhead, replaceNames, type Ahead, type Assignment } from '../model/forHeader';
 import type { Snapshot } from '../model/snapshot';
+
+/** O começo ou o passo do for, que rodam nesta linha antes da condição. */
+export interface HeaderRun extends Omit<Ahead, 'vars'> {
+  vars: Assignment[];
+}
 import type { Session } from './dapCollector';
 
 /**
@@ -13,7 +19,16 @@ export async function evaluateCondition(
   frameId: number,
   parsed: ParsedCondition,
   snapshot: Snapshot,
+  run?: HeaderRun,
 ): Promise<ConditionInfo> {
+  // Os valores que o começo ou o passo vão deixar: quem faz a conta é o programa, com os tipos dele.
+  const ahead: Ahead | undefined = run && { ...run, vars: [] };
+  for (const { name, expr } of run?.vars ?? []) {
+    const value = await evalNumber(session, frameId, expr);
+    ahead?.vars.push({ name, ...(value !== undefined ? { value } : {}) });
+  }
+  const names = new Map(run?.vars.map((v) => [v.name, v.expr]));
+  const then = ahead ? afterAhead(snapshot, ahead) : snapshot;
   const parts: ConditionPart[] = [];
   const values: (boolean | undefined)[] = [];
   let groupFailed = false;
@@ -29,7 +44,7 @@ export async function evaluateCondition(
       groupUnknown = false;
     }
     const part: ConditionPart = { text };
-    const shown = substitute(text, snapshot);
+    const shown = substitute(text, then);
     if (shown) part.values = shown;
     if (decided || groupFailed) {
       part.skipped = true;
@@ -37,7 +52,7 @@ export async function evaluateCondition(
       parts.push(part);
       continue;
     }
-    const value = isSafe(text) ? await evalBoolean(session, frameId, text) : undefined;
+    const value = isSafe(text) ? await evalBoolean(session, frameId, replaceNames(text, names)) : undefined;
     if (value !== undefined) part.value = value;
     if (value === false) groupFailed = true;
     if (value === undefined) groupUnknown = true;
@@ -53,7 +68,18 @@ export async function evaluateCondition(
     parts,
     ops: parsed.ops,
     ...(result !== undefined ? { result } : {}),
+    ...(ahead ? { ahead } : {}),
   };
+}
+
+/** Um número do programa; texto, objeto ou erro ficam sem valor, e a frase não diz qual é. */
+async function evalNumber(session: Session, frameId: number, expression: string): Promise<string | undefined> {
+  try {
+    const res = (await session.customRequest('evaluate', { expression, frameId, context: 'watch' })) as { result?: string };
+    return /^-?\d+(?:\.\d+)?$/.test(res.result ?? '') ? res.result : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** true/false do programa; qualquer outra resposta (ou erro) fica sem valor. */
