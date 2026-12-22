@@ -47,6 +47,9 @@
 - JavaScript: a função guardada com outro nome (`const op = soma`, `const c = contador()`) e a que a função recebe (o callback) aparecem no painel, com um texto curto. A função devolvida também não aparece mais com o código inteiro.
 - JavaScript: no laço, a variável criada com `let` ou `const` dentro do bloco só aparece quando a declaração roda. O debugger mostra até lá o valor que sobrou da volta anterior, e o painel dizia que ela tinha sido criada com esse valor, antes da hora, e até que duas listas eram a mesma.
 - Em C, as condições agora dizem o que vão dar: o gdb responde `0` e `1`, e o painel só entendia `true` e `false`. Valem também ponteiro, resto e caractere (`while (l)`, `if (n % 2)`), `NULL` e as constantes do `#define`. Em Python e JavaScript, a condição que é um valor (`while fila:`, `while (atual)`) também ganha resposta.
+- Em C e C++, a variável só aparece no painel quando já tem valor: antes, o lixo da memória entrava como "total foi criada valendo 32761" e "j mudou de 7818768 para 4". Vale para vários nomes na mesma declaração, tipos do C++, a variável do `for`, `int temp;` sem valor e as variáveis de quem chamou, na pilha.
+- Em C, quando uma função termina, o painel também conta o que a linha da chamada fez com o resultado (`total = soma(v)`, `lista = insere(lista, 3)`, `if (busca(v, x))`). A mesma função chamada de novo em seguida aparece como outra chamada, e não como variáveis mudando de valor.
+- "O laço recomeçou" só aparece quando quem rodou foi o cabeçalho do `for` daquela variável, em todas as linguagens: `while (k > 0) k -= 3;` dizia isso ao chegar em 0.
 
 ## 0.9.2
 

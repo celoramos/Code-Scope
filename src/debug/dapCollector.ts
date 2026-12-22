@@ -54,8 +54,18 @@ export interface CollectOptions {
   functionAt?: (file: string, line: number, name: string, adapter: LanguageAdapter) => Promise<FunctionPlace | undefined>;
   /** Tamanho de cada ponteiro que é array, achado no código ("v" => "n"): o int v[] do C. */
   pointerLengths?: (file: string, line: number) => Promise<ReadonlyMap<string, string> | undefined>;
+  /** Nomes que o debugger já mostra e que ainda não têm valor: o C lista a variável antes de a linha dela rodar. */
+  notYetDeclared?: (at: FramePlace, names: string[], adapter: LanguageAdapter) => Promise<ReadonlySet<string> | undefined>;
   /** O nome foi criado pelo catch em que a linha está? undefined sem o texto do arquivo. */
   inCatch?: (file: string, line: number, name: string, adapter: LanguageAdapter) => Promise<boolean | undefined>;
+}
+
+/** Um quadro da pilha, com a posição dele a partir de baixo. */
+export interface FramePlace {
+  file: string;
+  line: number;
+  name: string;
+  height: number;
 }
 
 export interface Outer {
@@ -93,7 +103,15 @@ export async function collectSnapshot(
   // Daqui em diante toda resposta de "variables" já vem arrumada pelo adaptador.
   session = normalizing(session, adapter);
 
-  const { scopes, locals: frameLocals, hidden } = await readLocals(session, adapter, frame);
+  const user = userFrames(stackFrames);
+  /** As locais de um quadro que já têm valor. */
+  const born = async (f: DapStackFrame, vars: DapVariable[]) => {
+    const at = { file: f.source?.path ?? file, line: f.line, name: functionName(f.name).name, height: user.length - 1 - user.indexOf(f) };
+    const unborn = await opts.notYetDeclared?.(at, vars.map((v) => v.name), adapter).catch(() => undefined);
+    return unborn?.size ? vars.filter((v) => !unborn.has(v.name)) : vars;
+  };
+  const { scopes, locals: allLocals, hidden } = await readLocals(session, adapter, frame);
+  const frameLocals = await born(frame, allLocals);
   const locals: DapVariable[] = [];
   let returned: Snapshot['returned'];
   for (const v of frameLocals) {
@@ -109,7 +127,7 @@ export async function collectSnapshot(
     returned = text === undefined ? r : { ...r, value: clip(text) };
   }
   // A lista global que a função muda, o static memo, a variável do closure: entram como as locais.
-  const taken = new Set([...frameLocals, ...hidden].map((v) => v.name));
+  const taken = new Set([...allLocals, ...hidden].map((v) => v.name));
   locals.push(...(await readOuter(session, adapter, scopes, frame.id, taken, await opts.outer?.(file, frame.line, adapter).catch(() => undefined))));
 
   // Objetos dos arrays e das variáveis passam pelo mesmo leitor: o mesmo objeto tem o mesmo id nos dois.
@@ -232,7 +250,7 @@ export async function collectSnapshot(
   if (refs.length > 0) snapshot.refs = refs;
   alignHeap(opts.previous, snapshot);
 
-  const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, locals: frameLocals, scopes });
+  const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, locals: frameLocals, scopes, born });
   if (calls.length > 0) snapshot.calls = calls;
   if (below) snapshot.callsBelow = below;
 
@@ -348,6 +366,11 @@ async function readLocals(
  * Quadro do código do aluno. Os debuggers marcam o resto: o js-debug põe
  * "deemphasize" no código do Node, e quadros sem arquivo são de biblioteca.
  */
+const userFrames = (frames: DapStackFrame[]): DapStackFrame[] => {
+  const end = frames.findIndex((f) => !isUserFrame(f));
+  return end < 0 ? frames : frames.slice(0, end);
+};
+
 export function isUserFrame(f: DapStackFrame): boolean {
   if (!f.source?.path) return false;
   if (f.presentationHint === 'subtle' || f.presentationHint === 'label') return false;
@@ -399,6 +422,7 @@ interface CallContext extends Pick<CollectOptions, 'functionAt'> {
   /** Locais e escopos do quadro parado, já lidos. */
   locals: DapVariable[];
   scopes: DapScope[];
+  born: (f: DapStackFrame, vars: DapVariable[]) => Promise<DapVariable[]>;
 }
 
 /** Variáveis que o Node põe em todo arquivo: com elas, o quadro é o arquivo, e não uma função sem nome. */
@@ -416,8 +440,7 @@ const passed = (v: Scalar, place: FunctionPlace | undefined) => !v.callable || (
 
 async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames: DapStackFrame[], top: Snapshot, ctx: CallContext): Promise<{ calls: CallFrame[]; below?: CallsBelow }> {
   const { userTypes } = ctx;
-  const end = stackFrames.findIndex((f) => !isUserFrame(f));
-  const all = end < 0 ? stackFrames : stackFrames.slice(0, end);
+  const all = userFrames(stackFrames);
   const user = all.slice(0, MAX_CALLS);
   const calls: CallFrame[] = [];
   // A recursão funda para nas mesmas poucas linhas: cada uma é procurada no código uma vez.
@@ -450,7 +473,8 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
       owner = top.heap?.find((o) => o.id === self?.ref)?.type ?? owner;
     } else {
       // Uma chamada que falha em responder não deve esconder as outras.
-      const { scopes, locals } = await readLocals(session, adapter, f).catch(() => ({ scopes: [], locals: [] as DapVariable[] }));
+      const { scopes, locals: listed } = await readLocals(session, adapter, f).catch(() => ({ scopes: [], locals: [] as DapVariable[] }));
+      const locals = await ctx.born(f, listed);
       own = new Set(locals.map((v) => v.name));
       if (program && name !== '<module>' && scopes.length > 0 && !isModuleFrame(scopes, locals)) [program, kind] = [false, 'anonymous'];
       vars = [];

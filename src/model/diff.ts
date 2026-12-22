@@ -1,3 +1,6 @@
+import { pythonColon } from './block';
+import { balanced } from './condition';
+import { usesName } from './names';
 import { rebinds } from './rebind';
 import type { ArrayVar, Snapshot } from './snapshot';
 
@@ -26,7 +29,8 @@ export type Change =
   | { kind: 'array-replaced'; array: string; structure: Structure; text: string }
   | { kind: 'array-removed'; array: string }
   | { kind: 'array-resized'; array: string; from: number; to: number; structure?: Structure }
-  | { kind: 'pointer'; name: string; from?: number; to?: number }
+  /** restart: a linha que rodou é o for que conta com ela, e a contagem começou de novo. */
+  | { kind: 'pointer'; name: string; from?: number; to?: number; restart?: true }
   | { kind: 'scalar'; name: string; from?: string; to?: string }
   /** Dicionário: chave nova (sem from) ou valor trocado. */
   | { kind: 'map-put'; map: string; key: string; value: string; from?: string }
@@ -216,11 +220,20 @@ function blockChange(prev: ArrayVar, next: ArrayVar): Change | undefined {
     : { kind: 'remove-many', array: next.name, index: start, values, shifted, structure };
 }
 
+/** O cabeçalho do for da linha: "for (int j = 0; j < n; j++)", "for j in range(n):", "for j := 0; j < n; j++ {". */
+function forHeaderOf(code: string | undefined): string | undefined {
+  const m = /^(?:\}\s*)?(?:async\s+)?for\b\s*/.exec(code ?? '');
+  if (!code || !m) return undefined;
+  if (code[m[0].length] === '(') return balanced(code, m[0].length);
+  return code.slice(m[0].length, pythonColon(code) ?? (code.indexOf('{') < 0 ? code.length : code.indexOf('{')));
+}
+
 function pointerChanges(prev: Snapshot, next: Snapshot): Change[] {
+  const header = next.jumped || next.skipped ? undefined : forHeaderOf(prev.code);
   return mapChanges(
     prev.pointers.map((p) => [p.name, p.value]),
     next.pointers.map((p) => [p.name, p.value]),
-  ).map(([name, from, to]) => ({ kind: 'pointer', name, from, to }));
+  ).map(([name, from, to]) => ({ kind: 'pointer', name, from, to, ...(to === 0 && from !== undefined && from > 0 && header && usesName(header, name) ? { restart: true as const } : {}) }));
 }
 
 function scalarChanges(prev: Snapshot, next: Snapshot): Change[] {

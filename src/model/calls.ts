@@ -77,7 +77,7 @@ function topReplaced(prev: Snapshot, next: Snapshot): boolean {
   if (prev.returned?.pending) return !(next.returned?.pending && next.returned.value === prev.returned.value && next.line === prev.line);
   const code = prev.code ?? '';
   // Depois do return a chamada acabou: voltar para cima, no mesmo lugar da pilha, é a chamada seguinte.
-  if (/^return\b/.test(code) && next.line < prev.line) return true;
+  if ((prev.ends || /^return\b/.test(code)) && next.line < prev.line) return true;
   const changed = ownVars(b).filter((v) => ownVars(a).some((w) => w.name === v.name && w.value !== v.value));
   if (a.name === '<lambda>') return changed.length > 0;
   // No await só muda o que a própria linha guarda: i valendo 2, e não 1, é outra chamada.

@@ -1,3 +1,4 @@
+import { cFunctions } from './cDeclarations';
 import { IDENT, NAME_START } from './names';
 import type { Snapshot } from './snapshot';
 
@@ -9,49 +10,52 @@ import type { Snapshot } from './snapshot';
  * painel depois que a linha que a declara roda.
  */
 
-/** Palavras que vêm antes de um nome sem declarar nada ("return soma;"). */
-const NOT_TYPES = new Set(['return', 'else', 'case', 'goto', 'sizeof', 'typedef', 'do']);
-
-/** Início e fim (índices de linha, base 0) da função que contém a linha. */
-function functionBounds(lines: string[], index: number): [number, number] {
-  let start = index;
-  while (start > 0 && !/^[A-Za-z_][\w\s*]*\([^;]*\)\s*\{?\s*$/.test(lines[start])) start--;
-  let end = index;
-  while (end < lines.length - 1 && !/^\}/.test(lines[end])) end++;
-  return [start, end];
+/** O que se sabe do passo anterior na mesma chamada: a linha em que ela estava e as variáveis que já apareciam. */
+export interface Before {
+  line?: number;
+  names?: Iterable<string>;
 }
 
-/** Linha (base 1) em que o nome é declarado dentro da função, e se é no cabeçalho de um for. */
-function declaration(lines: string[], from: number, to: number, name: string): { line: number; inFor: boolean } | undefined {
-  const decl = new RegExp(
-    `(?:^|[;({])\\s*(?:(?:const|static|unsigned|signed|long|short|volatile)\\s+)*(struct\\s+${IDENT}|${IDENT})\\s*\\**\\s*${NAME_START}${name}\\s*(?:\\[[^\\]]*\\])?\\s*(?:=|;|,)`,
-    'u',
-  );
-  for (let i = from; i <= to; i++) {
-    const code = lines[i].replace(/\/\/.*$/, '');
-    const m = decl.exec(code);
-    if (m && !NOT_TYPES.has(m[1])) return { line: i + 1, inFor: /\bfor\s*\(\s*$/.test(code.slice(0, m.index + 1)) };
-  }
-  return undefined;
-}
-
-/** Variáveis da função parada cuja declaração ainda não rodou (está na linha parada ou abaixo). */
-export function notYetDeclared(source: string, line: number, names: string[]): Set<string> {
-  const lines = source.split(/\r?\n/);
-  const [start, end] = functionBounds(lines, line - 1);
+/**
+ * Variáveis da função parada que ainda não têm valor: a declaração está na linha parada ou abaixo, ou não
+ * põe valor nenhum ("int temp;") e a primeira linha que usa a variável ainda não rodou.
+ */
+export function notYetDeclared(source: string, line: number, names: string[], before: Before = {}): Set<string> {
+  // A função de dentro (lambda, método de classe local) vem com a linha mais perto.
+  const fn = cFunctions(source)
+    .filter((f) => f.start <= line && f.end >= line)
+    .sort((a, b) => b.start - a.start)[0];
   const out = new Set<string>();
-  for (const name of names) {
-    if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name)) continue;
-    const at = declaration(lines, start, end, name);
+  if (!fn) return out;
+  const had = new Set(before.names);
+  for (const name of new Set(names)) {
+    const all = fn.declarations.filter((d) => d.name === name);
+    const around = all.filter((d) => d.from <= line && d.to >= line);
+    // O bloco de dentro esconde o nome igual do de fora.
+    const at = around.sort((a, b) => b.from - a.from || a.to - b.to)[0] ?? all.find((d) => d.line >= line);
+    if (!at) continue;
     // O for volta para a própria linha a cada volta: ali a variável dele já existe.
-    if (at && (at.line > line || (at.line === line && !at.inFor))) out.add(name);
+    if (at.line > line || (at.line === line && !at.inFor)) out.add(name);
+    else if (at.filledAt !== undefined && line <= at.filledAt && !had.has(name) && !(before.line !== undefined && before.line >= at.filledAt)) out.add(name);
   }
   return out;
 }
 
+/** Variáveis que o cabeçalho de um for nesta linha cria. */
+export function loopVariables(source: string, line: number): Set<string> {
+  return new Set(cFunctions(source).flatMap((f) => f.declarations.filter((d) => d.inFor && d.line === line).map((d) => d.name)));
+}
+
+export const variableNames = (s: Snapshot): string[] => [...s.arrays, ...s.pointers, ...(s.scalars ?? []), ...(s.refs ?? []), ...(s.maps ?? [])].map((v) => v.name);
+
 /** Tira as variáveis do passo, e os objetos que só elas alcançavam. */
-export function dropVariables(s: Snapshot, names: Set<string>): void {
+export function dropVariables(s: Snapshot, names: ReadonlySet<string>): void {
   if (names.size === 0) return;
+  const top = s.calls?.at(-1);
+  if (top) {
+    top.vars = top.vars.filter((v) => !names.has(v.name));
+    if (top.args) top.args = top.args.filter((n) => !names.has(n));
+  }
   const dropped = (s.refs ?? []).filter((r) => names.has(r.name));
   s.arrays = s.arrays.filter((a) => !names.has(a.name));
   s.pointers = s.pointers.filter((p) => !names.has(p.name));

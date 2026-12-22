@@ -1,5 +1,7 @@
 import * as assert from 'node:assert/strict';
+import { diff } from '../src/model/diff';
 import { explain } from '../src/model/explain';
+import type { Snapshot } from '../src/model/snapshot';
 
 describe('explain', () => {
   it('primeiro passo descreve os arrays', () => {
@@ -60,11 +62,20 @@ describe('explain', () => {
     assert.deepEqual(
       explain([
         { kind: 'pointer', name: 'fim', from: 5, to: 4 },
-        { kind: 'pointer', name: 'j', from: 3, to: 0 },
+        { kind: 'pointer', name: 'j', from: 3, to: 0, restart: true },
+        { kind: 'pointer', name: 'k', from: 3, to: 0 },
         { kind: 'pointer', name: 'meio', from: 2, to: 7 },
       ]),
-      ['fim recuou de 5 para 4.', 'j voltou para 0 (o laço recomeçou).', 'meio mudou de 2 para 7.'],
+      ['fim recuou de 5 para 4.', 'j voltou para 0 (o laço recomeçou).', 'k mudou de 3 para 0.', 'meio mudou de 2 para 7.'],
     );
+  });
+
+  it('só é o laço recomeçando quando quem rodou foi o cabeçalho do for daquela variável', () => {
+    const at = (code: string, name: string, value: number): Snapshot => ({ file: 'a.c', line: 3, code, arrays: [], pointers: [{ name, value }] });
+    const said = (code: string, name = 'k', extra: Partial<Snapshot> = {}) => explain(diff(at(code, name, 3), { ...at('x', name, 0), ...extra }))[0];
+    for (const code of ['for (int k = 0; k < n; k++) {', 'for (k = 0, m = 9; k < m; k++)', 'for k in range(n):', '} for (let k = 0; f(k); k++) {', 'for k := 0; k < n; k++ {']) assert.match(said(code), /recomeçou/, code);
+    for (const code of ['while (k > 0) k -= 3;', 'k = 0;', 'for (int i = 0; i < n; i++) k = 0;', 'for i in range(3): k = 0', 'formar(k);']) assert.equal(said(code), 'k mudou de 3 para 0.', code);
+    assert.equal(said('for (int k = 0; k < n; k++) {', 'k', { jumped: true }), 'k mudou de 3 para 0.');
   });
 
   it('ponteiro criado e removido', () => {

@@ -1,4 +1,4 @@
-import { collectSnapshot, type Collected, type Limits, type Session } from '../debug/dapCollector';
+import { collectSnapshot, type Collected, type FramePlace, type Limits, type Session } from '../debug/dapCollector';
 import { applyCollectionRoles, pickAdapter } from '../debug/adapters';
 import { declaredClasses, declaredEnums } from '../debug/adapters/adapter';
 import { evaluateCondition, type HeaderRun } from '../debug/conditionEval';
@@ -11,10 +11,10 @@ import { parseClasses } from '../model/classes';
 import { walkedBy } from '../model/graph';
 import { indexNames } from '../model/indexNames';
 import { parseCondition, type Syntax } from '../model/condition';
-import { dropDefinitions, dropVariables, libraryModules, notYetDeclared } from '../model/declared';
+import { dropDefinitions, dropVariables, libraryModules, loopVariables, notYetDeclared, variableNames, type Before } from '../model/declared';
 import { enclosingFunction } from '../model/enclosing';
 import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
-import { functionAt } from '../model/functionAt';
+import { braceFunctions, functionAt } from '../model/functionAt';
 import { NAME_END, usesName } from '../model/names';
 import { usedNames } from '../model/outer';
 import { pointerLengths } from '../model/pointerLengths';
@@ -102,6 +102,12 @@ export async function collectStep(session: Session, threadId: number | undefined
       const s = await sourceOf(file);
       return s ? pointerLengths(s.text, line) : undefined;
     },
+    // Em C, a variável declarada mais abaixo guarda lixo: só entra quando a declaração rodar.
+    notYetDeclared: async (at, names, adapter) => {
+      if (adapter.id !== 'c') return undefined;
+      const s = await sourceOf(at.file);
+      return s ? notYetDeclared(s.text, at.line, names, sameCallBefore(opts.previous, at)) : undefined;
+    },
     inCatch: async (file, line, name, adapter) => {
       const s = await sourceOf(file);
       return s ? inCatch(s.lines, line, adapter.id === 'python', name) : undefined;
@@ -115,11 +121,6 @@ export async function collectStep(session: Session, threadId: number | undefined
   if (source) applyTextRoles(snap, source.text);
   if (source) snap.indexNames = [...indexNames(source.text)].filter((n) => snap.pointers.some((p) => p.name === n));
   if (collected.adapter.id === 'go') keepLoopVariable(snap, opts.previous);
-  // Em C, a variável declarada mais abaixo ainda guarda lixo: só entra quando a declaração rodar.
-  if (source && collected.adapter.id === 'c') {
-    const names = [...snap.arrays, ...snap.pointers, ...(snap.scalars ?? []), ...(snap.refs ?? []), ...(snap.maps ?? [])].map((v) => v.name);
-    dropVariables(snap, notYetDeclared(source.text, snap.line, names));
-  }
   if (source && collected.adapter.id === 'javascript') {
     dropVariables(snap, libraryModules(source.text, snap.maps));
     if (collected.raw.frame.column) dropVariables(snap, notYetCreated(source.text, snap.line, collected.raw.frame.column));
@@ -149,11 +150,14 @@ export async function collectStep(session: Session, threadId: number | undefined
   const place = source ? headerAt(source.lines, snap.line, syntax, column) : undefined;
   const block = source ? blockOf(source.lines, snap.line, syntax, column) : undefined;
   if (block) snap.block = block;
+  // O gdb para no for antes de o "int i = 0" rodar: ali o i também é lixo.
+  if (source && collected.adapter.id === 'c' && (!opts.previous || (!opts.missed && loopArrival(opts.previous, snap, block, opts.reason) === 'start'))) dropVariables(snap, loopVariables(source.text, snap.line));
   // O js-debug e o vsdbg param em cada comando da linha.
   const here = line && column && STOPS_AT_COMMANDS.has(collected.adapter.id) ? commandAt(line, column) : undefined;
   if (here) snap.here = here;
   const breaks = source && syntax !== 'python' ? breaksOut(source.lines, snap.line, column) : undefined;
   if (breaks) snap.breaks = breaks;
+  if (source && syntax !== 'python' && snap.code?.startsWith('}') && braceFunctions(source.text).some((f) => f.end === snap.line && f.start < snap.line)) snap.ends = true;
   // O debugpy também conta o que a biblioteca chamou por dentro (o decorating_function do lru_cache): só
   // interessa a função que o código do aluno escreve, na linha que rodou ou num def.
   const gave = snap.returned?.function;
@@ -171,6 +175,14 @@ export async function collectStep(session: Session, threadId: number | undefined
     if (startsLoop(snap, opts, run)) snap.condition.first = true;
   }
   return { snapshot: snap, collected };
+}
+
+/** A mesma chamada, no mesmo lugar da pilha, no passo anterior. */
+function sameCallBefore(previous: Snapshot | undefined, at: FramePlace): Before {
+  const k = at.height - (previous?.callsBelow?.total ?? 0);
+  const call = previous?.calls?.[k];
+  if (!previous || !call || call.name !== at.name) return {};
+  return { line: call.line, names: k === (previous.calls?.length ?? 0) - 1 ? variableNames(previous) : call.vars.map((v) => v.name) };
 }
 
 const STOPS_AT_COMMANDS = new Set(['javascript', 'csharp']);
@@ -201,8 +213,7 @@ function headerRun(line: string, from: number, column: number | undefined, snap:
 /** Sem a coluna: o Java esconde a variável do for até ela nascer; nos outros, vale de onde o programa veio. */
 function phaseByPath(header: ForHeader, snap: Snapshot, opts: StepOptions, adapter: string): 'start' | 'step' | undefined {
   const created = adapter === 'java' ? declaredInHeader(header.start) : undefined;
-  const visible = (name: string) => [...snap.pointers, ...(snap.scalars ?? []), ...(snap.refs ?? []), ...snap.arrays, ...(snap.maps ?? [])].some((v) => v.name === name);
-  if (created && !visible(created)) return 'start';
+  if (created && !variableNames(snap).includes(created)) return 'start';
   // Com paradas perdidas, a anterior não é a que veio logo antes desta.
   const arrival = opts.missed ? undefined : loopArrival(opts.previous, snap, snap.block, opts.reason);
   if (arrival) return arrival === 'start' ? 'start' : 'step';

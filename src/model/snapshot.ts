@@ -132,6 +132,8 @@ export interface Snapshot {
   block?: Block;
   /** O comando em que o programa parou, quando o debugger para em cada um da linha. */
   here?: Command;
+  /** O programa parou na chave que fecha a função: dali ele só pode voltar para quem chamou. */
+  ends?: true;
   /** De onde sai o break em que o programa parou. */
   breaks?: 'switch' | 'loop';
   /** O que há na pilha embaixo de calls, quando ela não coube. */

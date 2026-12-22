@@ -72,9 +72,9 @@ function sentence(c: Change, m: Messages): string {
       if (c.from === undefined) return m.variableCreated(c.name, String(c.to));
       if (c.to === undefined) return m.variableGone(c.name);
       // Contadores de laço andam de um em um; o verbo diz a direção sem o aluno fazer a conta.
+      if (c.restart) return m.pointerRestarted(c.name);
       if (c.to === c.from + 1) return m.pointerForward(c.name, c.from, c.to);
       if (c.to === c.from - 1) return m.pointerBack(c.name, c.from, c.to);
-      if (c.to === 0 && c.from > 0) return m.pointerRestarted(c.name);
       return m.variableChanged(c.name, c.from, c.to);
     case 'map-added':
       return m.mapCreated(c.map, c.length);

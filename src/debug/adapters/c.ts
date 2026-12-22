@@ -80,6 +80,8 @@ export const cAdapter: LanguageAdapter = {
   },
   // O gdb não lista as globais: o int v[100] declarado fora das funções vem por evaluate.
   outerNames: cGlobals,
+  // O que o compilador cria para o for (x : v), e os nomes de classe que o gdb lista sem saber mostrar.
+  normalize: (vars) => vars.filter((v) => !/^__for_(?:range|begin|end)\d*$/.test(v.name) && !v.value.startsWith('-var-create:')),
 
   shape(v): VariableShape {
     const type = (v.type ?? '').trim();
