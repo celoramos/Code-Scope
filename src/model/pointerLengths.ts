@@ -1,3 +1,4 @@
+import { isSafe } from './condition';
 import { enclosingFunction } from './enclosing';
 import { IDENT, NAME_START } from './names';
 
@@ -8,7 +9,8 @@ import { IDENT, NAME_START } from './names';
  * conta do malloc ("malloc(n * sizeof(int))"). Daqui sai a expressão do tamanho, que o coletor
  * pergunta ao debugger na hora.
  *
- * Leitura de texto, como enclosing.ts: um palpite errado só faz a pergunta falhar.
+ * Leitura de texto, como enclosing.ts: um palpite errado só faz a pergunta falhar. A pergunta roda
+ * no programa a cada passo, então "malloc(leTamanho() * sizeof(int))" fica de fora: leria de novo.
  */
 
 const INTEGER_PARAM = /^(?:const\s+)?(?:unsigned\s+|signed\s+)?(?:int|long|short|long\s+long|size_t|ssize_t|unsigned)\s+([\p{L}_][\p{L}\p{N}_]*)$/u;
@@ -64,19 +66,21 @@ function countOf(bytes: string): string | undefined {
   return count.length > 0 && count.length < factors.length ? count.join(' * ') : undefined;
 }
 
-/** Tamanhos vindos de malloc, calloc, realloc e new[] no arquivo inteiro: "v" => "n". */
+/** Tamanhos vindos de malloc, calloc, realloc e new[] no arquivo inteiro: "v" => "n". Só os que dá para perguntar sem mudar o programa. */
 function allocations(source: string): Map<string, string> {
   const out = new Map<string, string>();
+  // A última alocação é a que vale: se não dá para perguntar o tamanho dela, o de antes também não serve.
+  const keep = (name: string, count: string) => void (isSafe(count) ? out.set(name, count) : out.delete(name));
   const re = new RegExp(`${NAME_START}(${IDENT})\\s*=\\s*(?:\\([^()]*\\)\\s*)?(malloc|calloc|realloc)\\s*\\(`, 'gu');
   for (const m of source.matchAll(re)) {
     const args = balanced(source, (m.index ?? 0) + m[0].length - 1);
     if (args === undefined) continue;
     const parts = splitTop(args);
     const count = m[2] === 'calloc' ? parts.find((p) => !/^sizeof\b/.test(p)) : countOf(m[2] === 'realloc' ? (parts[1] ?? '') : (parts[0] ?? ''));
-    if (count) out.set(m[1], count);
+    if (count) keep(m[1], count);
   }
   // C++: int *v = new int[n];
-  for (const m of source.matchAll(new RegExp(`${NAME_START}(${IDENT})\\s*=\\s*new\\s+[\\w:<>\\s]+\\[([^\\]]+)\\]`, 'gu'))) out.set(m[1], m[2].trim());
+  for (const m of source.matchAll(new RegExp(`${NAME_START}(${IDENT})\\s*=\\s*new\\s+[\\w:<>\\s]+\\[([^\\]]+)\\]`, 'gu'))) keep(m[1], m[2].trim());
   return out;
 }
 
