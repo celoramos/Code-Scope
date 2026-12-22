@@ -82,6 +82,12 @@ export interface LanguageAdapter {
   shape(v: DapVariable): VariableShape;
   /** Posição de um filho de coleção ("0", "[0]"...), ou undefined se não é posição. */
   elementIndex(name: string): number | undefined;
+  /** O que a resposta a uma condição quer dizer, quando não é true ou false (0 e 1 no C). */
+  truth?(result: string): boolean | undefined;
+  /** Pergunta "este valor conta como verdadeiro?" na linguagem: bool(fila), !!(atual). */
+  truthy?(expression: string): string;
+  /** Nomes que o debugger não conhece, com o que perguntar no lugar (NULL e as constantes do #define). */
+  constants?(source: string): Map<string, string>;
   /** Valor de um elemento de coleção, já como o aluno escreveria no código. */
   formatElement(v: DapVariable): string;
 

@@ -79,6 +79,7 @@ function notAnItem(c: DapVariable): boolean {
 
 export const pythonAdapter: LanguageAdapter = {
   id: 'python',
+  truthy: (expression) => `bool(${expression})`,
   label: 'Python',
   debugTypes: ['debugpy', 'python'],
   extensions: ['.py'],

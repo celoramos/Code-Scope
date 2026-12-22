@@ -46,6 +46,7 @@
 - Lista de listas de tamanhos diferentes, como a lista de adjacência, não é mais chamada de matriz com linhas e colunas, e a fila de prioridade de tuplas continua fila de prioridade. Dois itens que entram nela na mesma linha não "foram para o fim". No Python, a classe que acabou de ficar pronta não é mais contada como "o corpo começa agora".
 - JavaScript: a função guardada com outro nome (`const op = soma`, `const c = contador()`) e a que a função recebe (o callback) aparecem no painel, com um texto curto. A função devolvida também não aparece mais com o código inteiro.
 - JavaScript: no laço, a variável criada com `let` ou `const` dentro do bloco só aparece quando a declaração roda. O debugger mostra até lá o valor que sobrou da volta anterior, e o painel dizia que ela tinha sido criada com esse valor, antes da hora, e até que duas listas eram a mesma.
+- Em C, as condições agora dizem o que vão dar: o gdb responde `0` e `1`, e o painel só entendia `true` e `false`. Valem também ponteiro, resto e caractere (`while (l)`, `if (n % 2)`), `NULL` e as constantes do `#define`. Em Python e JavaScript, a condição que é um valor (`while fila:`, `while (atual)`) também ganha resposta.
 
 ## 0.9.2
 

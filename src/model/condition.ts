@@ -122,6 +122,8 @@ const CAST_WORD = '(?:unsigned|signed|const|int|long|short|char|byte|sbyte|float
 const CAST = new RegExp(`(?<![\\p{L}\\p{N}_$)\\]>]\\s*)\\(\\s*${CAST_WORD}(?:\\s+${CAST_WORD})*\\s*\\)(?=\\s*\\()`, 'gu');
 /** Chamada pelo nome: "fila.pop(", "lê(". */
 const NAMED_CALL = /([\p{L}_$][\p{L}\p{N}_$.]*)\s*\(/gu;
+/** Palavras que vêm antes de um parêntese sem chamar nada. */
+const NOT_CALLED = /^(?:not|and|or|in|is|if|else|typeof|instanceof|sizeof)$/;
 /** Chamada sem nome colado no parêntese: acoes[i](), (*compara)(a, b), acao?.() e proximo<int>(x). */
 const UNNAMED_CALL = /(?:[)\]]|\?\.|[\p{L}\p{N}_$]\s*<[\p{L}\p{N}_$.,:*?[\]\s]*>+)\s*\(/u;
 /** Template com função na frente, que também é chamada: consome`x`. */
@@ -145,6 +147,7 @@ export function isSafe(part: string): boolean {
   if (/\.get\s*\(\s*\)/.test(code)) return false;
   for (const m of code.matchAll(NAMED_CALL)) {
     const callee = m[1];
+    if (NOT_CALLED.test(callee)) continue;
     const method = callee.includes('.') ? `.${callee.split('.').pop()}` : callee;
     if (!PURE_CALL.test(method) && !PURE_CALL.test(callee)) return false;
   }

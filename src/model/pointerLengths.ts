@@ -1,5 +1,7 @@
 import { isSafe } from './condition';
+import { cConstants } from './constants';
 import { enclosingFunction } from './enclosing';
+import { replaceNames } from './forHeader';
 import { IDENT, NAME_START } from './names';
 
 /*
@@ -85,7 +87,7 @@ function allocations(source: string): Map<string, string> {
 }
 
 /** Parâmetros da função parada que são array, com o inteiro que diz o tamanho: "v" => "n". */
-function parameters(functionText: string): Map<string, string> {
+function parameters(functionText: string, constants: ReadonlyMap<string, string>): Map<string, string> {
   const out = new Map<string, string>();
   const open = functionText.indexOf('(');
   const params = open >= 0 ? balanced(functionText, open) : undefined;
@@ -97,7 +99,7 @@ function parameters(functionText: string): Map<string, string> {
     if (!m) return;
     const name = m[1] ?? m[2];
     // "float v[10]": o próprio tipo diz. Senão, o inteiro logo depois do array, ou o de antes.
-    if (m[3] && /^\d+$/.test(m[3])) return void out.set(name, m[3]);
+    if (m[3] && (/^\d+$/.test(m[3]) || constants.has(m[3]))) return void out.set(name, m[3]);
     const size = integers.find((n) => n.i > i) ?? [...integers].reverse().find((n) => n.i < i);
     if (size) out.set(name, size.name);
   });
@@ -108,6 +110,8 @@ function parameters(functionText: string): Map<string, string> {
 export function pointerLengths(source: string, line: number): Map<string, string> {
   const found = allocations(source);
   const fn = enclosingFunction(source, line, false);
-  if (fn) for (const [name, size] of parameters(fn)) found.set(name, size);
-  return found;
+  const constants = cConstants(source);
+  if (fn) for (const [name, size] of parameters(fn, constants)) found.set(name, size);
+  // O gdb não conhece o N do #define: a pergunta leva o número.
+  return new Map([...found].map(([name, size]) => [name, replaceNames(size, constants)]));
 }

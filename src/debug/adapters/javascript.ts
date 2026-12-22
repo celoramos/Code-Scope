@@ -31,6 +31,7 @@ export function javascriptRole(source: string, name: string): CollectionRole | u
 
 export const javascriptAdapter: LanguageAdapter = {
   id: 'javascript',
+  truthy: (expression) => `!!(${expression})`,
   label: 'JavaScript',
   debugTypes: ['pwa-node', 'node', 'node-terminal', 'pwa-chrome', 'chrome', 'pwa-msedge', 'msedge', 'pwa-extensionHost'],
   extensions: ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.jsx', '.tsx'],

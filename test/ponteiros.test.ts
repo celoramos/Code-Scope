@@ -54,6 +54,10 @@ describe('Tamanho de um ponteiro que é array, pelo código', () => {
     const c = 'int main(void) {\n  int *v = malloc(n * sizeof(int));\n  v = realloc(v, leTamanho() * sizeof(int));\n  return 0;\n}\n';
     assert.deepEqual([...pointerLengths(c, 4)], []);
   });
+  it('tamanho escrito com #define vai para o gdb como número', () => {
+    const c = '#define N 5\n#define BYTES (N * sizeof(int))\nint f(int v[N], double *w, int n) {\n  int *a = malloc(N * sizeof(int));\n  int *b = calloc(N + 1, sizeof(int));\n  return 0;\n}\n';
+    assert.deepEqual([...pointerLengths(c, 5)].sort(), [['a', '5'], ['b', '5 + 1'], ['v', '5'], ['w', 'n']]);
+  });
   it('troca(int *a, int *b) não é array: não tem inteiro de tamanho', () => {
     assert.deepEqual([...pointerLengths('void troca(int *a, int *b) {\n  int t = *a;\n}\n', 2)], []);
   });

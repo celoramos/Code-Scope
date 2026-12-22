@@ -166,7 +166,8 @@ export async function collectStep(session: Session, threadId: number | undefined
     const run = parsed.keyword === 'for' && line !== undefined && place ? headerRun(line, place.from, column, snap, opts, collected.adapter.id) : undefined;
     // O passo muda o programa (c = le()): o que a condição vai dar, só rodando.
     if (run === 'unknown') return { snapshot: snap, collected };
-    snap.condition = await evaluateCondition(session, collected.raw.frame.id, parsed, snap, run);
+    const { truth, truthy, constants } = collected.adapter;
+    snap.condition = await evaluateCondition(session, collected.raw.frame.id, parsed, snap, run, { truth, truthy, constants: source && constants?.(source.text) });
     if (startsLoop(snap, opts, run)) snap.condition.first = true;
   }
   return { snapshot: snap, collected };
