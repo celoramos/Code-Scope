@@ -119,7 +119,7 @@ describe('o caminho que o programa tomou', () => {
     const col = (s: string) => ({ line: 1, column: js.indexOf(s) + 1 });
     assert.deepEqual(blockOf(lines(js), 1, 'c', col('y()').column), { from: 1, to: 1, inline: true, after: true });
     assert.deepEqual(await phrases('/a.js', js, [col('if'), col('y()')], () => 'false'), ['A condição da linha 1 foi falsa: o programa pulou o bloco do if.']);
-    assert.deepEqual(await phrases('/a.js', js, [col('y()'), 2], () => 'true'), ['Nada mudou neste passo.']);
+    assert.deepEqual(await phrases('/a.js', js, [col('y()'), 2], () => 'true'), ['y(...) rodou inteira, e nenhuma variável do painel mudou.']);
   });
 
   it('do while: voltar para cima é mais uma volta; seguir é o fim', async () => {

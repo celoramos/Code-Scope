@@ -7,6 +7,7 @@ import { explain } from './explain';
 import { explainCondition } from './condition';
 import { explainError, explainHandled, type ErrorView } from './errors';
 import { explainFlow } from './flow';
+import { ranNote } from './ran';
 import { algorithmStats, arrayFocus, rangeNote, type AlgorithmStats, type ArrayFocus } from './focus';
 import { arrayAliases, explainHeap, heapDelta, heapView, referenceNames, type HeapDelta, type HeapView } from './heap';
 import { MESSAGES, type Language } from './messages';
@@ -146,12 +147,13 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
           ...heapNotes,
           peekNote(executed?.code, snapshot, changes, options.language),
           returnNote(snapshot, prev, options.language),
-          explainFlow(executed && { ...executed, block: prev?.block }, snapshot, options.language, prev?.condition?.result),
+          explainFlow(executed && { ...executed, block: prev?.block, here: prev?.here, breaks: prev?.breaks }, snapshot, options.language, prev?.condition?.result),
           rangeNote(prev, snapshot, options.language),
           ...explainCondition(snapshot.condition, options.language),
           ...samenessNotes(snapshot, options.language),
         ].filter(isText),
         options.language,
+        () => (executed && prev ? ranNote(prev, snapshot, older, options.language) : undefined),
       );
     }
   }

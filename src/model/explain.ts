@@ -3,9 +3,10 @@ import { MESSAGES, type Language, type Messages } from './messages';
 
 /**
  * Modo iniciante: uma frase curta por mudança, na ordem em que o aluno deve
- * ler. Arrays primeiro, porque são o assunto; ponteiros depois.
+ * ler. Arrays primeiro, porque são o assunto; ponteiros depois. ran diz o que a
+ * linha fez, para o passo em que nada mudou.
  */
-export function explain(changes: Change[], isFirstStep = false, notes: string[] = [], language: Language = 'pt'): string[] {
+export function explain(changes: Change[], isFirstStep = false, notes: string[] = [], language: Language = 'pt', ran?: () => string | undefined): string[] {
   const m = MESSAGES[language];
   if (isFirstStep) {
     const added = changes.filter((c): c is Extract<Change, { kind: 'array-added' }> => c.kind === 'array-added');
@@ -19,7 +20,7 @@ export function explain(changes: Change[], isFirstStep = false, notes: string[] 
   const arrays = changes.filter((c) => !isVariable(c)).map((c) => sentence(c, m));
   const variables = changes.filter(isVariable).map((c) => sentence(c, m));
   const all = [...arrays, ...variables, ...notes];
-  return all.length > 0 ? all : [m.nothingChanged];
+  return all.length > 0 ? all : [ran?.() ?? m.nothingChanged];
 }
 
 function sentence(c: Change, m: Messages): string {

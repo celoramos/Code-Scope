@@ -181,7 +181,7 @@ describe('a mesma pilha com outra chamada dentro', () => {
     const py = 'async def busca(i):\n    await espera(1)\n    return i\n';
     const at = (line: number, i: number): Stop => ({ frames: [{ name: 'busca', line, vars: [num('i', i)] }, { name: '<module>', line: 9 }] });
     assert.deepEqual(await phrases('/a.py', py, [at(2, 1), at(2, 2)]), ['busca chegou a um await e pausou. Agora anda outra chamada de busca, com i = 2.']);
-    assert.deepEqual(await phrases('/a.py', py, [at(2, 1), at(3, 1)]), ['Nada mudou neste passo.']);
+    assert.deepEqual(await phrases('/a.py', py, [at(2, 1), at(3, 1)]), ['O await esperou espera(...) terminar, e nenhuma variável do painel mudou.']);
   });
 });
 
@@ -217,7 +217,7 @@ describe('o que a função devolveu', () => {
     const code = 'def contador():\n    return mais\n\nc = contador()\n';
     const back = (name: string): Stop => ({ frames: [{ name: '<module>', line: 4, vars: [{ name: `(return) ${name}`, value: '<function contador.<locals>.mais at 0x000001BB9588B240>', type: 'function' }] }] });
     assert.deepEqual(await phrases('/a.py', code, [{ frames: [{ name: 'contador', line: 2 }, { name: '<module>', line: 4 }] }, back('contador')]), ['contador terminou e devolveu <function mais>. Quem chamou continua de onde parou.']);
-    assert.deepEqual(await phrases('/a.py', code, [{ frames: [{ name: '<module>', line: 1 }] }, back('decorating_function')]), ['Nada mudou neste passo.']);
+    assert.deepEqual(await phrases('/a.py', code, [{ frames: [{ name: '<module>', line: 1 }] }, back('decorating_function')]), ['A função contador foi criada. O código dela só roda quando alguém a chamar.']);
   });
 });
 

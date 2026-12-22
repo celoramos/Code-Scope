@@ -7,13 +7,18 @@
  */
 
 import type { Block } from './block';
-import { MESSAGES, type Language } from './messages';
+import type { Command } from './command';
+import { MESSAGES, type Language, type Messages } from './messages';
 
 export interface LineRef {
   line: number;
   code?: string;
   /** Corpo do if ou do laço desta linha, lido do código. Sem ele, vale a linha seguinte. */
   block?: Block;
+  /** O comando em que o programa parou, quando não é a linha toda. */
+  here?: Command;
+  /** De onde sai o break em que o programa parou. */
+  breaks?: 'switch' | 'loop';
 }
 
 const CONDITION = /^(?:\}\s*)?(?:else\s+if|elif|if)\b/;
@@ -28,7 +33,10 @@ export function explainFlow(executed: LineRef | undefined, next: LineRef, langua
   const code = executed?.code?.slice(executed.block?.at ?? 0);
   if (!executed || code === undefined) return undefined;
 
-  if (/^break\b/.test(code)) return m.flowBreak;
+  if (/^break\b/.test(executed.here?.code ?? code)) return executed.breaks === 'switch' ? m.flowBreakSwitch : m.flowBreak;
+
+  const choice = explainChoice(executed.line, code, next, executed.block, m);
+  if (choice) return choice;
 
   if (LOOP.test(next.code ?? '') && next.line < executed.line && !executed.block?.tail) {
     return m.flowLoopEnd(next.line);
@@ -42,6 +50,24 @@ export function explainFlow(executed: LineRef | undefined, next: LineRef, langua
     if (entered !== undefined) return entered ? m.flowLoopEnter(executed.line) : m.flowLoopExit(executed.line);
   }
   return undefined;
+}
+
+/** switch (x) {, com ou sem os parênteses do Go. */
+const SWITCH = /^switch\b\s*(.*?)\s*\{?\s*$/;
+const MATCH = /^match\s+([^=\s].*?)\s*:\s*$/;
+const CASE = /^case\s+[^=\s].*:/;
+
+/** O caminho num switch, que vai direto para um case, e num match, que testa um por um. */
+function explainChoice(line: number, code: string, next: LineRef, block: Block | undefined, m: Messages): string | undefined {
+  const value = SWITCH.exec(code)?.[1].replace(/^\((.*)\)$/, '$1');
+  if (value) return next.line === line ? undefined : m.flowSwitch(value, next.line);
+  const subject = MATCH.exec(code)?.[1];
+  if (subject) return CASE.test(next.code ?? '') ? m.flowMatch(subject) : undefined;
+  // Só o match do Python tem corpo no case: o do switch não é testado, o programa já cai no certo.
+  if (!block || !CASE.test(code)) return undefined;
+  if (CASE.test(next.code ?? '') && next.line > line) return m.flowCase(line, 'next');
+  if (block.inline) return undefined;
+  return m.flowCase(line, next.line >= block.from && next.line <= block.to ? 'in' : 'out');
 }
 
 /** O programa entrou no corpo? undefined quando as linhas não bastam para dizer. */

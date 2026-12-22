@@ -4,7 +4,8 @@ import { declaredClasses, declaredEnums } from '../debug/adapters/adapter';
 import { evaluateCondition, type HeaderRun } from '../debug/conditionEval';
 import { readExceptionInfo, type ExceptionInfoBody } from '../debug/exceptionFilters';
 import { parseAnnotations } from '../model/annotations';
-import { blockOf, headerAt } from '../model/block';
+import { blockOf, breaksOut, headerAt } from '../model/block';
+import { commandAt } from '../model/command';
 import { callChanges } from '../model/calls';
 import { parseClasses } from '../model/classes';
 import { walkedBy } from '../model/graph';
@@ -139,6 +140,11 @@ export async function collectStep(session: Session, threadId: number | undefined
   const place = source ? headerAt(source.lines, snap.line, syntax, column) : undefined;
   const block = source ? blockOf(source.lines, snap.line, syntax, column) : undefined;
   if (block) snap.block = block;
+  // O js-debug e o vsdbg param em cada comando da linha.
+  const here = line && column && STOPS_AT_COMMANDS.has(collected.adapter.id) ? commandAt(line, column) : undefined;
+  if (here) snap.here = here;
+  const breaks = source && syntax !== 'python' ? breaksOut(source.lines, snap.line, column) : undefined;
+  if (breaks) snap.breaks = breaks;
   // O debugpy também conta o que a biblioteca chamou por dentro (o decorating_function do lru_cache): só
   // interessa a função que o código do aluno escreve, na linha que rodou ou num def.
   const gave = snap.returned?.function;
@@ -156,6 +162,8 @@ export async function collectStep(session: Session, threadId: number | undefined
   }
   return { snapshot: snap, collected };
 }
+
+const STOPS_AT_COMMANDS = new Set(['javascript', 'csharp']);
 
 /** O começo ou o passo do for que rodam antes da condição; 'unknown' quando não dá para saber em que pedaço o programa está. */
 function headerRun(line: string, from: number, column: number | undefined, snap: Snapshot, opts: StepOptions, adapter: string): HeaderRun | 'unknown' | undefined {

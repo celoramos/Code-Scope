@@ -28,6 +28,34 @@ export interface Messages {
   firstStepNoArrays: string;
   firstStep(description: string): string;
   nothingChanged: string;
+  /* O que a linha fez, quando nenhuma variável mudou. */
+  ranFunction(name: string): string;
+  ranClass(name: string): string;
+  /** O Python roda o corpo da classe ao montá-la. */
+  ranClassBody(name: string): string;
+  ranDecorator(name: string): string;
+  ranImport(modules: string[]): string;
+  ranImportNames(names: string[], module: string): string;
+  ranPass(code: string): string;
+  ranTry: string;
+  ranReturn: string;
+  ranYield: string;
+  ranStrict: string;
+  ranAnnotation(name: string, type: string): string;
+  ranPrint: string;
+  ranCall(name: string): string;
+  ranAwait(name: string): string;
+  ranBuilding: string;
+  ranSameItems(name: string): string;
+  /** O debugger parou de novo no mesmo comando. */
+  ranPart(line: number): string;
+  /** Sem o texto da lista, quando ele é comprido demais. */
+  ranForEach(items: string | undefined, keys: boolean): string;
+  /** A chamada da linha já tinha terminado num passo anterior. */
+  ranRest(line: number): string;
+  ranSame(name: string, value: string): string;
+  ranSwapSelf(place: string): string;
+  ranSwapEqual(a: string, b: string, value: string): string;
 
   set(array: string, index: number, from: string, to: string): string;
   swap(array: string, a: number, b: number): string;
@@ -76,6 +104,12 @@ export interface Messages {
   describeCollection(kind: CollectionKind, array: string, length: number): string;
 
   flowBreak: string;
+  flowBreakSwitch: string;
+  /** Para onde o switch foi. */
+  flowSwitch(value: string, line: number): string;
+  flowMatch(value: string): string;
+  /** O case de um match: entrou nele, foi para o próximo ou saiu do match. */
+  flowCase(line: number, went: 'in' | 'next' | 'out'): string;
   flowLoopEnd(line: number): string;
   flowIfTrue(line: number): string;
   flowIfFalse(line: number): string;
@@ -234,6 +268,32 @@ const pt: Messages = {
   firstStepNoArrays: 'Primeiro passo. Ainda não há arrays nas variáveis locais.',
   firstStep: (d) => `Primeiro passo: ${d}.`,
   nothingChanged: 'Nada mudou neste passo.',
+  ranFunction: (name) => `A função ${name} foi criada. O código dela só roda quando alguém a chamar.`,
+  ranClass: (name) => `A classe ${name} foi criada. Ela é o molde: um objeto só existe quando alguém usar new ${name}(...).`,
+  ranClassBody: (name) => `O corpo da classe ${name} começa agora.`,
+  ranDecorator: (name) => `O decorador @${name} recebe o que está escrito logo abaixo e devolve a versão que fica com aquele nome.`,
+  ranImport: (modules) =>
+    modules.length === 1
+      ? `O módulo ${modules[0]} foi carregado: o que ele traz já pode ser usado.`
+      : `Os módulos ${ptList(modules)} foram carregados: o que eles trazem já pode ser usado.`,
+  ranImportNames: (names, module) => (names.length === 1 ? `${names[0]} veio do módulo ${module} e já pode ser usado.` : `${ptList(names)} vieram do módulo ${module} e já podem ser usados.`),
+  ranPass: (code) => `${code} não faz nada: ele só ocupa o lugar de um bloco que não pode ficar vazio.`,
+  ranTry: 'O programa entrou no try: se uma linha dele der erro, ele pula para o except em vez de parar.',
+  ranReturn: 'O return encerra a função aqui: falta voltar para quem chamou.',
+  ranYield: 'O yield entregou um valor, e quem pediu já quis o próximo: a função continua de onde tinha pausado.',
+  ranStrict: "'use strict' liga o modo estrito: o JavaScript passa a acusar erros que deixaria passar, como usar uma variável que não foi criada.",
+  ranAnnotation: (name, type) => `${name}: ${type} só anota o tipo. Nenhum valor foi guardado.`,
+  ranPrint: 'A linha escreveu na tela. Nenhuma variável mudou.',
+  ranCall: (name) => `${name}(...) rodou inteira, e nenhuma variável do painel mudou.`,
+  ranAwait: (name) => `O await esperou ${name}(...) terminar, e nenhuma variável do painel mudou.`,
+  ranBuilding: 'A linha ainda está montando a lista: ela pega os itens um por vez.',
+  ranSameItems: (name) => `${name} tem os mesmos itens de antes: no painel nada muda.`,
+  ranPart: (line) => `A linha ${line} ainda não terminou: o programa parou no meio dela.`,
+  ranForEach: (items, keys) => `O laço vai pegar ${keys ? 'as chaves' : 'os itens'} ${items ? `de ${items}` : keys ? 'do objeto' : 'da lista'}, ${keys ? 'uma' : 'um'} por volta.`,
+  ranRest: (line) => `A chamada já tinha voltado, e o resto da linha ${line} não mudou nada no painel.`,
+  ranSame: (name, value) => `${name} recebeu ${value}, o mesmo valor que já tinha.`,
+  ranSwapSelf: (place) => `Os dois lados são a mesma posição, ${place}: trocar uma posição com ela mesma não muda nada.`,
+  ranSwapEqual: (a, b, value) => `${a} e ${b} guardam o mesmo valor, ${value}: a troca foi feita, mas não aparece.`,
 
   set: (arr, i, from, to) => `${arr}[${i}] mudou de ${from} para ${to}.`,
   swap: (arr, a, b) => `${arr}[${a}] e ${arr}[${b}] trocaram de lugar.`,
@@ -283,6 +343,15 @@ const pt: Messages = {
     n === 0 ? `${arr} é uma ${ptNoun[kind]} vazia` : `${arr} é uma ${ptNoun[kind]} com ${ptItems(n)}`,
 
   flowBreak: 'O break interrompeu o laço.',
+  flowBreakSwitch: 'O break encerrou o switch: os cases de baixo não rodam.',
+  flowSwitch: (value, line) => `O switch olhou quanto vale ${value} e foi direto para a linha ${line}.`,
+  flowMatch: (value) => `O match vai comparar ${value} com cada case, de cima para baixo, e entra no primeiro que combinar.`,
+  flowCase: (line, went) =>
+    ({
+      in: `O case da linha ${line} combinou: o programa entrou nele.`,
+      next: `O case da linha ${line} não combinou: o programa tenta o próximo.`,
+      out: `O case da linha ${line} não combinou, e não há outro: o programa saiu do match.`,
+    })[went],
   flowLoopEnd: (line) => `Fim de uma volta do laço: o programa voltou para a linha ${line}.`,
   flowIfTrue: (line) => `A condição da linha ${line} foi verdadeira: o programa entrou no if.`,
   flowIfFalse: (line) => `A condição da linha ${line} foi falsa: o programa pulou o bloco do if.`,
@@ -459,6 +528,32 @@ const en: Messages = {
   firstStepNoArrays: 'First step. There are no arrays in the local variables yet.',
   firstStep: (d) => `First step: ${d}.`,
   nothingChanged: 'Nothing changed in this step.',
+  ranFunction: (name) => `The function ${name} was created. Its code only runs when someone calls it.`,
+  ranClass: (name) => `The class ${name} was created. It is the mold: an object only exists when someone uses new ${name}(...).`,
+  ranClassBody: (name) => `The body of the class ${name} starts now.`,
+  ranDecorator: (name) => `The decorator @${name} receives what is written right below and returns the version that keeps that name.`,
+  ranImport: (modules) =>
+    modules.length === 1
+      ? `The module ${modules[0]} was loaded: what it brings can be used now.`
+      : `The modules ${enList(modules)} were loaded: what they bring can be used now.`,
+  ranImportNames: (names, module) => `${enList(names)} came from the module ${module} and can be used now.`,
+  ranPass: (code) => `${code} does nothing: it only fills a block that cannot be empty.`,
+  ranTry: 'The program entered the try: if one of its lines raises an error, it jumps to the except instead of stopping.',
+  ranReturn: 'The return ends the function here: next it goes back to the caller.',
+  ranYield: 'The yield handed over a value, and the next one was already requested: the function continues from where it had paused.',
+  ranStrict: "'use strict' turns on strict mode: JavaScript now reports errors it would let pass, such as using a variable that was never created.",
+  ranAnnotation: (name, type) => `${name}: ${type} only notes the type. No value was stored.`,
+  ranPrint: 'The line wrote to the screen. No variable changed.',
+  ranCall: (name) => `${name}(...) ran entirely, and no variable in the panel changed.`,
+  ranAwait: (name) => `The await waited for ${name}(...) to finish, and no variable in the panel changed.`,
+  ranBuilding: 'The line is still building the list: it takes the items one at a time.',
+  ranSameItems: (name) => `${name} has the same items as before: nothing changes in the panel.`,
+  ranPart: (line) => `Line ${line} is not finished yet: the program stopped in the middle of it.`,
+  ranForEach: (items, keys) => `The loop will take the ${keys ? 'keys' : 'items'} of ${items ?? (keys ? 'the object' : 'the list')}, one per iteration.`,
+  ranRest: (line) => `The call had already returned, and the rest of line ${line} changed nothing in the panel.`,
+  ranSame: (name, value) => `${name} received ${value}, the same value it already had.`,
+  ranSwapSelf: (place) => `Both sides are the same position, ${place}: swapping a position with itself changes nothing.`,
+  ranSwapEqual: (a, b, value) => `${a} and ${b} hold the same value, ${value}: the swap was made, but it does not show.`,
 
   set: (arr, i, from, to) => `${arr}[${i}] changed from ${from} to ${to}.`,
   swap: (arr, a, b) => `${arr}[${a}] and ${arr}[${b}] swapped places.`,
@@ -505,6 +600,15 @@ const en: Messages = {
   describeCollection: (kind, arr, n) => (n === 0 ? `${arr} is an empty ${kind}` : `${arr} is a ${kind} with ${enItems(n)}`),
 
   flowBreak: 'The break stopped the loop.',
+  flowBreakSwitch: 'The break ended the switch: the cases below do not run.',
+  flowSwitch: (value, line) => `The switch looked at the value of ${value} and went straight to line ${line}.`,
+  flowMatch: (value) => `The match will compare ${value} with each case, from top to bottom, and enter the first one that fits.`,
+  flowCase: (line, went) =>
+    ({
+      in: `The case on line ${line} matched: the program entered it.`,
+      next: `The case on line ${line} did not match: the program tries the next one.`,
+      out: `The case on line ${line} did not match, and there is no other: the program left the match.`,
+    })[went],
   flowLoopEnd: (line) => `End of one loop iteration: the program went back to line ${line}.`,
   flowIfTrue: (line) => `The condition on line ${line} was true: the program entered the if.`,
   flowIfFalse: (line) => `The condition on line ${line} was false: the program skipped the if block.`,

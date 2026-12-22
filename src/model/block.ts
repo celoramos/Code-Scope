@@ -32,7 +32,7 @@ export interface HeaderPlace {
 
 const HEADER = /^\s*(?:\}\s*)?(?:else\s+)?(?:if|for|foreach|while)\s*\(/;
 const GO_HEADER = /^\s*(?:\}\s*)?(?:else\s+)?(?:if|for)\b/;
-const PY_HEADER = /^\s*(?:async\s+)?(?:if|elif|for|while)\b/;
+const PY_HEADER = /^\s*(?:async\s+)?(?:(?:if|elif|for|while)\b|case\s+[^=\s])/;
 /** Linhas lidas à procura do fim da condição ou do corpo. */
 const MAX_LINES = 400;
 
@@ -155,6 +155,43 @@ export function blockOf(lines: readonly string[], line: number, syntax: Syntax, 
     ...(place.where === 'after' ? { after: true as const } : {}),
     ...(place.from > indent ? { at: place.from - indent } : {}),
   };
+}
+
+const SWITCH = /(?<![\p{L}\p{N}_$.])(?:switch|select)(?![\p{L}\p{N}_$])/u;
+const LOOP = /(?<![\p{L}\p{N}_$.])(?:for|foreach|while|do)(?![\p{L}\p{N}_$])/u;
+
+/**
+ * De onde sai o break em que o programa parou: do switch ou do laço mais perto. undefined quando a parada
+ * não é num break; column é a coluna dela (a partir de 1), para o break no meio da linha.
+ */
+export function breaksOut(lines: readonly string[], line: number, column?: number): 'switch' | 'loop' | undefined {
+  const here = code(lines[line - 1] ?? '', false);
+  const start = Math.max(here.search(/\S/), (column ?? 1) - 1);
+  if (!/^break(?![\p{L}\p{N}_$])/u.test(here.slice(start))) return undefined;
+  let closed = 0;
+  // O comando em que a leitura está, até onde ele começa: o do break e, a cada chave de fora, o dono dela.
+  let owner = '';
+  let reading = true;
+  for (let row = line - 1, first = Math.max(0, row - MAX_LINES); row >= first; row--) {
+    const text = row === line - 1 ? here.slice(0, start) : code(lines[row], false);
+    for (let col = text.length - 1; col >= 0; col--) {
+      const ch = text[col];
+      // O ";" de for (;;) não separa comandos.
+      const boundary = closed === 0 && '{};'.includes(ch) && owner.split(')').length <= owner.split('(').length;
+      if (boundary && reading) {
+        if (LOOP.test(owner)) return 'loop';
+        if (SWITCH.test(owner)) return 'switch';
+      }
+      if (boundary) {
+        reading = ch === '{';
+        owner = '';
+      } else if (reading) owner = ch + owner;
+      if (ch === '}') closed++;
+      else if (ch === '{' && closed > 0) closed--;
+    }
+    if (reading) owner = ` ${owner}`;
+  }
+  return SWITCH.test(owner) ? 'switch' : 'loop';
 }
 
 /** "do i++; " ou "do { i++; } " antes do while, na mesma linha. */

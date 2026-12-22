@@ -46,7 +46,7 @@ export function diff(prev: Snapshot | undefined, next: Snapshot, older?: Snapsho
   const before = byName(prev.arrays);
   const oldest = older ? byName(older.arrays) : undefined;
   // Num salto ou num passo não lido, a linha anterior não é a que mudou o nome.
-  const ran = next.jumped || next.skipped ? undefined : prev.code;
+  const ran = next.jumped || next.skipped ? undefined : (prev.here?.code ?? prev.code);
 
   for (const arr of next.arrays) {
     const p = before.get(arr.name);

@@ -1,5 +1,6 @@
 import type { Exercise } from './annotations';
 import type { Block } from './block';
+import type { Command } from './command';
 import type { ClassInfo } from './classes';
 import type { ConditionInfo } from './condition';
 
@@ -127,6 +128,10 @@ export interface Snapshot {
   condition?: ConditionInfo;
   /** Onde fica o corpo do if ou do laço da linha parada. */
   block?: Block;
+  /** O comando em que o programa parou, quando o debugger para em cada um da linha. */
+  here?: Command;
+  /** De onde sai o break em que o programa parou. */
+  breaks?: 'switch' | 'loop';
   /** O que há na pilha embaixo de calls, quando ela não coube. */
   callsBelow?: CallsBelow;
   /** Erro que um catch capturou e guardou numa variável (o "e"). */
