@@ -1,4 +1,5 @@
 import type { Syntax } from './condition';
+import { NAME_START } from './names';
 
 /*
  * Onde fica o corpo de um if ou de um laço. Sem isto, "a linha de baixo" passava por
@@ -287,4 +288,53 @@ function braceBlock(rows: string[], go: boolean): { body: Place; to: number } | 
   const alone = !rows[start.row].slice(0, start.col).trim();
   const body = alone ? start : firstCode(rows, { row: start.row, col: start.col + 1 });
   return body && { body, to };
+}
+
+/** O nome guarda o erro do catch (ou do except) em que o programa está, e não um valor qualquer. */
+export function inCatch(lines: readonly string[], line: number, python: boolean, name: string): boolean {
+  const word = `${NAME_START}${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`;
+  if (python) {
+    const clause = new RegExp(`\\bas\\s+${word}\\s*$`, 'u');
+    const indent = (s: string) => /^\s*/.exec(s)?.[0].length ?? 0;
+    const binds = (row: number) => {
+      if (!/^\s*except\b/.test(lines[row] ?? '')) return false;
+      const rows = rowsFrom(lines, row + 1, 'python');
+      const colon = headerColon(rows);
+      return colon !== undefined && clause.test([...rows.slice(0, colon.row), rows[colon.row].slice(0, colon.col)].join(' '));
+    };
+    if (binds(line - 1)) return true;
+    let inside = indent(lines[line - 1] ?? '');
+    for (let row = line - 2; row >= Math.max(0, line - 1 - MAX_LINES) && inside > 0; row--) {
+      const text = code(lines[row], true);
+      if (!text.trim() || indent(text) >= inside) continue;
+      if (binds(row)) return true;
+      inside = indent(text);
+    }
+    return false;
+  }
+  const bound = new RegExp(`${word}\\s*(?::[^()]*)?$`, 'u');
+  for (let row = line - 1; row >= Math.max(0, line - 1 - MAX_LINES); row--) {
+    const rows = rowsFrom(lines, row + 1, 'c');
+    for (const m of rows[0].matchAll(/(?<![\p{L}\p{N}_$.])catch\s*\(/gu)) {
+      const open = { row: 0, col: m.index + m[0].length - 1 };
+      const close = closing(rows, open, '(', ')');
+      if (!close) continue;
+      const between = rows.slice(0, close.row + 1).join('\n').slice(open.col + 1);
+      const inner = between.slice(0, between.length - (rows[close.row].length - close.col));
+      if (!bound.test(inner.trim())) continue;
+      // C#: catch (E e) when (e.Code == 1) { ... }
+      const body = braceAfter(rows, { row: close.row, col: close.col + 1 });
+      const end = body && closing(rows, body, '{', '}');
+      if (end && row + 1 + end.row >= line) return true;
+    }
+  }
+  return false;
+}
+
+function braceAfter(rows: string[], at: Place): Place | undefined {
+  for (let row = at.row, col = at.col; row < rows.length; row++, col = 0) {
+    const k = rows[row].indexOf('{', col);
+    if (k >= 0) return { row, col: k };
+  }
+  return undefined;
 }

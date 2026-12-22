@@ -4,7 +4,7 @@ import { declaredClasses, declaredEnums } from '../debug/adapters/adapter';
 import { evaluateCondition, type HeaderRun } from '../debug/conditionEval';
 import { readExceptionInfo, type ExceptionInfoBody } from '../debug/exceptionFilters';
 import { parseAnnotations } from '../model/annotations';
-import { blockOf, breaksOut, headerAt } from '../model/block';
+import { blockOf, breaksOut, headerAt, inCatch } from '../model/block';
 import { commandAt } from '../model/command';
 import { callChanges } from '../model/calls';
 import { parseClasses } from '../model/classes';
@@ -100,6 +100,10 @@ export async function collectStep(session: Session, threadId: number | undefined
     pointerLengths: async (file, line) => {
       const s = await sourceOf(file);
       return s ? pointerLengths(s.text, line) : undefined;
+    },
+    inCatch: async (file, line, name, adapter) => {
+      const s = await sourceOf(file);
+      return s ? inCatch(s.lines, line, adapter.id === 'python', name) : undefined;
     },
   });
   if (!collected) return undefined;

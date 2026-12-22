@@ -128,7 +128,7 @@ export interface Messages {
   errorUndefinedFromIndex(array: string, index: number): string;
   errorKind(kind: ErrorKindName, message: string): string;
   handledTitle(type: string): string;
-  handledJump(line: number, name: string): string;
+  handledJump(line: number, name: string, word: 'catch' | 'except'): string;
 
   /** vars já vem como "n = 3, i = 0". */
   /** name undefined, aqui e abaixo: a função não tem nome (arrow, lambda). */
@@ -383,8 +383,8 @@ const pt: Messages = {
     })[kind],
 
   handledTitle: (type) => `Erro tratado: ${type}`,
-  handledJump: (line, name) =>
-    `A linha ${line} deu erro, e o programa pulou direto para o catch: o resto do try não rodou. O erro ficou guardado em ${name}, e o programa continua.`,
+  handledJump: (line, name, word) =>
+    `A linha ${line} deu erro, e o programa pulou direto para o ${word}: o resto do try não rodou. O erro ficou guardado em ${name}, e o programa continua.`,
   callEntered: (name, vars) =>
     `O programa entrou ${name ? `na função ${name}` : 'numa função sem nome'}${vars ? `, com ${vars}` : ''}. Quem chamou fica esperando ela terminar.`,
   callRecursive: (name, vars, copies) =>
@@ -640,8 +640,8 @@ const en: Messages = {
     })[kind],
 
   handledTitle: (type) => `Handled error: ${type}`,
-  handledJump: (line, name) =>
-    `Line ${line} raised an error, and the program jumped straight to the catch: the rest of the try did not run. The error is stored in ${name}, and the program goes on.`,
+  handledJump: (line, name, word) =>
+    `Line ${line} raised an error, and the program jumped straight to the ${word}: the rest of the try did not run. The error is stored in ${name}, and the program goes on.`,
   callEntered: (name, vars) =>
     `The program entered ${name ? `the function ${name}` : 'an unnamed function'}${vars ? `, with ${vars}` : ''}. The caller waits for it to finish.`,
   callRecursive: (name, vars, copies) =>

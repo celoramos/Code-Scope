@@ -54,6 +54,8 @@ export interface CollectOptions {
   functionAt?: (file: string, line: number, name: string, adapter: LanguageAdapter) => Promise<FunctionPlace | undefined>;
   /** Tamanho de cada ponteiro que é array, achado no código ("v" => "n"): o int v[] do C. */
   pointerLengths?: (file: string, line: number) => Promise<ReadonlyMap<string, string> | undefined>;
+  /** O nome foi criado pelo catch em que a linha está? undefined sem o texto do arquivo. */
+  inCatch?: (file: string, line: number, name: string, adapter: LanguageAdapter) => Promise<boolean | undefined>;
 }
 
 export interface Outer {
@@ -147,7 +149,10 @@ export async function collectSnapshot(
     // O "e" de um catch: o erro que o programa tratou.
     const error = adapter.caughtError?.(v);
     if (error) {
-      caught = { name: v.name, type: error.type, ...(await caughtMessage(session, v, error, frame.id)) };
+      const { message } = await caughtMessage(session, v, error, frame.id);
+      // Fora do catch é um valor como outro qualquer: const e = new Error('ruim') não faz linha nenhuma falhar.
+      if ((await opts.inCatch?.(file, frame.line, v.name, adapter).catch(() => undefined)) ?? true) caught = { name: v.name, type: error.type, ...(message !== undefined ? { message } : {}) };
+      else scalars.push({ name: v.name, value: clip(message ? `${error.type}: ${message}` : error.type) });
       continue;
     }
     // Enum do aluno: para ele, Cor.AZUL é um valor, como um número.
