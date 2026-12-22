@@ -4,6 +4,7 @@ import { declaredClasses, declaredEnums } from '../debug/adapters/adapter';
 import { evaluateCondition } from '../debug/conditionEval';
 import { readExceptionInfo, type ExceptionInfoBody } from '../debug/exceptionFilters';
 import { parseAnnotations } from '../model/annotations';
+import { blockOf } from '../model/block';
 import { parseClasses } from '../model/classes';
 import { indexNames } from '../model/indexNames';
 import { parseCondition, type Syntax } from '../model/condition';
@@ -114,8 +115,12 @@ export async function collectStep(session: Session, threadId: number | undefined
   }
   if (opts.reason === 'breakpoint' && opts.previous) snap.jumped = true;
   if (opts.reason === 'exception') snap.exception = await readException(session, thread);
-  // A linha parada testa uma condição? Cada parte vira verdadeiro ou falso antes de rodar.
-  const parsed = snap.exception ? undefined : parseCondition(snap.code, conditionSyntax(collected.adapter.id));
+  const syntax = conditionSyntax(collected.adapter.id);
+  const block = source ? blockOf(source.lines, snap.line, syntax, collected.raw.frame.column) : undefined;
+  if (block) snap.block = block;
+  // A linha parada testa uma condição? Cada parte vira verdadeiro ou falso antes de rodar. Parado no corpo,
+  // na mesma linha, a condição já foi testada: perguntar de novo diria "vai entrar no if" a quem já entrou.
+  const parsed = snap.exception || block?.inside ? undefined : parseCondition(snap.code, syntax);
   if (parsed) snap.condition = await evaluateCondition(session, collected.raw.frame.id, parsed, snap);
   return { snapshot: snap, collected };
 }

@@ -146,7 +146,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
           ...heapNotes,
           peekNote(executed?.code, snapshot, changes, options.language),
           returnNote(snapshot, prev, options.language),
-          explainFlow(executed, snapshot, options.language),
+          explainFlow(executed && { ...executed, block: prev?.block }, snapshot, options.language, prev?.condition?.result),
           rangeNote(prev, snapshot, options.language),
           ...explainCondition(snapshot.condition, options.language),
           ...samenessNotes(snapshot, options.language),

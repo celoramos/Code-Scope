@@ -1,3 +1,4 @@
+import { pythonColon } from './block';
 import { evalIndex } from './indexExpr';
 import { MESSAGES, type Language } from './messages';
 import { IDENT, NAME_END, NAME_START } from './names';
@@ -60,10 +61,11 @@ export function parseCondition(code: string | undefined, syntax: Syntax): Parsed
   let text: string | undefined;
 
   if (syntax === 'python') {
-    const m = /^(if|elif|while)\s+(.+):\s*(#.*)?$/.exec(line);
-    if (!m) return undefined;
+    const m = /^(if|elif|while)\b/.exec(line);
+    const colon = m ? pythonColon(line) : undefined;
+    if (!m || colon === undefined) return undefined;
     keyword = m[1] as ParsedCondition['keyword'];
-    text = m[2].trim();
+    text = line.slice(m[0].length, colon).trim();
   } else if (syntax === 'go') {
     // Sem parênteses: if x > 0 {, for i < n {, for i := 0; i < n; i++ {, if v := f(); v > 0 {.
     const m = /^(?:\}\s*)?(?:else\s+)?(if|for)\s+(.+?)\s*\{\s*(\/\/.*)?$/.exec(line);

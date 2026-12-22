@@ -24,6 +24,10 @@ describe('condições', () => {
     assert.equal(parseCondition('for (int i = 0; i < numeros.length - 1; i++) {', 'c')?.text, 'i < numeros.length - 1');
     assert.equal(parseCondition('for (int v : valores) {', 'c'), undefined);
     assert.equal(parseCondition('elif ordenado[meio] < alvo:', 'python')?.keyword, 'elif');
+    assert.equal(parseCondition('if i == 3: raise ValueError("a: b")', 'python')?.text, 'i == 3');
+    assert.equal(parseCondition('while v[a:b] and d[":"]: # nota: fim', 'python')?.text, 'v[a:b] and d[":"]');
+    assert.equal(parseCondition('if(a > b):', 'python')?.text, '(a > b)');
+    assert.equal(parseCondition('if m := busca(x): usa(m)', 'python')?.text, 'm := busca(x)');
     assert.equal(parseCondition('for i in range(10):', 'python'), undefined);
     assert.equal(parseCondition('soma = soma + 1;', 'c'), undefined);
   });

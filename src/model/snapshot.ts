@@ -1,4 +1,5 @@
 import type { Exercise } from './annotations';
+import type { Block } from './block';
 import type { ClassInfo } from './classes';
 import type { ConditionInfo } from './condition';
 
@@ -122,6 +123,8 @@ export interface Snapshot {
   returned?: { function?: string; value: string; pending?: boolean };
   /** A condição que a linha parada vai testar, já avaliada parte por parte. */
   condition?: ConditionInfo;
+  /** Onde fica o corpo do if ou do laço da linha parada. */
+  block?: Block;
   /** Erro que um catch capturou e guardou numa variável (o "e"). */
   caught?: { name: string; type: string; message?: string };
   /** Classes do arquivo: de quem herdam e que métodos escrevem. */

@@ -4,6 +4,8 @@ export interface DapStackFrame {
   id: number;
   name: string;
   line: number;
+  /** Coluna da parada, a partir de 1. Só o js-debug para em pontos diferentes da mesma linha. */
+  column?: number;
   source?: { name?: string; path?: string; presentationHint?: string };
   /** "subtle" e "label" marcam quadros que não são código do usuário. */
   presentationHint?: string;
