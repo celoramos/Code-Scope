@@ -1,5 +1,6 @@
 import type { DapVariable } from '../dap';
 import { asInteger, methodsCalledOn, numericIndex, splitEntry, type CollectionRole, type LanguageAdapter, type VariableShape } from './adapter';
+import { IDENT } from '../../model/names';
 import { builtinText, functionText, isFunction, namedCollection } from './javascriptValues';
 
 /*
@@ -64,6 +65,8 @@ export const javascriptAdapter: LanguageAdapter = {
       return n === 0 || v.variablesReference <= 0 ? { kind: 'empty-list', collection: 'set' } : { kind: 'sequence', length: n, collection: 'set' };
     }
     if (v.variablesReference > 0 && v.type === 'Map') return { kind: 'map', length: Number(/^Map\((\d+)\)/.exec(v.value)?.[1] ?? 0) };
+    // Callback, op = soma: a que o arquivo define com este nome sai depois, em dropDefinitions.
+    if (isFunction(v) && v.type !== 'function') return { kind: 'scalar', value: functionText(v.value), callable: true };
     if (v.variablesReference > 0) return { kind: 'skip' };
     if (v.type === 'number') {
       const n = asInteger(v.value);
@@ -79,6 +82,7 @@ export const javascriptAdapter: LanguageAdapter = {
   // sieve[j] = true num array vazio deixa buracos, que o js-debug não lista: lidos, valem undefined.
   hole: 'undefined',
   wrappedItem: (c) => c.type === 'Object' && c.variablesReference > 0,
+  isOwnName: (v) => new RegExp(`^(?:async )?(?:ƒ\\*?|class) (${IDENT})`, 'u').exec(v.value)?.[1] === v.name,
   formatElement(v) {
     if (isFunction(v)) return functionText(v.value);
     // "TypeError: falhou\n    at ...": a pilha de chamadas do erro não cabe numa posição.
@@ -90,7 +94,7 @@ export const javascriptAdapter: LanguageAdapter = {
   libraryText: async (v) => (v.name === 'this' ? undefined : (/^[^\s({]+/.exec(v.value)?.[0] ?? v.type)),
   collectionRole: javascriptRole,
   // O js-debug mostra, ainda dentro da função, o valor que ela está para devolver.
-  returnValue: (v) => (v.name === 'Return value' ? { value: v.value, pending: true } : undefined),
+  returnValue: (v) => (v.name === 'Return value' ? { value: isFunction(v) ? functionText(v.value) : v.value, pending: true } : undefined),
   // "[[Prototype]]", "[[Scopes]]" e "__proto__" são do motor, não campos do aluno. O getter (type "function",
   // com minúscula) mora na classe: o js-debug lista junto, mas o objeto não guarda valor nenhum ali.
   objectFields: (fields) => fields.filter((f) => !f.name.startsWith('[[') && f.name !== '__proto__' && f.type !== 'function'),

@@ -26,6 +26,60 @@ async function read(code: string, locals: object[], children: Record<number, obj
   return (await collectStep(session, 1, { debugType: 'pwa-node', limits: { maxElements: 50, maxArrays: 20 }, readSource: async () => toSource(code) }))!.snapshot;
 }
 
+const fn = (name: string, value: string, type = 'Function') => v(name, type, value);
+
+describe('função guardada numa variável', () => {
+  it('com outro nome ou recebida de quem chamou é um valor; a que o arquivo define, não', async () => {
+    const code = [
+      "const { join, resolve: res } = require('path');",
+      "import { soma as mais, sub } from './contas';",
+      'function soma(a, b) { return a + b; }',
+      'async function busca() {}',
+      'class Pilha {}',
+      'const dobro = (x) => x * 2;',
+      'const tripla = async x => x * 3;',
+      'let quad = function (x) { return 4 * x; };',
+      'const op = soma;',
+      'const c = contador();',
+      'const m = Math.max;',
+      'const T = Pilha;',
+      'console.log(op);',
+    ].join('\n');
+    const s = await read(code, [
+      fn('join', 'ƒ join(...args) {\n  validate();\n}'),
+      fn('res', 'ƒ resolve(...args) {\n  validate();\n}'),
+      fn('mais', 'ƒ soma(a, b) { return a + b; }'),
+      fn('sub', '(a, b) => a - b'),
+      fn('soma', 'ƒ soma(a, b) { return a + b; }'),
+      fn('busca', 'async ƒ busca() {}', 'AsyncFunction'),
+      fn('Pilha', 'class Pilha {}'),
+      fn('dobro', '(x) => x * 2'),
+      fn('tripla', 'async x => x * 3', 'AsyncFunction'),
+      fn('quad', 'ƒ (x) { return 4 * x; }'),
+      fn('op', 'ƒ soma(a, b) { return a + b; }'),
+      fn('c', '() => ++n'),
+      fn('m', 'ƒ max()'),
+      fn('T', 'class Pilha {}'),
+    ]);
+    assert.deepEqual(s.scalars, [
+      { name: 'op', value: 'ƒ soma(a, b)', callable: true },
+      { name: 'c', value: '() => ++n', callable: true },
+      { name: 'm', value: 'ƒ max()', callable: true },
+      { name: 'T', value: 'class Pilha', callable: true },
+    ]);
+  });
+
+  it('a função devolvida aparece com um texto curto, e não com o código inteiro', () => {
+    const value = 'ƒ g(...a) {\n  return a.length >= f.length ? f(...a) : (...b) => g(...a, ...b);\n}';
+    assert.equal(js.returnValue?.(fn('Return value', value))?.value, 'ƒ g(...a)');
+    assert.equal(js.returnValue?.(v('Return value', 'number', '3', 0))?.value, '3');
+  });
+
+  it('o getter de uma classe não é uma função guardada', () => {
+    assert.equal(js.shape(v('area', 'function', 'ƒ area()')).kind, 'skip');
+  });
+});
+
 describe('valores do JavaScript', () => {
   it('typed array, Buffer e arguments são arrays de tamanho fixo; subclasse de Array é lista', () => {
     const seq = (type: string, value: string) => js.shape(v('x', type, value));
