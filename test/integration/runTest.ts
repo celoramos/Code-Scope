@@ -66,6 +66,8 @@ async function main() {
       path.join(root, 'samples', 'java'),
       '--extensions-dir',
       extensionsDir,
+      // Com outro perfil, duas rodadas não disputam a mesma janela e podem andar ao mesmo tempo.
+      ...(process.env.CODE_SCOPE_PROFILE ? ['--user-data-dir', process.env.CODE_SCOPE_PROFILE] : []),
       '--disable-workspace-trust',
       '--skip-welcome',
       '--skip-release-notes',

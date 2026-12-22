@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import * as cp from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -14,15 +15,16 @@ import { allChanges, debugFile, invisibleDetails, lastRaws, lastRunEnded, sample
  */
 interface Caso {
   id: string;
-  lang: 'python' | 'java' | 'javascript';
+  lang: 'python' | 'java' | 'javascript' | 'c';
   file: string;
   line: number;
-  /** Java: a linha do "}" que fecha o main do driver; dali o programa segue até o fim. */
+  /** Java, C e C++: a linha do "}" que fecha o main do driver; dali o programa segue até o fim. */
   fim?: number;
   mainClass?: string;
 }
 
-const planoFile = path.resolve(samplesRoot, '..', 'test', 'reais', 'plano.json');
+// CODE_SCOPE_PLANO: outra lista de programas, para rodar partes ao mesmo tempo ou arquivos fora do projeto.
+const planoFile = process.env.CODE_SCOPE_PLANO ?? path.resolve(samplesRoot, '..', 'test', 'reais', 'plano.json');
 const plano: Caso[] = fs.existsSync(planoFile) ? JSON.parse(fs.readFileSync(planoFile, 'utf8')) : [];
 const python = process.env.CODE_SCOPE_PYTHON ?? path.resolve(samplesRoot, '..', '.vscode-test', 'python', 'python.exe');
 /** Passos de F11 até desistir; os 33 casos terminam bem antes. */
@@ -64,6 +66,8 @@ function naoEDoAluno(lang: Caso['lang'], v: Crua): boolean {
     if (v.name === 'this') return !/^\w+ \{/.test(v.value) || /^(global|Window|Object|Module) \{/.test(v.value);
     return v.type === 'function' || v.value.startsWith('class ');
   }
+  // O valor devolvido que o cppdbg lista ao lado das variáveis vira a frase da chamada que terminou.
+  if (lang === 'c') return /^return of|^\$ReturnValue|^__for_|^__(?:range|begin|end)$/.test(v.name);
   // O args vazio do main.
   return v.name === 'args' && /^String\[0\]/.test(v.value);
 }
@@ -102,7 +106,36 @@ function config(caso: Caso): vscode.DebugConfiguration {
   if (caso.lang === 'python') {
     return { type: 'debugpy', request: 'launch', name, program: caso.file, cwd: path.dirname(caso.file), python, debugAdapterPython: python, debugLauncherPython: python, console: 'internalConsole' };
   }
+  if (caso.lang === 'c') {
+    return {
+      type: 'cppdbg',
+      request: 'launch',
+      name,
+      program: executavel(caso),
+      cwd: path.dirname(caso.file),
+      MIMode: 'gdb',
+      miDebuggerPath: naPath('gdb'),
+      externalConsole: false,
+      // O F11 não entra no vector nem no map: o programa é o do aluno.
+      setupCommands: [{ text: '-interpreter-exec console "skip -rfu ^(std|__gnu_cxx)::"', ignoreFailures: true }, { text: '-enable-pretty-printing', ignoreFailures: true }],
+    };
+  }
   return { type: 'node', request: 'launch', name, program: caso.file, cwd: path.dirname(caso.file), skipFiles: ['<node_internals>/**'] };
+}
+
+/** Caminho completo de um programa que está no PATH: o cppdbg não procura sozinho. */
+function naPath(nome: string): string | undefined {
+  const lugares = (process.env.PATH ?? '').split(path.delimiter).flatMap((d) => ['.exe', ''].map((ext) => path.join(d, nome + ext)));
+  return lugares.find((p) => fs.existsSync(p));
+}
+
+const executavel = (caso: Caso) => path.join(path.dirname(caso.file), 'build', `${path.basename(caso.file).replace(/\.\w+$/, '')}.exe`);
+
+function compilar(caso: Caso): void {
+  fs.mkdirSync(path.dirname(executavel(caso)), { recursive: true });
+  const [compilador, padrao] = caso.file.endsWith('.c') ? ['gcc', '-std=c17'] : ['g++', '-std=c++20'];
+  const r = cp.spawnSync(naPath(compilador) ?? compilador, [padrao, '-g', '-O0', caso.file, '-o', executavel(caso)], { encoding: 'utf-8' });
+  assert.equal(r.status, 0, `${caso.id}: ${compilador} falhou: ${r.stderr}`);
 }
 
 async function rodar(caso: Caso): Promise<Snapshot[]> {
@@ -116,6 +149,7 @@ async function rodar(caso: Caso): Promise<Snapshot[]> {
     // No Java, depois do main vem o encerramento da JVM: dali, segue sem parar. Nos outros, o programa acaba sozinho.
     until: (s) => caso.fim !== undefined && path.basename(s.file) === path.basename(caso.file) && s.line >= caso.fim,
     async before() {
+      if (caso.lang === 'c') compilar(caso);
       if (caso.lang !== 'java') return;
       const java = vscode.extensions.getExtension('redhat.java');
       const javaApi = (await java?.activate()) as { serverReady?: () => Promise<boolean> } | undefined;
@@ -151,6 +185,7 @@ describe('Reais', function () {
   for (const caso of plano) {
     it(caso.id, async function () {
       if (caso.lang === 'python' && !fs.existsSync(python)) this.skip();
+      if (caso.lang === 'c' && (!naPath('gdb') || !vscode.extensions.getExtension('ms-vscode.cpptools'))) this.skip();
       await rodar(caso);
     });
   }

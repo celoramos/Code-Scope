@@ -56,7 +56,7 @@ async function waitFor<T>(what: string, check: () => T | undefined, timeoutMs = 
     const v = check();
     if (v) return v;
     if (Date.now() - start > timeoutMs) throw new Error(`tempo esgotado esperando ${what}`);
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 25));
   }
 }
 
