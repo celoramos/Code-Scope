@@ -1,5 +1,5 @@
 import type { DapVariable } from '../dap';
-import { NAME_END } from '../../model/names';
+import { IDENT, NAME_END, NAME_START } from '../../model/names';
 import { asInteger, methodsCalledOn, numericIndex, type CollectionRole, type LanguageAdapter, type VariableShape } from './adapter';
 
 /*
@@ -24,11 +24,20 @@ const SCALARS = new Set(['str', 'bool', 'float', 'NoneType', 'complex', 'range',
 /** Objeto de uma classe: "<__main__.No object at 0x00000146F06538C0>"; o endereço é a identidade. */
 const PY_OBJECT = /^<([\p{L}\p{N}_.]+) object at (0x[0-9a-fA-F]+)>$/u;
 
+/** heapq.heappush(fila, x), ou heappush(fila, x) importado. O heapify que o próprio aluno escreveu, no heap sort, mexe num array comum. */
+function usesHeapq(source: string, name: string): boolean {
+  const alias = /\bimport\s+heapq\s+as\s+([\p{L}_][\p{L}\p{N}_]*)/u.exec(source)?.[1];
+  for (const m of source.matchAll(new RegExp(`(?:(${IDENT})\\s*\\.\\s*)?${NAME_START}(heap(?:pushpop|push|pop|ify|replace))\\s*\\(\\s*${name}${NAME_END}`, 'gu'))) {
+    if (m[1] ? m[1] === 'heapq' || m[1] === alias : !new RegExp(`\\bdef\\s+${m[2]}\\s*\\(`).test(source)) return true;
+  }
+  return false;
+}
+
 export function pythonRole(source: string, name: string): CollectionRole | undefined {
   const calls = methodsCalledOn(source, name);
   const has = (method: string, args?: string) => calls.some((c) => c.method === method && (args === undefined || c.args === args));
   // heapq trabalha numa lista comum: heappush(fila, x), heapq.heappop(fila).
-  if (new RegExp(`\\bheap(?:push|pop|ify|replace|pushpop)\\s*\\(\\s*${name}${NAME_END}`, 'u').test(source)) return { role: 'heap', topFirst: false };
+  if (usesHeapq(source, name)) return { role: 'heap', topFirst: false };
   if (has('appendleft') && (has('append') || has('pop', ''))) return { role: 'deque', topFirst: false };
   if (has('popleft') && has('pop', '')) return { role: 'deque', topFirst: false };
   // pop(0) e popleft() tiram do começo: fila. pop() tira do fim: pilha.

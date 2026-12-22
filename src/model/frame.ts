@@ -16,7 +16,7 @@ import type { Comparison } from './session';
 import type { Snapshot } from './snapshot';
 import { graphNotes, graphViews, type GraphView } from './graph';
 import { numberNotes } from './numbers';
-import { priorityNotes } from './priority';
+import { priorityNames, priorityNotes } from './priority';
 import { mutationNotes } from './mutation';
 import { setNotes } from './sets';
 import { samenessNotes } from './sameness';
@@ -128,7 +128,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     // A total de dentro começando (ou deixando) de existir não é a total mudando de valor.
     const shadowFlip = shadowChanges(prev, snapshot);
     // No heap, uma entrada mexe em várias posições: quem conta é priorityNotes.
-    const heaps = new Set(snapshot.arrays.filter((a) => a.kind === 'heap').map((a) => a.name));
+    const heaps = priorityNames(prev, snapshot);
     const told = changes.filter(
       (c) =>
         !('array' in c && extraNames.has(c.array)) &&
