@@ -75,3 +75,18 @@ export function dropVariables(s: Snapshot, names: Set<string>): void {
   const lost = reach(dropped.map((r) => r.ref));
   s.heap = s.heap.filter((o) => kept.has(o.id) || !lost.has(o.id));
 }
+
+const FROM_LIBRARY = `['"](?!\\.)[^'"]+['"]`;
+const REQUIRED = new RegExp(`\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*require\\(\\s*${FROM_LIBRARY}\\s*\\)\\s*(?:[;,\\n]|$)`, 'gu');
+const IMPORTED = new RegExp(`\\bimport\\s+(?:\\*\\s*as\\s+)?(${IDENT})\\s*(?:,[^;'"]*)?\\bfrom\\s*${FROM_LIBRARY}`, 'gu');
+/** Módulo é um pacote de funções; um parâmetro chamado path, com os dados do aluno, não é. */
+const FUNCTION_ENTRY = /^(?:async )?(?:ƒ|class\b)/;
+
+/**
+ * Dicionários do passo que são módulos de biblioteca do JavaScript (const fs = require('fs')): cem
+ * funções do Node, e nenhum dado do programa. O arquivo do aluno (require('./grafo')) continua no painel.
+ */
+export function libraryModules(source: string, maps: Snapshot['maps'] = []): Set<string> {
+  const names = new Set([...source.matchAll(REQUIRED), ...source.matchAll(IMPORTED)].map((m) => m[1]));
+  return new Set(maps.filter((m) => names.has(m.name) && m.entries.some((e) => FUNCTION_ENTRY.test(e.value))).map((m) => m.name));
+}

@@ -9,7 +9,7 @@ import { callChanges } from '../model/calls';
 import { parseClasses } from '../model/classes';
 import { indexNames } from '../model/indexNames';
 import { parseCondition, type Syntax } from '../model/condition';
-import { dropVariables, notYetDeclared } from '../model/declared';
+import { dropVariables, libraryModules, notYetDeclared } from '../model/declared';
 import { enclosingFunction } from '../model/enclosing';
 import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
 import { functionAt } from '../model/functionAt';
@@ -113,6 +113,7 @@ export async function collectStep(session: Session, threadId: number | undefined
     const names = [...snap.arrays, ...snap.pointers, ...(snap.scalars ?? []), ...(snap.refs ?? []), ...(snap.maps ?? [])].map((v) => v.name);
     dropVariables(snap, notYetDeclared(source.text, snap.line, names));
   }
+  if (source && collected.adapter.id === 'javascript') dropVariables(snap, libraryModules(source.text, snap.maps));
   // Classes do arquivo: herança (polimorfismo) e se escrevem equals (identidade e igualdade).
   const classes = source ? parseClasses(source.text) : {};
   if (Object.keys(classes).length > 0) snap.classes = classes;

@@ -1,5 +1,6 @@
 import type { DapVariable } from '../dap';
 import { asInteger, methodsCalledOn, numericIndex, splitEntry, type CollectionRole, type LanguageAdapter, type VariableShape } from './adapter';
+import { builtinText, functionText, isFunction, namedCollection } from './javascriptValues';
 
 /*
  * JavaScript e TypeScript pelo debugger que já vem no VS Code (js-debug).
@@ -47,10 +48,13 @@ export const javascriptAdapter: LanguageAdapter = {
 
   shape(v): VariableShape {
     // Dentro de um método, this é o objeto: esse sim interessa.
-    if (v.name === 'this') return isClassInstance(v) ? { kind: 'object', type: v.type ?? '' } : { kind: 'skip' };
-    if (NODE_MODULE_NAMES.has(v.name)) return { kind: 'skip' };
+    if (v.name === 'this' ? !isClassInstance(v) : NODE_MODULE_NAMES.has(v.name)) return { kind: 'skip' };
     const m = ARRAY_VALUE.exec(v.value);
     if (m && v.variablesReference > 0) return { kind: 'sequence', length: Number(m[1]), collection: 'list' };
+    const named = v.type === 'Set' || v.type === 'Map' ? undefined : namedCollection(v);
+    if (named) return named;
+    const builtin = builtinText(v);
+    if (builtin !== undefined) return { kind: 'scalar', value: builtin };
     if (isClassInstance(v)) return { kind: 'object', type: v.type ?? '' };
     // Objeto literal ({sol: 1}) e Map são os dicionários do JavaScript.
     if (v.variablesReference > 0 && v.type === 'Object' && v.value.startsWith('{')) return { kind: 'map' };
@@ -74,12 +78,22 @@ export const javascriptAdapter: LanguageAdapter = {
   elementIndex: numericIndex,
   // sieve[j] = true num array vazio deixa buracos, que o js-debug não lista: lidos, valem undefined.
   hole: 'undefined',
-  formatElement: (v) => v.value,
+  wrappedItem: (c) => c.type === 'Object' && c.variablesReference > 0,
+  formatElement(v) {
+    if (isFunction(v)) return functionText(v.value);
+    // "TypeError: falhou\n    at ...": a pilha de chamadas do erro não cabe numa posição.
+    if (/Error$/.test(v.type ?? '')) return v.value.split('\n')[0];
+    // "(2) [1, 2]": o tamanho antes dos itens é do debugger.
+    return v.value.replace(/^\(\d+\) (?=\[)/, '');
+  },
+  // Objeto do Node ou do navegador (URL, Timeout): o nome, sem as entranhas dele.
+  libraryText: async (v) => (v.name === 'this' ? undefined : (/^[^\s({]+/.exec(v.value)?.[0] ?? v.type)),
   collectionRole: javascriptRole,
   // O js-debug mostra, ainda dentro da função, o valor que ela está para devolver.
   returnValue: (v) => (v.name === 'Return value' ? { value: v.value, pending: true } : undefined),
-  // "[[Prototype]]", "[[Scopes]]" e "__proto__" são do motor, não campos do aluno.
-  objectFields: (fields) => fields.filter((f) => !f.name.startsWith('[[') && f.name !== '__proto__'),
+  // "[[Prototype]]", "[[Scopes]]" e "__proto__" são do motor, não campos do aluno. O getter (type "function",
+  // com minúscula) mora na classe: o js-debug lista junto, mas o objeto não guarda valor nenhum ali.
+  objectFields: (fields) => fields.filter((f) => !f.name.startsWith('[[') && f.name !== '__proto__' && f.type !== 'function'),
   isNull: (v) => v.value === 'null' || v.value === 'undefined',
   // O js-debug não mostra identidade no valor; quem decide é o próprio JavaScript.
   identityExpr: (a, b) => `(${a}) === (${b})`,
@@ -97,7 +111,7 @@ export const javascriptAdapter: LanguageAdapter = {
     // Entrada de Map, dentro de [[Entries]]: "{'sol' => 1}".
     const entry = /^\{(.*)\}$/.exec(child.value);
     if (/^\d+$/.test(child.name) && entry && entry[1].includes('=>')) return splitEntry(entry[1]);
-    return { key: child.name, value: child.value };
+    return { key: child.name, value: javascriptAdapter.formatElement(child) };
   },
 };
 
@@ -106,5 +120,5 @@ const BUILTIN_TYPES = new Set(['Object', 'Function', 'function', 'global', 'Map'
 
 /** Objeto criado com new de uma classe: o js-debug põe o nome da classe em type. */
 export function isClassInstance(v: DapVariable): boolean {
-  return v.variablesReference > 0 && !!v.type && !BUILTIN_TYPES.has(v.type) && !/Error$/.test(v.type) && !v.value.startsWith('ƒ');
+  return v.variablesReference > 0 && !!v.type && !BUILTIN_TYPES.has(v.type) && !/Error$/.test(v.type) && !isFunction(v) && !v.value.startsWith('ƒ');
 }

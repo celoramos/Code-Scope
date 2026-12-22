@@ -625,7 +625,10 @@ async function readSequence(
     children = read.children;
     shape = { ...shape, length: read.length };
   } else if (shape.collection === 'set' && adapter.setItem) {
-    children = (await firstChildren(session, v, max)).filter((c) => adapter.setItem?.(c)).map((c, i) => ({ ...c, name: String(i) }));
+    const items = (await firstChildren(session, v, max)).filter((c) => adapter.setItem?.(c));
+    children = await Promise.all(items.map(async (c, i) => ({ ...((await unwrapped(session, adapter, c, c.value)) ?? c), name: String(i) })));
+  } else if (shape.length === 0) {
+    children = [];
   } else if (shape.length === undefined) {
     children = await variables(session, v.variablesReference);
   } else {
@@ -639,7 +642,7 @@ async function readSequence(
   }
   // Alguns debuggers ignoram o filtro "indexed" e devolvem também "length", "__proto__"...
   // e outros não preenchem indexedVariables: quem decide o que é posição é o nome.
-  if (!indirect && !children.some((c) => adapter.elementIndex(c.name) !== undefined)) {
+  if (!indirect && shape.length !== 0 && !children.some((c) => adapter.elementIndex(c.name) !== undefined)) {
     const all = await variables(session, v.variablesReference);
     if (all.some((c) => adapter.elementIndex(c.name) !== undefined)) children = all;
   }
@@ -819,6 +822,12 @@ async function readBits(session: Session, indirect: IndirectSequence, count: num
   return out;
 }
 
+/** O item de verdade, dentro do embrulho do debugger. Texto que já é o valor (5, "x", null) não precisa abrir. */
+async function unwrapped(session: Session, adapter: LanguageAdapter, c: DapVariable, text: string): Promise<DapVariable | undefined> {
+  if (!adapter.wrappedItem?.(c) || LITERAL.test(text)) return undefined;
+  return (await variables(session, c.variablesReference).catch(() => [])).find((k) => k.name === 'value');
+}
+
 /**
  * Entradas de um dicionário. O Map do JavaScript guarda as entradas num
  * filho "[[Entries]]"; coleções grandes podem vir em grupos "[0..99]".
@@ -833,8 +842,9 @@ async function readMap(session: Session, adapter: LanguageAdapter, v: DapVariabl
   for (const c of children) {
     const raw = adapter.mapEntry(c);
     if (!raw) continue;
-    const e = { key: clip(raw.key), value: clip(raw.value) };
-    const items = entries.length < MAX_LIST_ENTRIES ? await entryList(session, adapter, c, e.value, max) : undefined;
+    const inner = entries.length < MAX_LIST_ENTRIES ? await unwrapped(session, adapter, c, raw.value) : undefined;
+    const e = { key: clip(raw.key), value: clip(inner ? adapter.formatElement(inner) : raw.value) };
+    const items = entries.length < MAX_LIST_ENTRIES ? await entryList(session, adapter, inner ?? c, e.value, max) : undefined;
     entries.push(items ? { ...e, value: `[${items.join(', ')}]`, items } : e);
     if (entries.length >= max) break;
   }
