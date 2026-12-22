@@ -72,6 +72,21 @@ describe('JavaScript no navegador (Chrome)', () => {
 });
 
 describe('JavaScript (js-debug) real', () => {
+  it('condição com efeito: o painel aberto não muda o resultado do programa', async () => {
+    const file = path.resolve(samplesRoot, '..', 'test', 'fixtures', 'efeito', 'condicao.js');
+    const end = (s: Snapshot) => s.arrays.find((a) => a.name === 'fim')?.values;
+    const snaps = await debugFile({
+      file,
+      breakpointLine: 7,
+      steps: 40,
+      config: { type: 'node', request: 'launch', name: 'JS efeito', program: file, skipFiles: ['<node_internals>/**'] },
+      dump: 'js-efeito',
+      until: (s) => end(s) !== undefined,
+    });
+    // while (n >>= 1) a partir de 16 dá 4 voltas, e lê() devolve os 3 itens da fila.
+    assert.deepEqual(end(snaps.at(-1) as Snapshot), ['4', '3'], JSON.stringify(snaps.map((s) => [s.line, s.condition?.result])));
+  });
+
   it('modulo.mjs: as variáveis do topo de um módulo ES aparecem', async () => {
     const file = path.join(samplesRoot, 'javascript', 'modulo.mjs');
     const snaps = await debugFile({ file, breakpointLine: 3, steps: 4, config: { type: 'node', request: 'launch', name: 'JS modulo', program: file, skipFiles: ['<node_internals>/**'] }, dump: 'js-modulo' });

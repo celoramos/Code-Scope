@@ -19,6 +19,7 @@
 - Inteiro acima de 2^53 aparece com os dígitos certos: `fib(80)` terminava em ...684 em vez de ...685, e `25!` aparecia como `1.55e+25`.
 - O painel não mostra mais texto interno do debugger: campo que aponta para outro nó, o `repr` padrão do Python dentro de listas e chaves de dicionário, e as linhas de uma lista de listas do Java (`ArrayList@1452 size=3`).
 - Função com a chave `{` sozinha na linha de baixo (o jeito de muito livro de C, e o padrão do C#) é reconhecida, para as regras de pilha, fila e variáveis de fora.
+- O painel não muda mais o programa ao ler uma condição. Antes de um `if` ou de um laço rodar, cada parte é avaliada dentro do programa, e o filtro que barra o que tem efeito deixava passar `n >>= 1`, `lê()` e `há(x)` (nome terminado em letra acentuada), `acoes[i]()`, a chamada dentro de um template ou de uma f-string e o `get()` da `queue.Queue` do Python: com o painel aberto, `while (n >>= 1)` a partir de 16 dava 2 voltas em vez de 4. Essas partes agora mostram "não dá para saber antes".
 - IntelliJ: o plugin deixa de usar APIs que a plataforma marcou para remoção (`SimpleListCellRenderer.create`, `ReadAction.compute`), para continuar abrindo nas próximas versões da IDE.
 
 ## 0.9.2

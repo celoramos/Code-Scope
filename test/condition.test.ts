@@ -49,6 +49,28 @@ describe('condições', () => {
     assert.ok(!isSafe('pegar(i) > 0'));
   });
 
+  // Cada parte é avaliada dentro do programa: a que muda algo rodaria duas vezes, uma no painel e outra na linha.
+  const insegura = (motivo: string, partes: string[]) =>
+    it(`não avalia ${motivo}`, () => {
+      assert.deepEqual(partes.filter(isSafe), []);
+    });
+  insegura('atribuição com deslocamento', ['n >>= 1', 'n <<= 1', 'n >>>= 1', '(bits >>= 1) != 0']);
+  insegura('função com nome terminado em letra acentuada', ['lê()', 'lê() > 0', 'há(x)', 'fila.avançará()', 'próximo_é (i)']);
+  insegura('chamada sem nome antes do parêntese', ['acoes[i]()', '(*compara)(a, b) > 0', '(a || b)(x)', 'acao?.()', 'fila.OfType<int>()', 'proximo<int>(x) > 0', 'novo<Mapa<int, int>>(x) > 0', 'consome(char)', 'consome(char)(x)']);
+  insegura('chamada escondida num texto interpolado', ['x === `${fila.shift()}`', 'x === `${a}${fila.shift({})}`', 'x == f"{fila.pop()}"', "x == rf'{fila.pop()}'", 'x == $"{fila.Dequeue()}"', 'x == $@"{fila.Dequeue()}"', 'consome`x` > 0']);
+  insegura('get() sem argumento, que na Queue do Python tira o item e espera por um', ['fila.get() > 3', 'fila.get( ) is not None']);
+  insegura('delete', ['delete mapa[chave]']);
+
+  it('continua avaliando comparação, conta, conversão e texto parecido com chamada', () => {
+    const seguras = [
+      'a >= b', 'a <= b', 'a === b', 'a !== b', 'a != b', '(n >> 1) >= 1', '1 << k <= n', 'n & (1 << i)',
+      '(a + b) > (c + d)', '!(a > b)', '(a < b || c > (d))', '(double)(soma) / n >= 7', '(unsigned long)(x) > 3', 'i < (n)',
+      'números[posição] == máximo', 'índices.includes(posição)', 'mapa.get(chave) > 1', 'grau.get(v, 0) == 0',
+      'texto == "lê()"', "texto == 'n >>= 1'", 'texto == `fila.shift()`', 'chave === `${x},${y}`', 'nome == f"{prefixo}1"', 'visitados.has(`${x},${y}`)',
+    ];
+    assert.deepEqual(seguras.filter((p) => !isSafe(p)), []);
+  });
+
   it('troca os nomes pelos valores do passo', () => {
     assert.equal(substitute('valores[i] == alvo', busca), '25 == 25');
     assert.equal(substitute('i < valores.length - 1', busca), '3 < 4 - 1');
@@ -92,6 +114,19 @@ describe('condições', () => {
     assert.equal(combine([false, true], ['||']), true);
     assert.equal(combine([false, undefined, true], ['&&', '||']), true);
     assert.equal(combine([true, undefined], ['&&']), undefined);
+  });
+
+  it('não pergunta nada ao programa quando a condição muda uma variável', async () => {
+    const asked: string[] = [];
+    const session: Session = {
+      async customRequest(_command: string, args?: any) {
+        asked.push(args.expression);
+        return { result: 'true' };
+      },
+    };
+    const info = await evaluateCondition(session, 1, parseCondition('while (n >>= 1) {', 'c')!, busca);
+    assert.deepEqual(asked, []);
+    assert.equal(info.result, undefined);
   });
 
   it('respeita o curto-circuito: arr[i] não é perguntado quando i < n já deu falso', async () => {
