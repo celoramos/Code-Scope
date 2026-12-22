@@ -37,7 +37,12 @@ describe('o que a linha que rodou fez', () => {
 
   it('classe, decorador, import', () => {
     assert.deepEqual(said('class Conta {', js), ['A classe Conta foi criada. Ela é o molde: um objeto só existe quando alguém usar new Conta(...).']);
-    assert.deepEqual(said('class Conta:'), ['O corpo da classe Conta começa agora.']);
+    // Dentro do corpo, a linha do class só abre o corpo; fora dele, a classe ficou pronta e ganhou o nome.
+    const call = (name: string) => ({ calls: [{ name: '<module>', line: 1, program: true, vars: [] }, ...(name ? [{ name, line: 1, vars: [] }] : [])] }) as Partial<Snapshot>;
+    assert.deepEqual(said('class Conta:', call('Conta'), call('Conta')), ['O corpo da classe Conta começa agora.']);
+    assert.deepEqual(said('class Conta:', call(''), call('')), ['A classe Conta foi criada. Ela é o molde: um objeto só existe quando alguém usar Conta(...).']);
+    // As constantes de um Enum já existem, e da classe abstrata não se cria objeto.
+    for (const base of ['Enum', 'enum.IntEnum', 'str, Enum', 'ABC', 'metaclass=ABCMeta', 'Protocol']) assert.deepEqual(said(`class Cor(${base}):`, call(''), call('')), ['A classe Cor foi criada.'], base);
     assert.deepEqual(said('@lru_cache(maxsize=None)'), ['O decorador @lru_cache recebe o que está escrito logo abaixo e devolve a versão que fica com aquele nome.']);
     assert.deepEqual(said('import math'), ['O módulo math foi carregado: o que ele traz já pode ser usado.']);
     assert.deepEqual(said('import itertools, functools as f'), ['Os módulos itertools e functools foram carregados: o que eles trazem já pode ser usado.']);

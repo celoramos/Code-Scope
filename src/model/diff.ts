@@ -21,7 +21,7 @@ export type Change =
   /** Conjunto ganhou ou perdeu um item; num conjunto não há posição. */
   | { kind: 'set-add'; array: string; value: string }
   | { kind: 'set-remove'; array: string; value: string }
-  | { kind: 'array-added'; array: string; length: number; structure: Structure; cols?: number }
+  | { kind: 'array-added'; array: string; length: number; structure: Structure; cols?: number; /** Lista de listas de tamanhos diferentes. */ uneven?: 'list' | 'array' }
   /** O nome passou a apontar para outra lista; text são os itens dela. */
   | { kind: 'array-replaced'; array: string; structure: Structure; text: string }
   | { kind: 'array-removed'; array: string }
@@ -242,9 +242,11 @@ function mapChanges<T>(before: [string, T][], after: [string, T][]): [string, T 
 
 /** Que tipo de estrutura nasceu, para a frase dizer "lista" ou "matriz" e não só "array". */
 function added(a: ArrayVar): Change {
-  if (a.rows) {
+  // Fila de tuplas (o heap do Dijkstra) continua fila; lista de adjacência não tem um número de colunas.
+  if (a.rows && (!a.kind || a.kind === 'list')) {
     const cols = Math.max(0, ...a.rows.map((r) => r.length));
-    return { kind: 'array-added', array: a.name, length: a.length, structure: 'matrix', cols };
+    const uneven = a.rows.some((r) => r.length !== cols);
+    return { kind: 'array-added', array: a.name, length: a.length, structure: 'matrix', cols, ...(uneven ? { uneven: a.kind ?? 'array' } : {}) };
   }
   return { kind: 'array-added', array: a.name, length: a.length, structure: a.kind ?? 'array' };
 }

@@ -43,6 +43,7 @@
 - IntelliJ: o plugin deixa de usar APIs que a plataforma marcou para remoção (`SimpleListCellRenderer.create`, `ReadAction.compute`), para continuar abrindo nas próximas versões da IDE.
 - Python: os valores que sumiam do painel aparecem. `Queue`, `LifoQueue` e `PriorityQueue` mostram os itens, como fila, pilha e fila de prioridade; `array.array` mostra as posições; iterador, gerador, `Match`, `Thread`, `Lock` e arquivo aparecem pelo nome, sem endereço de memória nem caminho. A função ou a classe guardada com outro nome (`op = soma`, `c = contador()`) e a que está dentro de uma lista também aparecem.
 - Erro guardado numa variável (`erro = ValueError("ruim")`, `new Error(...)`, o parâmetro de `.catch((e) => ...)`) é um valor, e não mais "Erro tratado". No erro que foi mesmo tratado, o painel não diz mais que "o programa parou por causa de um erro que ninguém tratou", e no Python a frase fala em `except`.
+- Lista de listas de tamanhos diferentes, como a lista de adjacência, não é mais chamada de matriz com linhas e colunas, e a fila de prioridade de tuplas continua fila de prioridade. Dois itens que entram nela na mesma linha não "foram para o fim". No Python, a classe que acabou de ficar pronta não é mais contada como "o corpo começa agora".
 
 ## 0.9.2
 

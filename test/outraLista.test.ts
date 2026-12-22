@@ -89,3 +89,23 @@ describe('o nome passou a ser outra lista', () => {
     assert.deepEqual(say(step('vs = g[u]', ['1']), step('x', many)), ['vs agora é outra lista: [0, 1, 2, 3, 4, 5, 6, 7, …].']);
   });
 });
+
+describe('coleção de coleções que nasce', () => {
+  const rows = (...lengths: number[]) => lengths.map((n, i) => ({ name: `v[${i}]`, values: Array(n).fill('0'), length: n }));
+  const born = (kind: 'list' | 'heap' | 'queue' | undefined, ...lengths: number[]): string[] => {
+    const h = new History();
+    const at = (line: number, arrays: Snapshot['arrays']): Snapshot => ({ line, file: 'a.py', code: 'x', pointers: [], arrays });
+    h.push(at(1, []));
+    h.push(at(2, [{ name: 'v', values: lengths.map(() => '[…]'), length: lengths.length, kind, rows: rows(...lengths) }]));
+    return makeFrame(h.current()!, DEFAULT_FRAME_OPTIONS).explanation;
+  };
+  it('só é matriz com colunas quando as linhas têm o mesmo tamanho', () => {
+    assert.deepEqual(born('list', 2, 2), ['A matriz v foi criada com 2 linhas e 2 colunas.']);
+    assert.deepEqual(born('list', 2, 1, 0), ['A lista v foi criada com 3 listas dentro, de tamanhos diferentes.']);
+    assert.deepEqual(born(undefined, 2, 1), ['O array v foi criado com 2 arrays dentro, de tamanhos diferentes.']);
+  });
+  it('fila e fila de prioridade de tuplas continuam filas', () => {
+    assert.deepEqual(born('heap', 2, 2), ['A fila de prioridade v foi criada com 2 itens.']);
+    assert.deepEqual(born('queue', 2), ['A fila v foi criada com 1 item.']);
+  });
+});

@@ -23,6 +23,7 @@ export interface Messages {
   detailDepth(depth: number): string;
   /** Heap de prioridade: quem entrou e quem ficou na raiz. */
   priorityIn(array: string, value: string, root: string): string;
+  priorityManyIn(array: string, values: string[], root: string): string;
   /** Heap de prioridade: quem saiu e quem ficou na raiz (undefined se esvaziou). */
   priorityOut(array: string, value: string, root: string | undefined): string;
   firstStepNoArrays: string;
@@ -30,7 +31,8 @@ export interface Messages {
   nothingChanged: string;
   /* O que a linha fez, quando nenhuma variável mudou. */
   ranFunction(name: string): string;
-  ranClass(name: string): string;
+  /** creates: como se cria um objeto dela, new Conta(...) ou Conta(...); sem ele, de um Enum ou de uma classe abstrata. */
+  ranClass(name: string, creates?: string): string;
   /** O Python roda o corpo da classe ao montá-la. */
   ranClassBody(name: string): string;
   ranDecorator(name: string): string;
@@ -71,6 +73,8 @@ export interface Messages {
   /** add de um valor que já estava: o conjunto não muda. */
   setAlreadyHad(array: string, value: string): string;
   matrixCreated(array: string, rows: number, cols: number): string;
+  /** Lista de listas de tamanhos diferentes: não há um número de colunas para dizer. */
+  nestedCreated(kind: 'list' | 'array', name: string, n: number): string;
   arrayCreated(array: string, length: number): string;
   arrayRemoved(array: string): string;
   arrayResized(array: string, from: number, to: number): string;
@@ -101,6 +105,7 @@ export interface Messages {
   /** "numeros tem 5 posições", usado no primeiro passo. */
   describeArray(array: string, length: number): string;
   describeMatrix(array: string, rows: number, cols: number): string;
+  describeNested(kind: 'list' | 'array', name: string, n: number): string;
   describeCollection(kind: CollectionKind, array: string, length: number): string;
 
   flowBreak: string;
@@ -264,12 +269,13 @@ const pt: Messages = {
   detailLines: (executed, next) => (executed === undefined ? `linha ${next}` : `linha ${executed} → ${next}`),
   detailDepth: (depth) => `${depth} chamadas em andamento`,
   priorityIn: (arr, v, root) => `${v} entrou em ${arr}. Quem sai primeiro agora é ${root}, na raiz.`,
+  priorityManyIn: (arr, vs, root) => `${ptList(vs)} entraram em ${arr}. Quem sai primeiro agora é ${root}, na raiz.`,
   priorityOut: (arr, v, root) => (root === undefined ? `${v} saiu de ${arr}, que ficou vazia.` : `${v} saiu de ${arr}. A nova raiz é ${root}.`),
   firstStepNoArrays: 'Primeiro passo. Ainda não há arrays nas variáveis locais.',
   firstStep: (d) => `Primeiro passo: ${d}.`,
   nothingChanged: 'Nada mudou neste passo.',
   ranFunction: (name) => `A função ${name} foi criada. O código dela só roda quando alguém a chamar.`,
-  ranClass: (name) => `A classe ${name} foi criada. Ela é o molde: um objeto só existe quando alguém usar new ${name}(...).`,
+  ranClass: (name, creates) => `A classe ${name} foi criada.${creates ? ` Ela é o molde: um objeto só existe quando alguém usar ${creates}.` : ''}`,
   ranClassBody: (name) => `O corpo da classe ${name} começa agora.`,
   ranDecorator: (name) => `O decorador @${name} recebe o que está escrito logo abaixo e devolve a versão que fica com aquele nome.`,
   ranImport: (modules) =>
@@ -308,6 +314,7 @@ const pt: Messages = {
   setRemoved: (arr, v) => `${v} saiu do conjunto ${arr}.`,
   setAlreadyHad: (arr, v) => `${v} já estava em ${arr}, então nada mudou: um conjunto não guarda repetidos.`,
   matrixCreated: (arr, rows, cols) => `A matriz ${arr} foi criada com ${ptSize(rows, cols)}.`,
+  nestedCreated: (kind, name, n) => (kind === 'list' ? `A lista ${name} foi criada com ${n} listas dentro` : `O array ${name} foi criado com ${n} arrays dentro`) + ', de tamanhos diferentes.',
   arrayCreated: (arr, n) => `O array ${arr} foi criado com ${ptPositions(n)}.`,
   arrayRemoved: (arr) => `O array ${arr} saiu de escopo.`,
   arrayResized: (arr, from, to) => `${arr} agora tem ${ptPositions(to)} (antes tinha ${from}).`,
@@ -339,6 +346,7 @@ const pt: Messages = {
 
   describeArray: (arr, n) => `${arr} tem ${ptPositions(n)}`,
   describeMatrix: (arr, rows, cols) => `${arr} tem ${ptSize(rows, cols)}`,
+  describeNested: (kind, name, n) => `${name} tem ${n} ${kind === 'list' ? 'listas' : 'arrays'} dentro, de tamanhos diferentes`,
   describeCollection: (kind, arr, n) =>
     n === 0 ? `${arr} é uma ${ptNoun[kind]} vazia` : `${arr} é uma ${ptNoun[kind]} com ${ptItems(n)}`,
 
@@ -524,12 +532,13 @@ const en: Messages = {
   detailLines: (executed, next) => (executed === undefined ? `line ${next}` : `line ${executed} → ${next}`),
   detailDepth: (depth) => `${depth} calls running`,
   priorityIn: (arr, v, root) => `${v} entered ${arr}. The next one out is now ${root}, at the root.`,
+  priorityManyIn: (arr, vs, root) => `${enList(vs)} entered ${arr}. The next one out is now ${root}, at the root.`,
   priorityOut: (arr, v, root) => (root === undefined ? `${v} left ${arr}, which is now empty.` : `${v} left ${arr}. The new root is ${root}.`),
   firstStepNoArrays: 'First step. There are no arrays in the local variables yet.',
   firstStep: (d) => `First step: ${d}.`,
   nothingChanged: 'Nothing changed in this step.',
   ranFunction: (name) => `The function ${name} was created. Its code only runs when someone calls it.`,
-  ranClass: (name) => `The class ${name} was created. It is the mold: an object only exists when someone uses new ${name}(...).`,
+  ranClass: (name, creates) => `The class ${name} was created.${creates ? ` It is the mold: an object only exists when someone uses ${creates}.` : ''}`,
   ranClassBody: (name) => `The body of the class ${name} starts now.`,
   ranDecorator: (name) => `The decorator @${name} receives what is written right below and returns the version that keeps that name.`,
   ranImport: (modules) =>
@@ -567,6 +576,7 @@ const en: Messages = {
   setRemoved: (arr, v) => `${v} left the set ${arr}.`,
   setAlreadyHad: (arr, v) => `${v} was already in ${arr}, so nothing changed: a set keeps no duplicates.`,
   matrixCreated: (arr, rows, cols) => `The matrix ${arr} was created with ${enSize(rows, cols)}.`,
+  nestedCreated: (kind, name, n) => `The ${kind} ${name} was created with ${n} ${kind}s inside, of different sizes.`,
   arrayCreated: (arr, n) => `The array ${arr} was created with ${enPositions(n)}.`,
   arrayRemoved: (arr) => `The array ${arr} went out of scope.`,
   arrayResized: (arr, from, to) => `${arr} now has ${enPositions(to)} (it had ${from} before).`,
@@ -597,6 +607,7 @@ const en: Messages = {
 
   describeArray: (arr, n) => `${arr} has ${enPositions(n)}`,
   describeMatrix: (arr, rows, cols) => `${arr} has ${enSize(rows, cols)}`,
+  describeNested: (kind, name, n) => `${name} has ${n} ${kind}s inside, of different sizes`,
   describeCollection: (kind, arr, n) => (n === 0 ? `${arr} is an empty ${kind}` : `${arr} is a ${kind} with ${enItems(n)}`),
 
   flowBreak: 'The break stopped the loop.',

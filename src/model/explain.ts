@@ -35,6 +35,7 @@ function sentence(c: Change, m: Messages): string {
       if (c.structure === 'list' || c.structure === 'stack' || c.structure === 'queue' || c.structure === 'deque' || c.structure === 'heap') {
         return m.collectionCreated(c.structure, c.array, c.length);
       }
+      if (c.uneven) return m.nestedCreated(c.uneven, c.array, c.length);
       if (c.structure === 'matrix') return m.matrixCreated(c.array, c.length, c.cols ?? 0);
       return m.arrayCreated(c.array, c.length);
     case 'array-removed':
@@ -93,6 +94,7 @@ function keyText(key: string): string {
 
 /** "numeros tem 5 posições", "lista é uma lista vazia", "grade tem 2 linhas e 3 colunas". */
 function describe(c: Extract<Change, { kind: 'array-added' }>, m: Messages): string {
+  if (c.uneven) return m.describeNested(c.uneven, c.array, c.length);
   if (c.structure === 'matrix') return m.describeMatrix(c.array, c.length, c.cols ?? 0);
   if (c.structure === 'set') return m.describeSet(c.array, c.length);
   if (c.structure === 'list' || c.structure === 'stack' || c.structure === 'queue' || c.structure === 'deque' || c.structure === 'heap') {

@@ -33,7 +33,8 @@ function told(prev: Snapshot, next: Snapshot, language: Language): Map<string, s
     const removed = missing(p.values, a.values);
     const entered = added.map((v) => m.priorityIn(a.name, v, a.values[0]));
     const left = removed.map((v) => m.priorityOut(a.name, v, a.values[0]));
-    if (added.length + removed.length === 1 || (added.length === 1 && removed.length === 1 && REPLACE.test(prev.code ?? ''))) out.set(a.name, [...left, ...entered]);
+    if (added.length > 1 && removed.length === 0) out.set(a.name, [m.priorityManyIn(a.name, added, a.values[0])]);
+    else if (added.length + removed.length === 1 || (added.length === 1 && removed.length === 1 && REPLACE.test(prev.code ?? ''))) out.set(a.name, [...left, ...entered]);
   }
   return out;
 }

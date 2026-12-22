@@ -59,6 +59,11 @@ describe('frases do heap', () => {
     assert.deepEqual(priorityNotes(heapSnap(['3', '5']), heapSnap(['1', '5', '3']), 'pt'), ['1 entrou em h. Quem sai primeiro agora é 1, na raiz.']);
   });
 
+  it('dois que entram na mesma linha não foram para o fim: o heap se arrumou', () => {
+    assert.deepEqual(priorityNotes(heapSnap([]), heapSnap(['1', '2']), 'pt'), ['1 e 2 entraram em h. Quem sai primeiro agora é 1, na raiz.']);
+    assert.deepEqual(priorityNotes(heapSnap(['3']), heapSnap(['1', '3', '2']), 'en'), ['1 and 2 entered h. The next one out is now 1, at the root.']);
+  });
+
   it('conta quem saiu', () => {
     assert.deepEqual(priorityNotes(heapSnap(['1', '5', '3']), heapSnap(['3', '5']), 'en'), ['1 left h. The new root is 3.']);
     assert.deepEqual(priorityNotes(heapSnap(['1']), heapSnap([]), 'en'), ['1 left h, which is now empty.']);

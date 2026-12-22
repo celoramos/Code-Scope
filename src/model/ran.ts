@@ -51,7 +51,7 @@ export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefi
   }
   const assigned = assignmentOf(code, next.file, python);
   return (
-    definition(code, assigned, python, m) ??
+    definition(code, assigned, python, m, prev.calls?.at(-1)?.name) ??
     keyword(code, python, m) ??
     (python || !SCRIPT.test(next.file) ? undefined : scriptOnly(code, m)) ??
     (assigned && (swapped(assigned, next, m) ?? sameValue(assigned, next, m))) ??
@@ -85,7 +85,7 @@ function assignmentOf(code: string, file: string, python: boolean): Assignment |
 }
 
 /** Função, classe, decorador ou módulo que passou a existir. */
-function definition(code: string, assigned: Assignment | undefined, python: boolean, m: Messages): string | undefined {
+function definition(code: string, assigned: Assignment | undefined, python: boolean, m: Messages, inBody?: string): string | undefined {
   if (python) {
     const def = new RegExp(`^(?:async\\s+)?def\\s+(${IDENT})`, 'u').exec(code)?.[1];
     if (def) return m.ranFunction(def);
@@ -95,7 +95,9 @@ function definition(code: string, assigned: Assignment | undefined, python: bool
     if (imported) return imported;
   }
   const className = new RegExp(`^(?:export\\s+)?(?:default\\s+)?class\\s+(${IDENT})`, 'u').exec(code)?.[1];
-  if (className) return python ? m.ranClassBody(className) : m.ranClass(className);
+  if (className && python && inBody === className) return m.ranClassBody(className);
+  if (className && python && /\(.*\b(?:\w*Enum|\w*Flag|ABC|ABCMeta|Protocol)\b/.test(code)) return m.ranClass(className);
+  if (className) return m.ranClass(className, python ? `${className}(...)` : `new ${className}(...)`);
   if (!assigned) return undefined;
   const required = /^(?:await\s+)?(?:require|import)\s*\(\s*(['"`])(.+?)\1\s*\)/.exec(assigned.value)?.[2];
   if (required && !python) return m.ranImport([required]);
