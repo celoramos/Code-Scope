@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { Snapshot } from './model/snapshot';
+import type { LessonLanguage } from './model/trail';
 import { registerSamples } from './samples';
 import { ScopeController } from './scopeController';
 import { ScopeViewProvider, type FromWebview, type ToWebview } from './webview/scopeViewProvider';
@@ -14,12 +15,13 @@ export interface CodeScopeApi {
   /** Clica num botão do painel. */
   click(msg: FromWebview): void;
   onPost: vscode.Event<ToWebview>;
+  openLesson(language: LessonLanguage, index: number): Promise<void>;
 }
 
 export function activate(context: vscode.ExtensionContext): CodeScopeApi {
   const log = vscode.window.createOutputChannel('Code Scope', { log: true });
   const provider = new ScopeViewProvider(context.extensionUri);
-  const controller = new ScopeController(provider, log);
+  const controller = new ScopeController(context, provider, log);
   context.subscriptions.push(
     log,
     vscode.window.registerWebviewViewProvider(ScopeViewProvider.viewId, provider, {
@@ -35,6 +37,7 @@ export function activate(context: vscode.ExtensionContext): CodeScopeApi {
     stopsRead: () => controller.stopsRead,
     click: (msg) => provider.request(msg),
     onPost: provider.onPost,
+    openLesson: (language, index) => controller.trail.open(language, index),
   };
 }
 

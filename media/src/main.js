@@ -6,6 +6,7 @@ import { renderCompare } from './compare.js';
 import { renderBroken } from './broken.js';
 import { highlightCode, renderCode, renderCondition, renderError } from './code.js';
 import { isStarting, renderControls, setControls } from './controls.js';
+import { renderTrail, setTrail } from './trail.js';
 import { renderStats } from './cost.js';
 import { arraysEl, backBtn, byId, basename, callsEl, codeEl, counter, el, empty, emptyTitle, endedBadge, explanationEl, fileEl, forwardBtn, heapEl, isString, liveBtn, mapsEl, status, t, timeline, toolbar, traceEl, varsEl, vscode } from './dom.js';
 import { findMissed } from './find.js';
@@ -57,6 +58,8 @@ window.addEventListener('message', (event) => {
     return;
   } else if (msg.type === 'controls') {
     setControls(msg);
+  } else if (msg.type === 'trail') {
+    setTrail(msg.trail);
   } else if (msg.type === 'waiting') {
     renderAsk(msg);
     return;
@@ -110,6 +113,7 @@ function updateChrome() {
   empty.hidden = Boolean(current);
   emptyTitle.textContent = isStarting() ? t('starting') : EMPTY_TITLE[session];
   renderControls();
+  renderTrail();
   toolbar.hidden = !current;
   endedBadge.hidden = session !== 'ended';
 

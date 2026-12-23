@@ -98,6 +98,11 @@
         "icon": "$(debug-start)"
       },
       {
+        "command": "codeScope.trail",
+        "title": "%command.trail%",
+        "category": "Code Scope"
+      },
+      {
         "command": "codeScope.clearHistory",
         "title": "%command.clearHistory%",
         "category": "Code Scope"
@@ -221,6 +226,18 @@
         "title": "%walkthrough.title%",
         "description": "%walkthrough.description%",
         "steps": [
+          {
+            "id": "trail",
+            "title": "%walkthrough.trail.title%",
+            "description": "%walkthrough.trail.description%",
+            "media": {
+              "image": "media/walkthrough/step.gif",
+              "altText": "%walkthrough.step.alt%"
+            },
+            "completionEvents": [
+              "onCommand:codeScope.trail"
+            ]
+          },
           {
             "id": "run",
             "title": "%walkthrough.run.title%",

@@ -6,6 +6,7 @@
 
 - **Ver rodando:** um botão abre o arquivo Python, JavaScript ou Java já parado na primeira linha, sem breakpoint e sem `launch.json`. No fim, ele vira **Rodar de novo**.
 - **Próxima linha**, **Entrar na função** e **Rodar devagar:** o programa anda pelo painel, um passo por clique ou sozinho, com tempo para ler.
+- **Primeiros passos:** dez lições curtas em Python, JavaScript ou Java, de escrever na tela até a primeira função, cada uma com um desafio conferido pelo painel. O progresso fica guardado.
 - Variáveis simples aparecem como caixas, com o nome, o valor e o tipo em palavras simples.
 - **Tela do programa:** o que o programa escreveu aparece no painel, com a parte nova marcada, e o painel avisa quando o programa está esperando você digitar.
 - **Erros antes de rodar:** em Python, JavaScript e Java, o erro de sintaxe aparece com a linha, o que falta e a mensagem original embaixo. O `=` no lugar de `==` numa condição também é avisado.

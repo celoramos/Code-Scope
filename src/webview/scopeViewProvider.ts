@@ -3,6 +3,7 @@ import { uiLanguage, type AnimationSpeed } from '../config';
 import type { Frame } from '../model/frame';
 import type { OutputView } from '../model/output';
 import type { BrokenView } from '../model/syntaxErrors';
+import type { TrailView } from '../model/trail';
 import { panelHtml } from './html';
 import { fileSaved } from './strings';
 
@@ -21,6 +22,8 @@ export type ToWebview =
   | { type: 'waiting'; on: boolean; question?: string; canType?: boolean }
   /** Saída que chegou depois da parada: só a tela do programa muda. */
   | { type: 'output'; output?: OutputView }
+  /** Os "Primeiros passos": o progresso e a lição aberta no editor. */
+  | { type: 'trail'; trail: TrailView }
   /** Nenhum passo combina com a busca. */
   | { type: 'find-miss'; query: string }
   /** O arquivo aberto precisa de um debugger que não está instalado. */
@@ -41,6 +44,8 @@ export type FromWebview =
   | { type: 'play' }
   /** A resposta para o programa que espera alguém digitar. */
   | { type: 'type'; text: string }
+  /** Próxima lição, a lista de lições ou o arquivo da lição como era. */
+  | { type: 'trail'; go: 'next' | 'list' | 'restore' }
   /** Depois do palpite, o foco volta ao editor para o F10 funcionar. */
   | { type: 'focus-editor' }
   /** O painel quer o CSS para montar a imagem do passo. */

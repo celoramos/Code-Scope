@@ -14,6 +14,9 @@ export interface PanelStrings {
     run: string;
     /** Entre o botão de rodar e os passos com breakpoint. */
     runOr: string;
+    lessonEnd: string;
+    lessonList: string;
+    lessonRestore: string;
     controls: string;
     screen: string;
     askTitle: string;
@@ -59,6 +62,13 @@ export interface PanelStrings {
     | 'starting'
     | 'runFile'
     | 'runAgain'
+    | 'trailStart'
+    | 'trailContinue'
+    | 'trailAbout'
+    | 'trailProgress'
+    | 'lessonTitle'
+    | 'lessonDone'
+    | 'lessonNext'
     | 'nextStep'
     | 'stepInto'
     | 'play'
@@ -234,6 +244,9 @@ const pt: PanelStrings = {
     brokenFix: 'Corrija a linha no editor e rode de novo.',
     run: 'Ver rodando',
     runOr: 'Ou escolha em que linha parar:',
+    lessonEnd: 'Você terminou os primeiros passos. Agora crie um arquivo seu e clique em Ver rodando.',
+    lessonList: 'Todas as lições',
+    lessonRestore: 'Voltar o arquivo como era',
     controls: 'Andar pelo programa',
     screen: 'Tela do programa',
     askTitle: 'O programa está esperando você digitar',
@@ -279,6 +292,13 @@ const pt: PanelStrings = {
     starting: 'Abrindo o programa...',
     runFile: '{0} abre já parado na primeira linha.',
     runAgain: 'Rodar de novo',
+    trailStart: 'Começar os primeiros passos',
+    trailContinue: 'Continuar: {0}',
+    trailAbout: 'Nunca programou? São {0} lições curtas.',
+    trailProgress: '{0} de {1} desafios feitos.',
+    lessonTitle: 'Lição {0} de {1}: {2}',
+    lessonDone: '{0} (desafio feito)',
+    lessonNext: 'Próxima lição: {0}',
     nextStep: 'Próxima linha',
     stepInto: 'Entrar em {0}()',
     play: 'Rodar devagar',
@@ -453,6 +473,9 @@ const en: PanelStrings = {
     brokenFix: 'Fix the line in the editor and run it again.',
     run: 'Watch it run',
     runOr: 'Or choose which line to stop at:',
+    lessonEnd: 'You finished the first steps. Now create a file of your own and click Watch it run.',
+    lessonList: 'All lessons',
+    lessonRestore: 'Restore the original file',
     controls: 'Move through the program',
     screen: 'Program screen',
     askTitle: 'The program is waiting for you to type',
@@ -498,6 +521,13 @@ const en: PanelStrings = {
     starting: 'Opening the program...',
     runFile: '{0} opens already stopped at the first line.',
     runAgain: 'Run again',
+    trailStart: 'Start the first steps',
+    trailContinue: 'Continue: {0}',
+    trailAbout: 'Never coded before? There are {0} short lessons.',
+    trailProgress: '{0} of {1} challenges done.',
+    lessonTitle: 'Lesson {0} of {1}: {2}',
+    lessonDone: '{0} (challenge done)',
+    lessonNext: 'Next lesson: {0}',
     nextStep: 'Next line',
     stepInto: 'Go into {0}()',
     play: 'Run slowly',
@@ -686,6 +716,27 @@ export function readError(language: Language, err: unknown): string {
   return language === 'pt'
     ? `Não consegui ler as variáveis deste passo: ${String(err)}`
     : `Could not read the variables for this step: ${String(err)}`;
+}
+
+/** Textos da trilha fora do painel. */
+export function trailStrings(language: Language) {
+  return language === 'pt'
+    ? {
+        pickLanguage: 'Em que linguagem você quer começar?',
+        lessons: 'Primeiros passos',
+        change: 'Mudar de linguagem',
+        done: 'desafio feito',
+        restore: 'Voltar esta lição como era? O que você mudou nela será perdido.',
+        restoreYes: 'Voltar como era',
+      }
+    : {
+        pickLanguage: 'Which language do you want to start with?',
+        lessons: 'First steps',
+        change: 'Change the language',
+        done: 'challenge done',
+        restore: 'Restore this lesson? What you changed in it will be lost.',
+        restoreYes: 'Restore',
+      };
 }
 
 /** Avisos do botão "Ver rodando". */

@@ -30,6 +30,17 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
 </head>
 <body>
   <main id="app">
+    <section id="lesson" class="lesson" aria-labelledby="lesson-title" hidden>
+      <h2 id="lesson-title" class="lesson-title"></h2>
+      <p id="lesson-text" class="lesson-text"></p>
+      <p id="lesson-end" class="lesson-end" hidden>${t.lessonEnd}</p>
+      <div id="lesson-actions" class="lesson-actions">
+        <button id="lesson-next" class="run-button is-main" type="button"></button>
+        <button id="lesson-list" class="link-button" type="button">${t.lessonList}</button>
+        <button id="lesson-restore" class="link-button" type="button">${t.lessonRestore}</button>
+      </div>
+    </section>
+
     <section id="broken" class="error-card" role="alert" hidden>
       <h2 id="broken-title" class="error-title"></h2>
       <p id="broken-code" class="code-line broken-code"></p>
@@ -49,6 +60,10 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
       <div id="run-first" class="run-first" hidden>
         <button id="run" class="run-button is-main" type="button">${PLAY_ICON}${t.run}</button>
         <p id="run-file" class="run-file"></p>
+      </div>
+      <div id="trail-start" class="trail-start" hidden>
+        <button id="trail-go" class="run-button" type="button"></button>
+        <p id="trail-progress" class="trail-progress"></p>
       </div>
       <p id="run-or" class="run-or" hidden>${t.runOr}</p>
       <ol class="empty-steps">

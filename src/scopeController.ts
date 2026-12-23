@@ -8,6 +8,7 @@ import { makeFrame } from './model/frame';
 import { History } from './model/history';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
 import { ProgramRunner } from './programRunner';
+import { Trail } from './trail';
 import { saveFile, type FromWebview, type ScopeViewProvider } from './webview/scopeViewProvider';
 import { StopSequence } from './core/stopSequence';
 import { ProjectDeclarations } from './projectDeclarations';
@@ -35,10 +36,13 @@ export class ScopeController implements vscode.Disposable {
   private compared?: SessionSummary;
   /** Os botões de rodar e andar, a tela do programa e o input(). */
   readonly runner: ProgramRunner;
+  /** Os "Primeiros passos". */
+  readonly trail: Trail;
   /** Classes dos outros arquivos do programa, lidas uma vez por sessão de debug. */
   private readonly declarations = new ProjectDeclarations((file) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))?.uri.fsPath);
 
   constructor(
+    context: vscode.ExtensionContext,
     private readonly view: ScopeViewProvider,
     private readonly log: vscode.LogOutputChannel,
   ) {
@@ -50,6 +54,15 @@ export class ScopeController implements vscode.Disposable {
       clear: () => this.clearHistory(),
       show: () => this.showCurrent(),
       reveal: () => this.reveal(),
+    });
+    this.trail = new Trail(context, {
+      programFile: () => this.runner.programFile,
+      clear: async () => {
+        await this.runner.stopOwn();
+        this.clearHistory();
+      },
+      reveal: () => this.reveal(),
+      post: (msg) => view.post(msg),
     });
     this.disposables.push(
       this.runner,
@@ -76,10 +89,12 @@ export class ScopeController implements vscode.Disposable {
       vscode.window.onDidChangeActiveTextEditor((editor) => {
         this.sendMissingDebugger();
         this.runner.editorChanged(editor);
+        this.trail.send();
       }),
       vscode.extensions.onDidChange(() => this.sendMissingDebugger()),
       vscode.commands.registerCommand('codeScope.show', () => this.reveal()),
       vscode.commands.registerCommand('codeScope.run', () => this.runner.run()),
+      vscode.commands.registerCommand('codeScope.trail', () => this.trail.go('list')),
       vscode.commands.registerCommand('codeScope.present', () => this.view.openPresentation()),
       vscode.commands.registerCommand('codeScope.openSession', () => this.openSession(false)),
       vscode.commands.registerCommand('codeScope.compareSession', () => this.openSession(true)),
@@ -168,12 +183,16 @@ export class ScopeController implements vscode.Disposable {
   private onMessage(msg: FromWebview) {
     if (this.runner.message(msg)) return;
     switch (msg.type) {
+      case 'trail':
+        void this.trail.go(msg.go);
+        break;
       case 'ready':
         // Painel aberto (ou reaberto) depois dos eventos: manda o estado atual.
         this.sendSettings();
         this.sendMissingDebugger();
         this.view.post({ type: 'session', state: this.state });
         this.runner.resend();
+        this.trail.send();
         this.showCurrent();
         break;
       case 'back':
@@ -260,6 +279,7 @@ export class ScopeController implements vscode.Disposable {
     const frame = makeFrame(step, readSettings().frame);
     this.view.post({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });
     this.runner.shown(frame);
+    void this.trail.shown(frame);
   }
 
   dispose() {

@@ -187,6 +187,11 @@ export class ProgramRunner implements vscode.Disposable {
     this.sendControls();
   }
 
+  /** O arquivo que o "Ver rodando" começaria. */
+  get programFile(): string | undefined {
+    return this.program?.fileName;
+  }
+
   /** Encerra o programa que o botão começou; o que a pessoa abriu com o F5 fica como está. */
   async stopOwn() {
     this.player.stop();

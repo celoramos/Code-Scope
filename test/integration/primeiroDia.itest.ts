@@ -6,7 +6,9 @@ import * as vscode from 'vscode';
 import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../../src/model/frame';
 import { History } from '../../src/model/history';
 import type { BrokenView } from '../../src/model/syntaxErrors';
+import type { LessonLanguage, TrailView } from '../../src/model/trail';
 import type { ToWebview } from '../../src/webview/scopeViewProvider';
+import { solved } from '../lessonSolutions';
 import { api, waitFor as waitForLong } from './helpers';
 
 /*
@@ -168,6 +170,40 @@ describe('Primeiro dia: só os botões do painel', () => {
     assert.equal(p.line, 3);
     assert.match(p.sentences[0], /Falta o ;|The ; at the end/);
   });
+
+  const TRAILS: [language: LessonLanguage, needs?: string][] = [['javascript'], ['python', 'ms-python.debugpy'], ['java', 'vscjava.vscode-java-debug']];
+  for (const [language, needs] of TRAILS) {
+    it(`trilha em ${language}: abre a primeira lição, confere o desafio e guarda o progresso`, async function () {
+      if (needs && !has(needs)) this.skip();
+      const cs = await api();
+      let trail: TrailView | undefined;
+      const listener = cs.onPost((m) => {
+        if (m.type === 'trail') trail = m.trail;
+      });
+      await cs.openLesson(language, 0);
+      await waitFor('a lição 1', () => trail?.lesson?.n === 1 || undefined);
+      assert.equal(cs.snapshots().length, 0, 'uma lição nova começa com o painel limpo');
+      const editor = vscode.window.activeTextEditor;
+      assert.ok(editor);
+      const ui = new RegExp(`[\\\\/]${language}-(pt|en)[\\\\/]`).exec(editor.document.fileName)?.[1];
+      assert.ok(ui === 'pt' || ui === 'en', editor.document.fileName);
+      // Resolve o desafio no editor, sem salvar: o "Ver rodando" salva.
+      const text = editor.document.getText();
+      await editor.edit((e) => e.replace(new vscode.Range(editor.document.positionAt(0), editor.document.positionAt(text.length)), solved(language, 0, ui).solution));
+      cs.click({ type: 'run' });
+      await waitFor('a primeira linha', () => cs.snapshots().length === 1 || undefined, 120_000);
+      for (let k = 0; k < 20 && vscode.debug.activeDebugSession; k++) {
+        const n = cs.snapshots().length;
+        cs.click({ type: 'next' });
+        await waitFor('o próximo passo', () => cs.snapshots().length > n || !vscode.debug.activeDebugSession || undefined, 30_000);
+      }
+      await waitFor('o desafio feito', () => trail?.lesson?.done || undefined);
+      assert.equal(trail?.done, 1);
+      cs.click({ type: 'trail', go: 'next' });
+      await waitFor('a lição 2', () => trail?.lesson?.n === 2 || undefined);
+      listener.dispose();
+    });
+  }
 
   it('play devagar anda sozinho até o fim', async function () {
     if (!has('ms-python.debugpy')) this.skip();

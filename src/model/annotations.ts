@@ -10,6 +10,7 @@ import type { Snapshot } from './snapshot';
  *   // @expect soma = 15
  *   // @note Repare até onde o laço vai.
  *
+ * Para conferir o que o programa escreveu: // @expect screen = Hello (ou @espera tela = Olá).
  * Em português também valem @exercicio, @espera e @nota. Em Python, com #.
  */
 
@@ -90,10 +91,15 @@ function sameValue(expected: string, actual: string): boolean {
   return sameAnswer(expected, actual) || expected.replace(/\s+/g, '') === actual.replace(/\s+/g, '');
 }
 
-function checksAt(exercise: Exercise, s: Snapshot): ExerciseCheck[] {
+/** "@espera tela = Olá" confere o que o programa escreveu, a menos que ele tenha uma variável com esse nome. */
+const SCREEN = /^(tela|screen)$/i;
+
+function checksAt(exercise: Exercise, s: Snapshot, screen: readonly string[]): ExerciseCheck[] {
   const values = answers(s);
   return exercise.expects.map((e) => {
-    const actual = values[e.name];
+    // Vale qualquer linha já escrita; sem a certa, mostra a última.
+    const written = SCREEN.test(e.name) ? (screen.find((line) => sameValue(e.value, line)) ?? screen.at(-1)) : undefined;
+    const actual = values[e.name] ?? written;
     return { ...e, ...(actual !== undefined ? { actual } : {}), ok: actual !== undefined && sameValue(e.value, actual) };
   });
 }
@@ -104,12 +110,15 @@ function checksAt(exercise: Exercise, s: Snapshot): ExerciseCheck[] {
  */
 export function checkExercise(exercise: Exercise | undefined, past: readonly Snapshot[], first = 1): ExerciseView | undefined {
   if (!exercise) return undefined;
+  let written = '';
+  const screen = () => written.split(/\r?\n/).filter((line) => line.trim() !== '');
   if (exercise.expects.length > 0) {
     for (const [k, s] of past.entries()) {
-      const checks = checksAt(exercise, s);
+      written += (s.printed ?? '') + (s.finished?.printed ?? '');
+      const checks = checksAt(exercise, s, screen());
       if (checks.every((c) => c.ok)) return { goal: exercise.goal, checks, doneAt: first + k };
     }
   }
   const last = past.at(-1);
-  return { goal: exercise.goal, checks: last ? checksAt(exercise, last) : [] };
+  return { goal: exercise.goal, checks: last ? checksAt(exercise, last, screen()) : [] };
 }
