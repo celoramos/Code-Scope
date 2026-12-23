@@ -63,20 +63,25 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
         <button id="live" class="link-button" type="button" hidden>${t.live}</button>
         <button id="predict-toggle" class="toggle-button" type="button" aria-pressed="false">${t.predictMode}</button>
         <button id="details-toggle" class="toggle-button" type="button" aria-pressed="false">${t.detailsMode}</button>
-        <button id="save-image" class="toggle-button" type="button">${t.saveImage}</button>
-        <button id="save-gif" class="toggle-button" type="button">${t.saveGif}</button>
-        <button id="save-session" class="toggle-button" type="button">${t.saveSession}</button>
-        <button id="compare-session" class="toggle-button" type="button">${t.compareSession}</button>
       </div>
-      <form id="find" class="find" role="search">
-        <input id="find-input" class="predict-input" type="search" placeholder="${t.find}" aria-label="${t.find}" autocomplete="off" spellcheck="false">
-        <button id="find-prev" class="icon-button" type="button" aria-label="${t.findPrevious}" title="${t.findPrevious}">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>
-        </button>
-        <button id="find-next" class="icon-button" type="submit" aria-label="${t.findNext}" title="${t.findNext}">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
-        </button>
-      </form>
+      <details id="more" class="more">
+        <summary class="more-title">${t.more}</summary>
+        <div class="toolbar-actions">
+          <button id="save-image" class="toggle-button" type="button">${t.saveImage}</button>
+          <button id="save-gif" class="toggle-button" type="button">${t.saveGif}</button>
+          <button id="save-session" class="toggle-button" type="button">${t.saveSession}</button>
+          <button id="compare-session" class="toggle-button" type="button">${t.compareSession}</button>
+        </div>
+        <form id="find" class="find" role="search">
+          <input id="find-input" class="predict-input" type="search" placeholder="${t.find}" aria-label="${t.find}" autocomplete="off" spellcheck="false">
+          <button id="find-prev" class="icon-button" type="button" aria-label="${t.findPrevious}" title="${t.findPrevious}">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>
+          </button>
+          <button id="find-next" class="icon-button" type="submit" aria-label="${t.findNext}" title="${t.findNext}">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
+          </button>
+        </form>
+      </details>
       <p class="location">
         <span id="file" class="location-file"></span>
         <span id="ended" class="badge" hidden>${t.sessionEnded}</span>

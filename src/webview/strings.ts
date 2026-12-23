@@ -35,6 +35,7 @@ export interface PanelStrings {
     compareSession: string;
     closeCompare: string;
     detailsMode: string;
+    more: string;
     find: string;
     findPrevious: string;
     findNext: string;
@@ -235,6 +236,7 @@ const pt: PanelStrings = {
     compareSession: 'Comparar',
     closeCompare: 'Fechar comparação',
     detailsMode: 'Detalhes',
+    more: 'Mais opções',
     find: 'Variável ou texto da linha',
     findPrevious: 'Passo anterior que combina',
     findNext: 'Próximo passo que combina',
@@ -434,6 +436,7 @@ const en: PanelStrings = {
     compareSession: 'Compare',
     closeCompare: 'Close comparison',
     detailsMode: 'Details',
+    more: 'More options',
     find: 'Variable or line text',
     findPrevious: 'Previous matching step',
     findNext: 'Next matching step',

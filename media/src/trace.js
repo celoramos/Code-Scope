@@ -65,5 +65,21 @@ export function renderTrace(trace, step) {
     body.append(tr);
   }
   traceTableEl.replaceChildren(head, body);
-  if (traceEl.open) currentRow?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (traceEl.open && currentRow) keepVisible(currentRow, head);
+}
+
+/**
+ * Rola só a tabela. O scrollIntoView rolaria também o painel, e a cada passo o código e a explicação
+ * sairiam da tela.
+ * @param {HTMLElement} row
+ * @param {HTMLElement} head o cabeçalho, que fica parado por cima das linhas
+ */
+function keepVisible(row, head) {
+  const box = traceTableEl.parentElement;
+  if (!box) return;
+  const r = row.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  const top = b.top + head.getBoundingClientRect().height;
+  if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+  else if (r.top < top) box.scrollTop -= top - r.top;
 }
