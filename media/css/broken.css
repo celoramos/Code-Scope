@@ -8,6 +8,9 @@
 /* A linha com o erro, como no editor; o cartão é o mesmo dos erros de quando o programa roda. */
 .broken-code {
   margin: 0 0 var(--cs-space-2);
+  padding: 3px var(--cs-space-2);
+  border-radius: var(--cs-radius-sm);
+  background: var(--vscode-editor-background, var(--cs-surface));
 }
 
 .broken-fix {

@@ -8,22 +8,33 @@
   text-align: center;
 }
 
+/* Uma linha que cria uma variável, com o desenho que o painel usa: é o que vai aparecer ao rodar. */
 .empty-art {
-  width: 120px;
-  height: 64px;
-  margin-bottom: var(--cs-space-2);
-  fill: var(--cs-cell-bg);
-  stroke: var(--cs-line);
-  stroke-width: 1.5;
+  display: grid;
+  justify-items: center;
+  gap: var(--cs-space-2);
+  margin-bottom: var(--cs-space-3);
 }
 
-.empty-art-accent {
-  stroke: var(--cs-ptr-0);
+.art-line {
+  display: flex;
+  gap: var(--cs-space-3);
+  margin: 0;
+  padding: var(--cs-space-1) var(--cs-space-4) var(--cs-space-1) var(--cs-space-3);
+  border-radius: var(--cs-radius-sm);
+  background: var(--cs-next-bg);
+  font-family: var(--cs-mono);
 }
 
-.empty-art-pointer {
-  fill: var(--cs-ptr-0);
-  stroke: none;
+.art-code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.art-value > * {
+  animation: cs-into-box calc(var(--cs-move) * 1.6) var(--cs-ease) 500ms backwards;
 }
 
 .empty-title {

@@ -37,6 +37,7 @@ export function renderControls() {
   const moves = !!controls && (controls.live || reviewing);
   rowEl.hidden = !current || !controls || (!moves && !controls.run);
   // O mesmo botão nos dois papéis: quem anda pelo teclado não perde o foco no fim do programa.
+  nextBtn.classList.toggle('is-again', runsAgain());
   nextLabel.textContent = runsAgain() ? t('runAgain') : t('nextStep');
   const enters = controls?.live && !reviewing ? current?.enters : undefined;
   intoBtn.hidden = !enters;

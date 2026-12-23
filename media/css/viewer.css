@@ -108,7 +108,7 @@ body {
 }
 
 .source-line[aria-current] {
-  background: var(--vscode-editor-stackFrameHighlightBackground);
+  background: var(--cs-next-bg);
 }
 
 .source-num {

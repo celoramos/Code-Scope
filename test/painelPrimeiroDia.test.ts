@@ -90,9 +90,9 @@ describe('painel: variáveis em caixas', () => {
   it('nome em cima, valor na caixa e o tipo embaixo', () => {
     const { doc, stop } = openPanel();
     stop(snap({ pointers: [{ name: 'idade', value: 18 }], scalars: [{ name: 'nome', value: "'Ana'" }, { name: 'cor', value: 'Cor.AZUL' }] }));
-    const rows = [...doc.querySelectorAll('.var')].map((v) => [...v.children].map((c) => c.textContent));
+    const rows = [...doc.querySelectorAll('.var')].map((v) => [...v.querySelectorAll('.var-name, .var-value, .var-kind')].map((c) => c.textContent));
     assert.deepEqual(rows, [['idade', '18', 'inteiro'], ['nome', "'Ana'", 'texto'], ['cor', 'Cor.AZUL']]);
-    assert.equal(doc.getElementById('vars')?.getAttribute('aria-label'), 'Variáveis');
+    assert.equal(doc.getElementById(doc.getElementById('vars')?.getAttribute('aria-labelledby') ?? '')?.textContent, 'Variáveis');
   });
 
   it('a que nasceu e a que mudou ficam marcadas', () => {

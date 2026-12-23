@@ -8,6 +8,8 @@ export interface PanelStrings {
   html: {
     lang: string;
     emptyIdle: string;
+    /** O nome da variável no desenho da tela inicial. */
+    artName: string;
     /** Passos da tela inicial; podem ter <kbd>. */
     emptySteps: [string, string, string];
     brokenFix: string;
@@ -252,6 +254,7 @@ const pt: PanelStrings = {
   html: {
     lang: 'pt-BR',
     emptyIdle: 'Pronto para visualizar',
+    artName: 'idade',
     emptySteps: [
       'Coloque um breakpoint no seu programa.',
       'Inicie o debug com <kbd>F5</kbd>.',
@@ -497,6 +500,7 @@ const en: PanelStrings = {
   html: {
     lang: 'en',
     emptyIdle: 'Ready to visualize',
+    artName: 'age',
     emptySteps: [
       'Set a breakpoint in your program.',
       'Start debugging with <kbd>F5</kbd>.',

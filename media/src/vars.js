@@ -1,6 +1,6 @@
 // @ts-check
 // Variáveis soltas e ponteiros.
-import { el, t, varsEl } from './dom.js';
+import { byId, el, t, varsEl } from './dom.js';
 import { colorOf } from './state.js';
 import { kindTerm } from './terms.js';
 /** @typedef {import('./types.js').Pointer} Pointer */
@@ -47,7 +47,9 @@ export function renderVars(pointers, scalars, changes, arrowNames, shadows = {},
     const inside = el('span', 'var-text');
     inside.textContent = v;
     value.append(inside);
-    li.append(name, value);
+    const box = el('span', 'var-box');
+    box.append(name, value);
+    li.append(box);
     const kind = KIND[kinds[n]];
     if (kind) {
       li.append(kindTerm(kind, explained.has(kind)));
@@ -82,4 +84,5 @@ export function renderVars(pointers, scalars, changes, arrowNames, shadows = {},
     ...scalars.map((sc) => chip(sc.name, sc.value)),
     ...gone,
   );
+  byId('vars-box').hidden = varsEl.children.length === 0;
 }

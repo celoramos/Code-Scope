@@ -116,6 +116,7 @@ function updateChrome() {
   renderControls();
   renderTrail();
   toolbar.hidden = !current;
+  byId('tools').hidden = !current;
   endedBadge.hidden = session !== 'ended';
 
   const parts = [];
@@ -137,6 +138,7 @@ function reset() {
   blocks.clear();
   pointerColor.clear();
   varsEl.replaceChildren();
+  byId('vars-box').hidden = true;
   explanationEl.replaceChildren();
   codeEl.replaceChildren();
   renderScreen(undefined);
@@ -180,7 +182,7 @@ function render(frame) {
   timeline.value = String(frame.step);
   timeline.disabled = frame.total <= 1;
   timeline.setAttribute('aria-valuetext', t('step', frame.step, frame.total));
-  timeline.style.setProperty('--progress', String(frame.total > 1 ? (frame.step - 1) / (frame.total - 1) : 1));
+  timeline.style.setProperty('--progress', String(frame.total > 1 ? (frame.step - 1) / (frame.total - 1) : 0));
   backBtn.disabled = frame.step <= 1;
   forwardBtn.disabled = frame.step >= frame.total;
   liveBtn.hidden = frame.step >= frame.total;

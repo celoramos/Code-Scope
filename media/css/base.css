@@ -34,6 +34,11 @@
   --cs-ptr-2: var(--vscode-charts-green);
   --cs-ptr-3: var(--vscode-charts-orange);
 
+  /* A faixa com o nome, em cima da caixa da variável. Não é a borda: no alto contraste ela seria branca. */
+  --cs-name-bg: color-mix(in srgb, var(--cs-fg) 16%, var(--cs-bg));
+  /* A linha parada, no amarelo do editor com 60% da força: com ele inteiro, texto colorido fica abaixo de 4,5:1. */
+  --cs-next-bg: color-mix(in srgb, var(--vscode-editor-stackFrameHighlightBackground, var(--cs-change)) 60%, transparent);
+
   /* Base 4px: a barra lateral é estreita, densidade alta. */
   --cs-space-1: 4px;
   --cs-space-2: 8px;
@@ -95,6 +100,13 @@ body {
   margin: 0 auto;
   padding: var(--cs-space-5);
   font-size: calc(var(--vscode-font-size) * 1.35);
+}
+
+.block-title {
+  margin: 0 0 var(--cs-space-1);
+  color: var(--cs-muted);
+  font-size: var(--cs-small);
+  font-weight: 400;
 }
 
 [hidden] {

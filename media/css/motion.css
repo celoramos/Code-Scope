@@ -26,6 +26,7 @@
   .var.is-born,
   .var.is-changed .var-value,
   .var.is-changed .var-text,
+  .art-value > *,
   .screen-text .is-fresh,
   .map-table tr > *,
   .array.is-new {

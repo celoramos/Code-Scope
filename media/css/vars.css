@@ -1,32 +1,53 @@
 /* ---------- Variáveis ---------- */
 
 /*
- * Uma variável é uma caixa com nome: a mesma caixa das posições do array, com o nome em cima e o
- * tipo no lugar do índice.
+ * Uma variável é uma caixa com nome: o nome numa faixa grudada na caixa, para ninguém ler dois nomes
+ * vizinhos como uma frase, o valor dentro e o tipo embaixo. O desenho da tela inicial é a mesma caixa.
  */
+.vars-box {
+  margin: 0 0 var(--cs-space-3);
+}
+
 .vars {
   display: flex;
   flex-wrap: wrap;
   gap: var(--cs-space-2);
-  margin: 0 0 var(--cs-space-3);
+  margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.vars:empty {
-  display: none;
 }
 
 .var {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   min-width: 0;
   max-width: 100%;
 }
 
-.var-name {
+.var-box,
+.art-box {
+  display: grid;
+  min-width: 3.4em;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--cs-line);
+  border-radius: var(--cs-radius);
+  background: var(--cs-cell-bg);
   font-family: var(--cs-mono);
+  text-align: center;
+}
+
+/* Da largura do tipo escrito embaixo, quando ele é maior: os vãos entre as caixas ficam iguais. */
+.var-box {
+  align-self: stretch;
+}
+
+.var-name,
+.art-name {
+  padding: 1px var(--cs-space-2);
+  background: var(--cs-name-bg);
   overflow-wrap: anywhere;
 }
 
@@ -41,19 +62,13 @@
   background: var(--ptr);
 }
 
-.var-value {
-  box-sizing: border-box;
-  display: flex;
+.var-value,
+.art-value {
+  display: grid;
   align-items: center;
-  justify-content: center;
-  min-width: var(--cs-cell-size);
-  max-width: 100%;
-  min-height: var(--cs-cell-size);
+  min-height: 2em;
   padding: var(--cs-space-1) var(--cs-space-2);
-  border: 1px solid var(--cs-line);
-  border-radius: var(--cs-radius-sm);
-  background: var(--cs-cell-bg);
-  font-family: var(--cs-mono);
+  font-size: 1.15em;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -66,9 +81,12 @@
 }
 
 /* O valor novo cai dentro da caixa, que fica no lugar. */
+.var.is-changed .var-box {
+  border-color: var(--cs-change);
+}
+
 .var.is-changed .var-value {
   background: var(--cs-change-bg);
-  border-color: var(--cs-change);
   animation: cs-flash var(--cs-flash) var(--cs-ease);
 }
 
@@ -93,8 +111,12 @@
   color: var(--cs-muted);
 }
 
-.var.is-gone .var-value {
+.var.is-gone .var-box {
   border-style: dashed;
+  background: none;
+}
+
+.var.is-gone .var-name {
   background: none;
 }
 

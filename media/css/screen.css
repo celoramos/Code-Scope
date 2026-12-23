@@ -4,13 +4,6 @@
   margin: 0 0 var(--cs-space-3);
 }
 
-.screen-title {
-  margin: 0 0 var(--cs-space-1);
-  color: var(--cs-muted);
-  font-size: var(--cs-small);
-  font-weight: 400;
-}
-
 /* As cores do terminal do tema: é o mesmo texto que está lá embaixo. */
 .screen-text {
   max-height: 12em;
@@ -30,7 +23,6 @@
 .screen-text .is-fresh {
   background: var(--cs-change-bg);
   color: var(--cs-fg);
-  box-shadow: inset 2px 0 0 var(--cs-change);
   animation: cs-flash var(--cs-flash) var(--cs-ease);
 }
 
@@ -71,6 +63,11 @@
 
 .ask-row .predict-input {
   min-height: 32px;
+}
+
+/* No painel estreito quem cede é o campo: a palavra do botão não quebra no meio. */
+.ask-row .run-button {
+  flex: none;
 }
 
 .ask-terminal {

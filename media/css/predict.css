@@ -28,11 +28,7 @@
   min-width: 64px;
 }
 
-/* Salvar, comparar e buscar: fechado, para o código ficar perto dos botões de andar. */
-.more {
-  margin-top: var(--cs-space-1);
-}
-
+/* Salvar, comparar e buscar: fechado até alguém precisar. */
 .more-title {
   padding: var(--cs-space-1) 0;
   color: var(--cs-muted);
@@ -120,7 +116,7 @@
 }
 
 .predict {
-  margin: var(--cs-space-2) 0 0;
+  margin: var(--cs-space-2);
   padding: var(--cs-space-2);
   border: 1px dashed var(--cs-active);
   border-radius: var(--cs-radius-sm);

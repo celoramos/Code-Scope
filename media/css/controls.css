@@ -60,9 +60,17 @@ body.vscode-high-contrast-light .run-button {
   fill: currentColor;
 }
 
+/* É o botão de todo passo: o maior da linha. */
+.controls .is-main {
+  flex: 1 1 auto;
+  max-width: 240px;
+}
+
 /* O mesmo botão mostra o desenho do que ele faz agora. */
 .run-button .icon-pause,
-.run-button.is-on .icon-play {
+.run-button.is-on .icon-play,
+#next:not(.is-again) .icon-play,
+#next.is-again .icon-next {
   display: none;
 }
 

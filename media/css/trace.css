@@ -48,6 +48,7 @@
 }
 
 .trace-table {
+  min-width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   font-family: var(--cs-mono);

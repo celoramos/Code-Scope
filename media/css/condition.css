@@ -1,11 +1,8 @@
 /* ---------- Condição da próxima linha ---------- */
 
 .condition {
-  margin: var(--cs-space-2) 0 0;
-  padding: var(--cs-space-2);
-  border: 1px solid var(--cs-line);
-  border-radius: var(--cs-radius-sm);
-  background: var(--cs-surface);
+  padding: var(--cs-space-2) var(--cs-space-3);
+  border-top: 1px solid var(--cs-line);
 }
 
 .condition-title,
