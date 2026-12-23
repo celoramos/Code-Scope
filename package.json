@@ -231,8 +231,8 @@
             "title": "%walkthrough.trail.title%",
             "description": "%walkthrough.trail.description%",
             "media": {
-              "image": "media/walkthrough/step.gif",
-              "altText": "%walkthrough.step.alt%"
+              "image": "%walkthrough.trail.image%",
+              "altText": "%walkthrough.trail.alt%"
             },
             "completionEvents": [
               "onCommand:codeScope.trail"
@@ -243,8 +243,8 @@
             "title": "%walkthrough.run.title%",
             "description": "%walkthrough.run.description%",
             "media": {
-              "image": "media/walkthrough/step.gif",
-              "altText": "%walkthrough.step.alt%"
+              "image": "%walkthrough.run.image%",
+              "altText": "%walkthrough.run.alt%"
             },
             "completionEvents": [
               "onCommand:codeScope.run"
@@ -255,7 +255,7 @@
             "title": "%walkthrough.sample.title%",
             "description": "%walkthrough.sample.description%",
             "media": {
-              "image": "media/walkthrough/list.gif",
+              "image": "%walkthrough.sample.image%",
               "altText": "%walkthrough.sample.alt%"
             },
             "completionEvents": [
@@ -267,7 +267,7 @@
             "title": "%walkthrough.step.title%",
             "description": "%walkthrough.step.description%",
             "media": {
-              "image": "media/walkthrough/step.gif",
+              "image": "%walkthrough.step.image%",
               "altText": "%walkthrough.step.alt%"
             },
             "completionEvents": [
@@ -279,8 +279,8 @@
             "title": "%walkthrough.more.title%",
             "description": "%walkthrough.more.description%",
             "media": {
-              "image": "media/walkthrough/step.gif",
-              "altText": "%walkthrough.step.alt%"
+              "image": "%walkthrough.more.image%",
+              "altText": "%walkthrough.more.alt%"
             },
             "completionEvents": [
               "onCommand:codeScope.present"

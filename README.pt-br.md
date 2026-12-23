@@ -17,7 +17,7 @@ Funciona com Java, JavaScript, TypeScript, Python, C#, C e Go, e num modo genér
 ## O que aparece no painel
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Code Scope rodando o BubbleSort passo a passo" width="320">
+  <img src="docs/demo-pt.gif" alt="Code Scope rodando o BubbleSort passo a passo" width="320">
 </p>
 
 ### Primeiro dia de programação
@@ -40,7 +40,7 @@ Numa lista, o item novo surge e os seguintes abrem espaço; o que sai vai embora
 
 | Matriz | Lista |
 |:---:|:---:|
-| <img src="docs/matriz.gif" alt="Matriz com a linha i e a coluna j marcadas" width="320"> | <img src="docs/lista.gif" alt="ArrayList recebendo um item no meio" width="320"> |
+| <img src="docs/matriz-pt.gif" alt="Matriz com a linha i e a coluna j marcadas" width="320"> | <img src="docs/lista-pt.gif" alt="ArrayList recebendo um item no meio" width="320"> |
 
 ### Pilhas e filas
 
@@ -48,7 +48,7 @@ O painel reconhece o papel de uma coleção pelo jeito como o código usa ela. A
 
 | Pilha | Fila |
 |:---:|:---:|
-| <img src="docs/pilha.gif" alt="Pilha de pratos: push e pop pelo topo" width="320"> | <img src="docs/fila.gif" alt="Fila do banco: entra pelo fim, sai pela frente" width="320"> |
+| <img src="docs/pilha-pt.gif" alt="Pilha de pratos: push e pop pelo topo" width="320"> | <img src="docs/fila-pt.gif" alt="Fila do banco: entra pelo fim, sai pela frente" width="320"> |
 
 ### Condições, buscas e erros
 
@@ -60,7 +60,7 @@ Quando o programa quebra, o painel para no erro e explica em palavras simples, c
 
 | Busca binária | Erro explicado |
 |:---:|:---:|
-| <img src="docs/busca.gif" alt="A condição com os valores, a posição comparada e a metade descartada" width="320"> | <img src="docs/erro.gif" alt="Índice fora do limite: a posição que não existe" width="320"> |
+| <img src="docs/busca-pt.gif" alt="A condição com os valores, a posição comparada e a metade descartada" width="320"> | <img src="docs/erro-pt.gif" alt="Índice fora do limite: a posição que não existe" width="320"> |
 
 ### Funções, recursão e objetos
 
@@ -70,7 +70,7 @@ Objetos das classes que você escreveu viram cartões com as variáveis que apon
 
 | Árvore de recursão | Lista de objetos |
 |:---:|:---:|
-| <img src="docs/recursao.gif" alt="fib(4): todas as chamadas com o que devolveram" width="320"> | <img src="docs/objetos.gif" alt="Cada aluno dentro da sua posição, com melhor apontando para um deles" width="320"> |
+| <img src="docs/recursao-pt.gif" alt="fib(4): todas as chamadas com o que devolveram" width="320"> | <img src="docs/objetos-pt.gif" alt="Cada aluno dentro da sua posição, com melhor apontando para um deles" width="320"> |
 
 ### Dicionários, árvores e grafos
 
@@ -80,7 +80,7 @@ Lista ligada aparece como nós e setas, árvore binária como árvore.
 
 | Árvore binária | Grafo |
 |:---:|:---:|
-| <img src="docs/arvore.gif" alt="Uma árvore binária de busca crescendo uma inserção por vez" width="320"> | <img src="docs/grafo.gif" alt="Busca em largura: visitados, atual e esperando" width="320"> |
+| <img src="docs/arvore-pt.gif" alt="Uma árvore binária de busca crescendo uma inserção por vez" width="320"> | <img src="docs/grafo-pt.gif" alt="Busca em largura: visitados, atual e esperando" width="320"> |
 
 ### Exercícios e notas do professor
 
