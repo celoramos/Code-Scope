@@ -135,11 +135,13 @@ export interface PanelStrings {
     | 'pointedBy'
     | 'traceTitle'
     | 'traceSteps'
+    | 'traceSteps1'
     | 'traceStep'
     | 'traceLine'
     | 'traceGoto'
     | 'traceCall'
     | 'traceHidden'
+    | 'traceHidden1'
     | 'missing'
     | 'missingLabel'
     | 'callsTitle'
@@ -382,11 +384,13 @@ const pt: PanelStrings = {
     pointedBy: '{0}, apontada por {1}',
     traceTitle: 'Teste de mesa',
     traceSteps: '{0} passos',
+    traceSteps1: '1 passo',
     traceStep: 'Passo',
     traceLine: 'Linha',
     traceGoto: 'Ir para o passo {0}',
     traceCall: 'Chamada',
     traceHidden: 'Os {0} passos mais antigos não aparecem.',
+    traceHidden1: 'O passo mais antigo não aparece.',
     missing: 'não existe',
     missingLabel: '{0}[{1}] não existe',
     callsTitle: 'Pilha de chamadas',
@@ -628,11 +632,13 @@ const en: PanelStrings = {
     pointedBy: '{0}, pointed to by {1}',
     traceTitle: 'Trace table',
     traceSteps: '{0} steps',
+    traceSteps1: '1 step',
     traceStep: 'Step',
     traceLine: 'Line',
     traceGoto: 'Go to step {0}',
     traceCall: 'Call',
     traceHidden: 'The {0} oldest steps are not shown.',
+    traceHidden1: 'The oldest step is not shown.',
     missing: 'missing',
     missingLabel: '{0}[{1}] does not exist',
     callsTitle: 'Call stack',

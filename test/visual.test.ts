@@ -114,6 +114,19 @@ describe('painel: a tela inicial mostra uma linha criando uma variável', () => 
   });
 });
 
+describe('painel: o teste de mesa conta os passos', () => {
+  it('no singular e no plural, nos dois idiomas', () => {
+    for (const [language, one, two] of [['pt', '1 passo', '2 passos'], ['en', '1 step', '2 steps']] as const) {
+      const { doc, stop } = openPanel(language);
+      const x = (line: number) => snap({ line, pointers: [{ name: 'x', value: line }] });
+      stop(x(1));
+      assert.equal(doc.getElementById('trace-count')?.textContent, one);
+      stop(x(2));
+      assert.equal(doc.getElementById('trace-count')?.textContent, two);
+    }
+  });
+});
+
 describe('painel: a imagem e o GIF saem sem os botões', () => {
   it('a classe da exportação esconde o que só serve para clicar, e deixa o passo e o código', () => {
     const { doc, stop } = openPanel();

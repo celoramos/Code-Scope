@@ -14,9 +14,10 @@ export function renderTrace(trace, step) {
   traceEl.hidden = !trace || trace.columns.length === 0;
   if (!trace || traceEl.hidden) return;
   traceTitleEl.textContent = t('traceTitle');
-  traceCountEl.textContent = t('traceSteps', trace.rows.length + trace.hidden);
+  const count = trace.rows.length + trace.hidden;
+  traceCountEl.textContent = count === 1 ? t('traceSteps1') : t('traceSteps', count);
   traceHiddenEl.hidden = trace.hidden === 0;
-  traceHiddenEl.textContent = t('traceHidden', trace.hidden);
+  traceHiddenEl.textContent = trace.hidden === 1 ? t('traceHidden1') : t('traceHidden', trace.hidden);
 
   const head = el('thead', '');
   const headRow = el('tr', '');
