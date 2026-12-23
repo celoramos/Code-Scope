@@ -17,6 +17,7 @@
 - **Painel redesenhado:** o código fica no topo, num cartão com a seta na próxima linha, e as linhas compridas quebram em vez de sumir na borda. O nome da variável vira uma faixa grudada na caixa, e **Detalhes** e **Mais opções** descem para o fim do painel.
 - **Cada tipo tem a sua cor:** texto, número e verdadeiro ou falso têm a mesma cor no código, nas caixas, nas listas e na página salva. São as cores que o seu tema já usa para debugar, misturadas à cor do texto para continuarem legíveis.
 - A trilha mostra as dez lições como dez quadradinhos, que ficam cheios conforme os desafios são feitos.
+- Ícone novo.
 - Dentro de uma função, aparecem as variáveis de fora que ela usa: as globais do Python, os escopos de closure e de módulo do JavaScript, os campos `static` do Java e do C#, as globais do C e do C++ e as variáveis de pacote do Go. Uma local com o mesmo nome esconde a de fora, como no código; no máximo 12 por passo.
 - Objetos de classes declaradas em outros arquivos do projeto aparecem (`No.java` ao lado do `Main.java`, `from no import No`). A extensão lê os outros arquivos da mesma linguagem uma vez por sessão, até 300, sem dependências nem ambientes virtuais; no IntelliJ, a IDE manda os arquivos do projeto.
 - C: o array que a função recebe como ponteiro (`int v[], int n`) e o vetor de `malloc`, `calloc`, `realloc` e `new[]` aparecem com os itens. O tamanho vem do código: o inteiro ao lado nos parâmetros, ou a conta do `malloc`.
