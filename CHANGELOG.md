@@ -4,6 +4,7 @@
 
 ### Novo
 
+- Variáveis simples aparecem como caixas, com o nome, o valor e o tipo em palavras simples.
 - Dentro de uma função, aparecem as variáveis de fora que ela usa: as globais do Python, os escopos de closure e de módulo do JavaScript, os campos `static` do Java e do C#, as globais do C e do C++ e as variáveis de pacote do Go. Uma local com o mesmo nome esconde a de fora, como no código; no máximo 12 por passo.
 - Objetos de classes declaradas em outros arquivos do projeto aparecem (`No.java` ao lado do `Main.java`, `from no import No`). A extensão lê os outros arquivos da mesma linguagem uma vez por sessão, até 300, sem dependências nem ambientes virtuais; no IntelliJ, a IDE manda os arquivos do projeto.
 - C: o array que a função recebe como ponteiro (`int v[], int n`) e o vetor de `malloc`, `calloc`, `realloc` e `new[]` aparecem com os itens. O tamanho vem do código: o inteiro ao lado nos parâmetros, ou a conta do `malloc`.

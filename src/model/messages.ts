@@ -26,7 +26,8 @@ export interface Messages {
   priorityManyIn(array: string, values: string[], root: string): string;
   /** Heap de prioridade: quem saiu e quem ficou na raiz (undefined se esvaziou). */
   priorityOut(array: string, value: string, root: string | undefined): string;
-  firstStepNoArrays: string;
+  /** Primeira parada: a linha que ainda vai rodar e as variáveis que já existem. */
+  firstStop(line: number, names: string[]): string;
   firstStep(description: string): string;
   nothingChanged: string;
   /* O que a linha fez, quando nenhuma variável mudou. */
@@ -271,7 +272,8 @@ const pt: Messages = {
   priorityIn: (arr, v, root) => `${v} entrou em ${arr}. Quem sai primeiro agora é ${root}, na raiz.`,
   priorityManyIn: (arr, vs, root) => `${ptList(vs)} entraram em ${arr}. Quem sai primeiro agora é ${root}, na raiz.`,
   priorityOut: (arr, v, root) => (root === undefined ? `${v} saiu de ${arr}, que ficou vazia.` : `${v} saiu de ${arr}. A nova raiz é ${root}.`),
-  firstStepNoArrays: 'Primeiro passo. Ainda não há arrays nas variáveis locais.',
+  firstStop: (line, names) =>
+    `O programa parou antes da linha ${line}, que ainda não rodou. ${names.length === 0 ? 'Nenhuma variável foi criada até aqui.' : names.length === 1 ? `Até aqui existe a variável ${names[0]}.` : `Até aqui existem as variáveis ${ptList(names)}.`}`,
   firstStep: (d) => `Primeiro passo: ${d}.`,
   nothingChanged: 'Nada mudou neste passo.',
   ranFunction: (name) => `A função ${name} foi criada. O código dela só roda quando alguém a chamar.`,
@@ -534,7 +536,8 @@ const en: Messages = {
   priorityIn: (arr, v, root) => `${v} entered ${arr}. The next one out is now ${root}, at the root.`,
   priorityManyIn: (arr, vs, root) => `${enList(vs)} entered ${arr}. The next one out is now ${root}, at the root.`,
   priorityOut: (arr, v, root) => (root === undefined ? `${v} left ${arr}, which is now empty.` : `${v} left ${arr}. The new root is ${root}.`),
-  firstStepNoArrays: 'First step. There are no arrays in the local variables yet.',
+  firstStop: (line, names) =>
+    `The program stopped before line ${line}, which has not run yet. ${names.length === 0 ? 'No variable has been created so far.' : names.length === 1 ? `So far there is one variable: ${names[0]}.` : `So far these variables exist: ${enList(names)}.`}`,
   firstStep: (d) => `First step: ${d}.`,
   nothingChanged: 'Nothing changed in this step.',
   ranFunction: (name) => `The function ${name} was created. Its code only runs when someone calls it.`,

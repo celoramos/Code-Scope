@@ -46,6 +46,14 @@ export interface PanelStrings {
     | 'idle'
     | 'running'
     | 'ended'
+    | 'kindInteger'
+    | 'kindDecimal'
+    | 'kindNumber'
+    | 'kindText'
+    | 'kindLetter'
+    | 'kindBoolean'
+    | 'kindNone'
+    | 'kindFunction'
     | 'step'
     | 'noArrays'
     | 'executed'
@@ -211,7 +219,7 @@ const pt: PanelStrings = {
     live: 'Voltar ao passo mais recente',
     sessionEnded: 'sessão encerrada',
     explanation: 'O que mudou',
-    variables: 'Variáveis inteiras',
+    variables: 'Variáveis',
     arrays: 'Arrays',
     objects: 'Objetos',
     maps: 'Dicionários',
@@ -238,6 +246,14 @@ const pt: PanelStrings = {
     idle: 'Pronto para visualizar',
     running: 'Aguardando um breakpoint',
     ended: 'O programa terminou sem parar. Coloque um breakpoint e rode de novo.',
+    kindInteger: 'inteiro',
+    kindDecimal: 'decimal',
+    kindNumber: 'número',
+    kindText: 'texto',
+    kindLetter: 'letra',
+    kindBoolean: 'verdadeiro ou falso',
+    kindNone: 'vazio',
+    kindFunction: 'função',
     step: 'Passo {0} de {1}',
     noArrays: 'Nenhuma variável para desenhar neste ponto.',
     executed: 'Executou',
@@ -402,7 +418,7 @@ const en: PanelStrings = {
     live: 'Back to the latest step',
     sessionEnded: 'session ended',
     explanation: 'What changed',
-    variables: 'Integer variables',
+    variables: 'Variables',
     arrays: 'Arrays',
     objects: 'Objects',
     maps: 'Dictionaries',
@@ -429,6 +445,14 @@ const en: PanelStrings = {
     idle: 'Ready to visualize',
     running: 'Waiting for a breakpoint',
     ended: 'The program finished without stopping. Set a breakpoint and run it again.',
+    kindInteger: 'whole number',
+    kindDecimal: 'decimal',
+    kindNumber: 'number',
+    kindText: 'text',
+    kindLetter: 'letter',
+    kindBoolean: 'true or false',
+    kindNone: 'empty',
+    kindFunction: 'function',
     step: 'Step {0} of {1}',
     noArrays: 'Nothing to draw at this point.',
     executed: 'Ran',

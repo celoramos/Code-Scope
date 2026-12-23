@@ -9,7 +9,7 @@
  * @typedef {{ kind: string, array?: string, map?: string, key?: string, from?: string | number, to?: string | number, index?: number, a?: number, b?: number, name?: string, value?: string, values?: string[], shifted?: boolean }} Change
  * @typedef {{ line: number, code?: string }} LineRef
  * @typedef {{ snapshot: { file: string, line: number, code?: string, arrays: ArrayVar[], pointers: Pointer[], scalars?: Scalar[], calls?: CallFrame[], callsBelow?: { total: number, functions: number }, maps?: MapVar[], condition?: Condition, refs?: { name: string, ref: string | null }[] },
- *             executed?: LineRef, changes: Change[], arrows: Record<string, Arrow[]>, axes: Record<string, Axes>,
+ *             kinds?: Record<string, string>, executed?: LineRef, changes: Change[], arrows: Record<string, Arrow[]>, axes: Record<string, Axes>,
  *             explanation: string[], notes: string[], details: string[], exercise?: ExerciseViewT, compare?: { current: SessionSummaryT, saved: SessionSummaryT }, trace: Trace, error?: ErrorView, calls?: CallChange[], heap?: HeapView, heapDelta?: HeapDelta,
  *             focus?: Record<string, ArrayFocus>, prediction?: { target: string }, answers?: Record<string, string>, graphs?: GraphViewT[], callTree?: CallTreeT, shadows?: Record<string, string>, stats?: { comparisons: number, swaps: number },
  *             step: number, total: number }} Frame

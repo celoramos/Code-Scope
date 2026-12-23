@@ -23,6 +23,8 @@ import { mutationNotes } from './mutation';
 import { setNotes } from './sets';
 import { samenessNotes } from './sameness';
 import { answers, predictionFor, type Prediction } from './predict';
+import { variableKinds, type VarKind } from './kinds';
+import { variableNames } from './declared';
 import { scopeNotes, shadowChanges, shadows } from './scope';
 import { traceTable, type TraceTable } from './trace';
 
@@ -38,6 +40,8 @@ export interface Frame {
   changes: Change[];
   /** Chamadas que começaram ou terminaram neste passo. */
   calls: CallChange[];
+  /** Número, texto, verdadeiro ou falso...: o tipo de cada variável simples. */
+  kinds: Record<string, VarKind>;
   /** Variáveis que escondem outra de mesmo nome, com o valor da escondida. */
   shadows: Record<string, string>;
   /** Dicionários que são grafos (lista de adjacência), com o estado da busca. */
@@ -125,7 +129,10 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     explanation = [...describeCalls(calls, snapshot.classes, options.language), ...(line ?? []).filter((text) => text !== '')];
   } else if (options.beginnerMode) {
     const note = skipped > 0 ? [MESSAGES[options.language].skipped(skipped)] : jumped ? [MESSAGES[options.language].jumped(snapshot.line)] : [];
-    const ran = () => (executed && prev ? ranNote(prev, snapshot, older, options.language) : undefined);
+    const ran = () => {
+      if (!prev) return MESSAGES[options.language].firstStop(snapshot.line, variableNames(snapshot));
+      return executed ? ranNote(prev, snapshot, older, options.language) : undefined;
+    };
     explanation = explainLine({ prev, snapshot, changes, executed, error, notes: note, ran }, options.language);
   }
   return {
@@ -139,6 +146,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     prediction: predictionFor(snapshot),
     answers: answers(snapshot),
     graphs: graphViews(snapshot),
+    kinds: variableKinds(snapshot),
     shadows: shadows(snapshot),
     stats: algorithmStats(step.past),
     heapDelta: switched ? { added: [], fields: {} } : heapDelta(prev, snapshot),

@@ -10,8 +10,8 @@ describe('explain', () => {
     ]);
   });
 
-  it('primeiro passo sem arrays', () => {
-    assert.deepEqual(explain([], true), ['Primeiro passo. Ainda não há arrays nas variáveis locais.']);
+  it('primeiro passo sem arrays: quem chama diz onde o programa parou', () => {
+    assert.deepEqual(explain([], true, [], 'pt', () => 'Parou antes da linha 1.'), ['Parou antes da linha 1.']);
   });
 
   it('bloco de itens de uma vez: no fim, no meio e saindo', () => {

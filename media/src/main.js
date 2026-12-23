@@ -100,9 +100,9 @@ function updateChrome() {
 
   const parts = [];
   if (error) parts.push(error);
-  // Só avisa quando não há nada para desenhar: sem arrays, sem variáveis e sem chamadas.
+  // Só avisa quando não há nada para desenhar nem para explicar: sem arrays, sem variáveis e sem chamadas.
   const s = current?.snapshot;
-  if (s && s.arrays.length === 0 && s.pointers.length === 0 && !(s.scalars ?? []).length && callsEl.hidden && heapEl.hidden && mapsEl.hidden) parts.push(t('noArrays'));
+  if (s && current?.explanation.length === 0 && s.arrays.length === 0 && s.pointers.length === 0 && !(s.scalars ?? []).length && callsEl.hidden && heapEl.hidden && mapsEl.hidden) parts.push(t('noArrays'));
   status.textContent = parts.join(' ');
   status.classList.toggle('is-error', Boolean(error));
 }
@@ -155,7 +155,7 @@ function render(frame) {
   renderError(frame.error);
   renderCalls(s.calls ?? [], frame.calls ?? [], s.callsBelow);
   renderCallTree(frame.callTree);
-  renderVars(s.pointers, s.scalars ?? [], frame.changes, arrowNames, frame.shadows);
+  renderVars(s.pointers, s.scalars ?? [], frame.changes, arrowNames, frame.shadows, frame.kinds);
   renderTrace(frame.trace, frame.step);
 
   // Dois nomes para o mesmo array (b = a): um desenho só, com os dois nomes.

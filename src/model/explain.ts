@@ -11,7 +11,7 @@ export function explain(changes: Change[], isFirstStep = false, notes: string[] 
   if (isFirstStep) {
     const added = changes.filter((c): c is Extract<Change, { kind: 'array-added' }> => c.kind === 'array-added');
     const maps = changes.filter((c): c is Extract<Change, { kind: 'map-added' }> => c.kind === 'map-added');
-    if (added.length === 0 && maps.length === 0) return [m.firstStepNoArrays];
+    if (added.length === 0 && maps.length === 0) return [ran?.() ?? m.nothingChanged];
     return [...added.map((c) => m.firstStep(describe(c, m))), ...maps.map((c) => m.firstStep(m.describeMap(c.map, c.length)))];
   }
 
