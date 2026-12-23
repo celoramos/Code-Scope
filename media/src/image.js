@@ -44,7 +44,7 @@ function requestCss() {
  */
 async function drawPanel(css, scale) {
   const app = byId('app');
-  // Durante a exportação o teste de mesa abre inteiro, para a altura medida ser a da imagem.
+  // Durante a exportação o teste de mesa abre inteiro e os botões somem, para a altura medida ser a da imagem.
   document.documentElement.classList.add('is-exporting');
   const pad = 16;
   const width = Math.ceil(app.scrollWidth) + pad * 2;
@@ -55,7 +55,7 @@ async function drawPanel(css, scale) {
   const style =
     css.replace(/:root/g, '.cs-export').replace(/\bbody\b/g, '.cs-export') +
     // Sem animação: na imagem, quem estivesse no começo de uma entrada sairia invisível.
-    '*{animation:none!important;transition:none!important}.controls,.lesson,.ask,.tools,.toggle-button,.predict-form,.predict-choice,.find,.feedback{display:none!important}';
+    '*{animation:none!important;transition:none!important}';
   // O valor atual de um controle é propriedade, não atributo: sem isto a linha do tempo sairia no começo.
   timeline.setAttribute('value', timeline.value);
   const content = new XMLSerializer().serializeToString(app);

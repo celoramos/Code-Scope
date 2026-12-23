@@ -1,4 +1,6 @@
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { paint, paintLines, valueInk } from '../src/model/paint';
 import type { Snapshot } from '../src/model/snapshot';
 import { openPanel, texts, visible } from './panel';
@@ -109,6 +111,22 @@ describe('painel: a tela inicial mostra uma linha criando uma variável', () => 
       assert.equal(art?.querySelector('.art-code')?.textContent, `${name} = 18`);
       assert.equal(art?.querySelector('.art-name')?.textContent, name);
     }
+  });
+});
+
+describe('painel: a imagem e o GIF saem sem os botões', () => {
+  it('a classe da exportação esconde o que só serve para clicar, e deixa o passo e o código', () => {
+    const { doc, stop } = openPanel();
+    stop(snap());
+    const style = doc.createElement('style');
+    style.textContent = fs.readFileSync(path.join(__dirname, '../media/css/export.css'), 'utf8');
+    doc.head.append(style);
+    const shown = (id: string) => doc.defaultView?.getComputedStyle(doc.getElementById(id) as Element).display !== 'none';
+    const buttons = ['live', 'predict-toggle', 'details-toggle', 'feedback'];
+    assert.deepEqual(buttons.map(shown).slice(1), [true, true, true]);
+    doc.documentElement.classList.add('is-exporting');
+    assert.deepEqual(buttons.map(shown), [false, false, false, false]);
+    assert.ok(shown('timeline') && shown('code'));
   });
 });
 
