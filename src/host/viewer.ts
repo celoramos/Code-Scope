@@ -9,6 +9,7 @@ import { Player, readingTime } from '../core/player';
 import { makeFrame, type FrameOptions } from '../model/frame';
 import { History } from '../model/history';
 import type { Language } from '../model/messages';
+import { paintLines, type Piece } from '../model/paint';
 import { VALUE_NAMES } from '../model/pointers';
 import { parseRun, serializeSession, summarizeSession, type SavedRun, type SessionSummary } from '../model/session';
 import { FEEDBACK_URL, invalidSession, VIEWER_STRINGS } from '../webview/strings';
@@ -56,6 +57,15 @@ function next(): boolean {
   return true;
 }
 
+/** Só texto: nada do programa vira HTML. */
+function colored(piece: Piece): string | Node {
+  if (!piece.ink) return piece.text;
+  const span = document.createElement('span');
+  span.className = `ink-${piece.ink}`;
+  span.textContent = piece.text;
+  return span;
+}
+
 /** O código ao lado, com a próxima linha marcada como no editor. */
 function showSource(file: string, line: number) {
   const text = sources[file];
@@ -66,21 +76,18 @@ function showSource(file: string, line: number) {
     shown = file;
     byId('source-title').textContent = file;
     list.replaceChildren(
-      ...text
-        .replace(/\s+$/, '')
-        .split(/\r?\n/)
-        .map((code, k) => {
-          const li = document.createElement('li');
-          li.className = 'source-line';
-          const num = document.createElement('span');
-          num.className = 'source-num';
-          num.textContent = String(k + 1);
-          const body = document.createElement('code');
-          body.className = 'source-text';
-          body.textContent = code;
-          li.append(num, body);
-          return li;
-        }),
+      ...paintLines(text.replace(/\s+$/, '').split(/\r?\n/), file).map((pieces, k) => {
+        const li = document.createElement('li');
+        li.className = 'source-line';
+        const num = document.createElement('span');
+        num.className = 'source-num';
+        num.textContent = String(k + 1);
+        const body = document.createElement('code');
+        body.className = 'source-text';
+        body.append(...pieces.map(colored));
+        li.append(num, body);
+        return li;
+      }),
     );
   }
   list.querySelector('[aria-current]')?.removeAttribute('aria-current');

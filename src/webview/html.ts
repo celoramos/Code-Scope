@@ -55,8 +55,8 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
 
     <section id="empty" class="empty">
       <div class="empty-art" aria-hidden="true">
-        <p class="art-line"><span class="art-num">1</span><code class="art-code">${t.artName} = 18</code></p>
-        <span class="art-box"><span class="art-name">${t.artName}</span><span class="art-value"><span>18</span></span></span>
+        <p class="art-line"><span class="art-num">1</span><code class="art-code">${t.artName} = <span class="ink-number">18</span></code></p>
+        <span class="art-box"><span class="art-name">${t.artName}</span><span class="art-value"><span class="ink-number">18</span></span></span>
       </div>
       <h2 id="empty-title" class="empty-title">${t.emptyIdle}</h2>
       <div id="run-first" class="run-first" hidden>

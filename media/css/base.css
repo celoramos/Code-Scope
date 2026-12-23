@@ -102,6 +102,44 @@ body {
   font-size: calc(var(--vscode-font-size) * 1.35);
 }
 
+/* ---------- Cores do código e dos valores ---------- */
+
+/*
+ * As cores que o tema dá a cada tipo no próprio debugger, misturadas com a do texto. Puras, algumas não
+ * chegam a 4,5:1 nas caixas (número no tema claro, 3,8:1). Com 60% a pior dá 4,8:1.
+ */
+.ink-text,
+.ink-number,
+.ink-boolean,
+.ink-word {
+  color: color-mix(in srgb, var(--ink) var(--cs-ink, 60%), var(--cs-fg));
+}
+
+.ink-text {
+  --ink: var(--vscode-debugTokenExpression-string, var(--cs-fg));
+}
+
+.ink-number {
+  --ink: var(--vscode-debugTokenExpression-number, var(--cs-fg));
+}
+
+.ink-boolean {
+  --ink: var(--vscode-debugTokenExpression-boolean, var(--cs-fg));
+}
+
+.ink-word {
+  --ink: var(--vscode-debugTokenExpression-name, var(--cs-fg));
+}
+
+.ink-note {
+  color: var(--cs-muted);
+}
+
+/* Sobre o amarelo de quem mudou, menos cor: com 40% a pior dá 4,7:1. */
+.is-changed {
+  --cs-ink: 40%;
+}
+
 .block-title {
   margin: 0 0 var(--cs-space-1);
   color: var(--cs-muted);

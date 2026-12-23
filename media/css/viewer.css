@@ -32,6 +32,10 @@
   --vscode-input-border: light-dark(#8f8f8f, #6b6b6b);
   --vscode-editor-stackFrameHighlightBackground: light-dark(#ffff6673, #ffff0033);
   --vscode-progressBar-background: light-dark(#005fb8, #0078d4);
+  --vscode-debugTokenExpression-string: light-dark(#a31515, #ce9178);
+  --vscode-debugTokenExpression-number: light-dark(#098658, #b5cea8);
+  --vscode-debugTokenExpression-boolean: light-dark(#0000ff, #4e94ce);
+  --vscode-debugTokenExpression-name: light-dark(#9b46b0, #c586c0);
 }
 
 /* O código fica do lado, como no editor; numa tela estreita, em cima. */

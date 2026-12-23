@@ -19,6 +19,9 @@ const KIND = {
   function: t('kindFunction'),
 };
 
+/** Cada tipo tem a cor que o tema dá a ele no debugger. @type {Record<string, string>} */
+const INK = { integer: 'number', decimal: 'number', number: 'number', text: 'text', letter: 'text', boolean: 'boolean' };
+
 /**
  * Uma caixa por variável, com o nome em cima e o tipo embaixo.
  * Variáveis simples: inteiros primeiro, depois boolean, char, String...
@@ -44,7 +47,8 @@ export function renderVars(pointers, scalars, changes, arrowNames, shadows = {},
     const name = el('span', 'var-name');
     name.textContent = n;
     const value = el('span', 'var-value');
-    const inside = el('span', 'var-text');
+    const ink = INK[kinds[n]];
+    const inside = el('span', ink ? `var-text ink-${ink}` : 'var-text');
     inside.textContent = v;
     value.append(inside);
     const box = el('span', 'var-box');

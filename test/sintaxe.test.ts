@@ -159,7 +159,7 @@ describe('erro de sintaxe: descobrir por que o programa não começou', () => {
 });
 
 describe('painel: o programa que não começou', () => {
-  const problem = { line: 2, code: 'print("oi"', title: 'O programa não começou: há um erro na linha 2.', sentences: ['Você abriu um ( e não fechou.'], raw: "SyntaxError: '(' was never closed" };
+  const problem = { file: '/p/a.py', line: 2, code: 'print("oi"', title: 'O programa não começou: há um erro na linha 2.', sentences: ['Você abriu um ( e não fechou.'], raw: "SyntaxError: '(' was never closed" };
   const text = (doc: Document, id: string) => doc.getElementById(id)?.textContent?.trim();
 
   it('mostra a linha, o que falta e a mensagem original, e o botão de rodar continua', () => {

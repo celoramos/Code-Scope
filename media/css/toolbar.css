@@ -173,6 +173,10 @@ body.vscode-high-contrast-light .code-line.is-next {
   -webkit-line-clamp: 3;
 }
 
+.keep {
+  white-space: nowrap;
+}
+
 /* Alvo de 28px: o tamanho dos botões de ícone do VS Code. */
 .icon-button {
   display: inline-grid;

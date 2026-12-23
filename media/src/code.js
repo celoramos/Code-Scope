@@ -1,6 +1,6 @@
 // @ts-check
 // Linhas de código, condição e cartão de erro.
-import { codeEl, conditionEl, el, errorEl, errorRawEl, errorTextEl, errorTitleEl, t } from './dom.js';
+import { codeEl, conditionEl, el, errorEl, errorRawEl, errorTextEl, errorTitleEl, painted, t } from './dom.js';
 import { withTerms } from './terms.js';
 import { current } from './state.js';
 /** @typedef {import('./types.js').LineRef} LineRef */
@@ -44,7 +44,7 @@ export function renderCondition(c) {
     }
     const li = el('li', `condition-part${part.skipped ? ' is-skipped' : ''}`);
     const code = el('code', 'code');
-    code.textContent = part.text;
+    code.append(...painted(part.text, current?.snapshot.file ?? ''));
     li.append(code);
     if (part.values) {
       const values = el('span', 'condition-values');
@@ -84,7 +84,7 @@ function codeRow(label, ref, modifier) {
   const num = el('span', 'code-num');
   num.textContent = String(ref.line);
   const text = el('code', 'code-text');
-  text.textContent = ref.code ?? '';
+  text.append(...painted(ref.code ?? '', current?.snapshot.file ?? ''));
   text.title = ref.code ?? '';
   dd.append(num, text);
   return [dt, dd];

@@ -1,6 +1,6 @@
 // @ts-check
 // O programa que nem começou: a linha, o que falta e a mensagem original da linguagem.
-import { byId, el } from './dom.js';
+import { byId, el, painted } from './dom.js';
 import { startTerms, withTerms } from './terms.js';
 /** @typedef {import('./types.js').BrokenView} BrokenView */
 
@@ -16,7 +16,7 @@ export function renderBroken(problem) {
   const num = el('span', 'code-num');
   num.textContent = String(problem.line);
   const code = el('code', 'code-text');
-  code.textContent = problem.code ?? '';
+  code.append(...painted(problem.code ?? '', problem.file));
   byId('broken-code').hidden = !problem.code;
   byId('broken-code').replaceChildren(num, code);
   byId('broken-text').replaceChildren(

@@ -17,6 +17,7 @@ export interface SyntaxProblem {
 
 /** O que o painel mostra. */
 export interface BrokenView {
+  file: string;
   line: number;
   code?: string;
   title: string;
@@ -316,6 +317,7 @@ export function explainSyntax(p: SyntaxProblem, lines: readonly string[], langua
   const code = (lines[p.line - 1] ?? '').trim();
   const hint = p.language === 'python' ? pythonHint(p.message, code, w) : p.language === 'java' ? javaHint(p.message, w) : nodeHint(p.message, code, lines, p.line, w);
   return {
+    file: p.file,
     line: p.line,
     ...(code ? { code } : {}),
     title: w.title(p.line),
