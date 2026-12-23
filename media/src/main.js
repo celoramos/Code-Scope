@@ -14,7 +14,7 @@ import { renderHeap } from './heap.js';
 import { cssArrived } from './image.js';
 import { renderDetails, renderExercise, renderNotes } from './lesson.js';
 import { renderMaps } from './maps.js';
-import { checkGuess, renderPredict } from './predict.js';
+import { checkGuess, hidesCondition, onReveal, renderPredict, resetPredict } from './predict.js';
 import { blocks, current, pointerColor, rendered, setCurrent } from './state.js';
 import { renderAsk, renderScreen } from './screen.js';
 import { renderTrace } from './trace.js';
@@ -129,6 +129,7 @@ function updateChrome() {
 
 function reset() {
   setCurrent(undefined);
+  resetPredict();
   renderBroken(undefined);
   startTerms();
   error = undefined;
@@ -141,6 +142,29 @@ function reset() {
   renderScreen(undefined);
   renderAsk({ on: false });
 }
+
+/**
+ * A explicação e a condição da próxima linha; com um palpite pendente, sem o que ela vai dar.
+ * @param {Frame} frame
+ */
+function renderExplanation(frame) {
+  startTerms();
+  const wait = hidesCondition(frame);
+  renderCondition(wait ? undefined : frame.snapshot.condition);
+  explanationEl.replaceChildren(
+    ...frame.explanation
+      .filter((text) => !wait || !frame.conditionNotes.includes(text))
+      .map((text) => {
+        const li = el('li', 'explanation-item');
+        li.append(...highlightCode(text));
+        return li;
+      }),
+  );
+}
+
+onReveal(() => {
+  if (current) renderExplanation(current);
+});
 
 /** @param {Frame} frame */
 function render(frame) {
@@ -161,18 +185,10 @@ function render(frame) {
   forwardBtn.disabled = frame.step >= frame.total;
   liveBtn.hidden = frame.step >= frame.total;
   fileEl.textContent = basename(s.file);
-  startTerms();
   renderCode(frame.executed, { line: s.line, code: s.code }, frame.finished);
-  renderCondition(s.condition);
-  renderPredict(frame, checkGuess(frame));
-
-  explanationEl.replaceChildren(
-    ...frame.explanation.map((text) => {
-      const li = el('li', 'explanation-item');
-      li.append(...highlightCode(text));
-      return li;
-    }),
-  );
+  const verdict = checkGuess(frame);
+  renderExplanation(frame);
+  renderPredict(frame, verdict);
   renderExercise(frame.exercise);
   renderNotes(frame.notes);
   renderDetails(frame.details);

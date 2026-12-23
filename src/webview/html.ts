@@ -137,6 +137,11 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
             <button id="predict-save" class="predict-save" type="submit">${t.predictSave}</button>
           </div>
         </form>
+        <div id="predict-choice" class="predict-choice" role="group" aria-labelledby="predict-choice-question" hidden>
+          <p id="predict-choice-question" class="predict-question"></p>
+          <button id="predict-yes" class="run-button" type="button">${t.yes}</button>
+          <button id="predict-no" class="run-button" type="button">${t.no}</button>
+        </div>
         <p id="predict-status" class="predict-status"></p>
       </section>
     </header>

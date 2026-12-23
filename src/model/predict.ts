@@ -1,4 +1,6 @@
+import type { ConditionInfo } from './condition';
 import { evalIndex } from './indexExpr';
+import { loopsAt } from './loops';
 import type { Snapshot } from './snapshot';
 import { traceValues } from './trace';
 
@@ -11,6 +13,31 @@ import { traceValues } from './trace';
 export interface Prediction {
   /** O que perguntar: "soma" ou "numeros[3]". Também é a chave da resposta no passo seguinte. */
   target: string;
+}
+
+/** Uma pergunta sobre o caminho do programa: a resposta já se sabe, menos no caso das voltas. */
+export type Question =
+  | ({ kind: 'value' } & Prediction)
+  /** Vai entrar no if? */
+  | { kind: 'enter'; keyword: ConditionInfo['keyword']; text: string; answer: boolean }
+  /** O laço vai dar mais uma volta? */
+  | { kind: 'again'; line: number; text: string; answer: boolean }
+  /** Quantas voltas o laço vai dar? A resposta chega quando ele acabar. */
+  | { kind: 'rounds'; line: number };
+
+/** O que perguntar antes de a linha rodar. */
+export function questionFor(past: readonly Snapshot[]): Question | undefined {
+  const s = past.at(-1);
+  if (!s || s.finished || s.exception) return undefined;
+  const line = loopsAt(past).starting;
+  if (line !== undefined) return { kind: 'rounds', line };
+  const c = s.condition;
+  if (c?.result !== undefined) {
+    const loop = c.keyword === 'while' || c.keyword === 'for';
+    return loop ? { kind: 'again', line: c.line, text: c.text, answer: c.result } : { kind: 'enter', keyword: c.keyword, text: c.text, answer: c.result };
+  }
+  const value = predictionFor(s);
+  return value && { kind: 'value', ...value };
 }
 
 /** Palavras que começam linha mas não são atribuição. */

@@ -8,6 +8,26 @@
   gap: var(--cs-space-2);
 }
 
+/* A pergunta ocupa a linha dela; as duas respostas ficam lado a lado, do mesmo tamanho. */
+.predict-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cs-space-1);
+}
+
+.predict-choice .predict-question {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+.predict-form button {
+  white-space: nowrap;
+}
+
+.predict-choice .run-button {
+  min-width: 64px;
+}
+
 /* Salvar, comparar e buscar: fechado, para o código ficar perto dos botões de andar. */
 .more {
   margin-top: var(--cs-space-1);

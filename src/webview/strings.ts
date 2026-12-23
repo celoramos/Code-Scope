@@ -38,6 +38,8 @@ export interface PanelStrings {
     callTree: string;
     predictMode: string;
     predictSave: string;
+    yes: string;
+    no: string;
     saveImage: string;
     saveGif: string;
     feedback: string;
@@ -209,6 +211,18 @@ export interface PanelStrings {
     | 'predictWrong'
     | 'predictScore'
     | 'predictOff'
+    | 'predictEnter'
+    | 'predictAgain'
+    | 'predictWasTrue'
+    | 'predictWasFalse'
+    | 'predictRightChoice'
+    | 'predictWrongChoice'
+    | 'predictRounds'
+    | 'predictRoundsSaved'
+    | 'predictRoundsRight'
+    | 'predictRoundsWrong'
+    | 'round'
+    | 'rounds'
     | 'exerciseTitle'
     | 'exerciseDone'
     | 'exercisePending'
@@ -268,6 +282,8 @@ const pt: PanelStrings = {
     callTree: 'Árvore de recursão',
     predictMode: 'Adivinhar antes',
     predictSave: 'Guardar palpite',
+    yes: 'Sim',
+    no: 'Não',
     saveImage: 'Salvar imagem',
     saveGif: 'Salvar GIF',
     feedback: 'Achou algo confuso? Conte para a gente',
@@ -433,8 +449,20 @@ const pt: PanelStrings = {
     letter: 'letra',
     letters: 'letras',
     emptyText: 'texto vazio',
-    predictQuestion: 'Antes de apertar F10: quanto vai valer {0} depois desta linha?',
-    predictSaved: 'Palpite guardado: {0} = {1}. Agora aperte F10.',
+    predictQuestion: 'Antes de ir para a próxima linha: quanto vai valer {0}?',
+    predictSaved: 'Palpite guardado: {0} = {1}. Agora vá para a próxima linha.',
+    predictEnter: 'Vai entrar no {0}? {1}',
+    predictAgain: 'O laço vai dar mais uma volta? {0}',
+    predictWasTrue: 'a condição é verdadeira',
+    predictWasFalse: 'a condição é falsa',
+    predictRightChoice: 'Acertou: {0}.',
+    predictWrongChoice: 'Quase: {0}.',
+    predictRounds: 'Quantas voltas este laço vai dar?',
+    predictRoundsSaved: 'Palpite guardado: {0}. A resposta vem quando o laço acabar.',
+    predictRoundsRight: 'Acertou! O laço da linha {0} deu {1}.',
+    predictRoundsWrong: 'Quase: o laço da linha {0} deu {1}, e o seu palpite foi {2}.',
+    round: '1 volta',
+    rounds: '{0} voltas',
     predictRight: 'Acertou! {0} ficou {1}.',
     predictWrong: 'Quase: {0} ficou {1}, e o seu palpite foi {2}.',
     predictScore: '{0} de {1} palpites certos',
@@ -497,6 +525,8 @@ const en: PanelStrings = {
     callTree: 'Recursion tree',
     predictMode: 'Guess first',
     predictSave: 'Save guess',
+    yes: 'Yes',
+    no: 'No',
     saveImage: 'Save image',
     saveGif: 'Save GIF',
     feedback: 'Something confusing? Tell us',
@@ -662,8 +692,20 @@ const en: PanelStrings = {
     letter: 'letter',
     letters: 'letters',
     emptyText: 'empty text',
-    predictQuestion: 'Before pressing F10: what will {0} be after this line?',
-    predictSaved: 'Guess saved: {0} = {1}. Now press F10.',
+    predictQuestion: 'Before you go to the next line: what will {0} be?',
+    predictSaved: 'Guess saved: {0} = {1}. Now go to the next line.',
+    predictEnter: 'Will it go into the {0}? {1}',
+    predictAgain: 'Will the loop go around again? {0}',
+    predictWasTrue: 'the condition is true',
+    predictWasFalse: 'the condition is false',
+    predictRightChoice: 'Right: {0}.',
+    predictWrongChoice: 'Close: {0}.',
+    predictRounds: 'How many rounds will this loop do?',
+    predictRoundsSaved: 'Guess saved: {0}. The answer comes when the loop ends.',
+    predictRoundsRight: 'Right! The loop on line {0} did {1}.',
+    predictRoundsWrong: 'Close: the loop on line {0} did {1}, and your guess was {2}.',
+    round: '1 round',
+    rounds: '{0} rounds',
     predictRight: 'Right! {0} became {1}.',
     predictWrong: 'Close: {0} became {1}, and your guess was {2}.',
     predictScore: '{0} of {1} guesses right',

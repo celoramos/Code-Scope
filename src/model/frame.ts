@@ -22,11 +22,12 @@ import { priorityNames, priorityNotes } from './priority';
 import { mutationNotes } from './mutation';
 import { setNotes } from './sets';
 import { samenessNotes } from './sameness';
-import { answers, predictionFor, type Prediction } from './predict';
 import { inputNote } from './input';
 import { variableKinds, type VarKind } from './kinds';
 import { outputView, type OutputView } from './output';
 import { variableNames } from './declared';
+import { loopsAt, type LoopRounds } from './loops';
+import { answers, questionFor, type Question } from './predict';
 import { scopeNotes, shadowChanges, shadows } from './scope';
 import { traceTable, type TraceTable } from './trace';
 
@@ -55,7 +56,11 @@ export interface Frame {
   /** Dicionários que são grafos (lista de adjacência), com o estado da busca. */
   graphs: GraphView[];
   /** Modo de adivinhar: o que perguntar antes da próxima linha rodar. */
-  prediction?: Prediction;
+  prediction?: Question;
+  /** Laços que acabaram neste passo, para conferir o palpite das voltas. */
+  loopsEnded: LoopRounds[];
+  /** As frases da explicação que dizem o que a condição vai dar: o painel as segura até o palpite. */
+  conditionNotes: string[];
   /** Valor de cada variável e posição neste passo, para conferir o palpite do passo anterior. */
   answers: Record<string, string>;
   /** Árvore de todas as chamadas, quando a recursão se divide (fib). */
@@ -152,7 +157,9 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     heap: heapView(snapshot),
     focus: arrayFocus(snapshot),
     callTree: buildCallTree(step.past),
-    prediction: predictionFor(snapshot),
+    prediction: questionFor(step.past),
+    loopsEnded: loopsAt(step.past).ended,
+    conditionNotes: explainCondition(snapshot.condition, options.language),
     answers: answers(snapshot),
     graphs: graphViews(snapshot),
     kinds: variableKinds(snapshot),

@@ -1,5 +1,6 @@
 // @ts-check
 // Formas dos dados que a extensão manda ao painel (ver src/model/frame.ts).
+/** @typedef {{ kind: 'value', target: string } | { kind: 'enter', keyword: string, text: string, answer: boolean } | { kind: 'again', line: number, text: string, answer: boolean } | { kind: 'rounds', line: number }} Question */
 /** @typedef {{ line: number, code?: string, title: string, sentences: string[], raw: string }} BrokenView */
 /** @typedef {{ total: number, done: number, lesson?: { n: number, title: string, text: string, done: boolean }, next?: { n: number, title: string } }} TrailView */
 /**
@@ -13,7 +14,7 @@
  * @typedef {{ snapshot: { file: string, line: number, code?: string, arrays: ArrayVar[], pointers: Pointer[], scalars?: Scalar[], calls?: CallFrame[], callsBelow?: { total: number, functions: number }, maps?: MapVar[], condition?: Condition, refs?: { name: string, ref: string | null }[] },
  *             kinds?: Record<string, string>, output?: Output, enters?: string, finished?: boolean, executed?: LineRef, changes: Change[], arrows: Record<string, Arrow[]>, axes: Record<string, Axes>,
  *             explanation: string[], notes: string[], details: string[], exercise?: ExerciseViewT, compare?: { current: SessionSummaryT, saved: SessionSummaryT }, trace: Trace, error?: ErrorView, calls?: CallChange[], heap?: HeapView, heapDelta?: HeapDelta,
- *             focus?: Record<string, ArrayFocus>, prediction?: { target: string }, answers?: Record<string, string>, graphs?: GraphViewT[], callTree?: CallTreeT, shadows?: Record<string, string>, stats?: { comparisons: number, swaps: number },
+ *             focus?: Record<string, ArrayFocus>, prediction?: Question, loopsEnded: { line: number, rounds: number }[], conditionNotes: string[], answers?: Record<string, string>, graphs?: GraphViewT[], callTree?: CallTreeT, shadows?: Record<string, string>, stats?: { comparisons: number, swaps: number },
  *             step: number, total: number }} Frame
  * @typedef {{ before: string, fresh: string, hidden: number }} Output
  * @typedef {{ goal: string, checks: { name: string, value: string, actual?: string, ok: boolean }[], doneAt?: number }} ExerciseViewT
