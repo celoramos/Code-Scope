@@ -6,7 +6,7 @@ import { findProblem } from './core/brokenProgram';
 import { InputWatch } from './core/inputWatch';
 import { Player, readingTime } from './core/player';
 import { ProgramOutput } from './core/programOutput';
-import { ProgramPhase } from './core/programPhase';
+import { outsideProgram, ProgramPhase } from './core/programPhase';
 import { canRun, runConfig } from './core/runConfig';
 import { missingDebugger } from './debuggers';
 import type { Frame } from './model/frame';
@@ -56,6 +56,15 @@ const wait = (fn: () => void, ms: number) => {
   const timer = setTimeout(fn, ms);
   return () => clearTimeout(timer);
 };
+
+/** O que usamos da API da extensão de Java. */
+interface JavaApi {
+  serverMode?: string;
+  serverReady?(): Promise<boolean>;
+}
+
+/** Passou disso, tenta abrir assim mesmo: o painel não pode ficar preso em "Abrindo o programa...". */
+const JAVA_READY_MS = 60_000;
 
 export class ProgramRunner implements vscode.Disposable {
   private readonly output = new ProgramOutput();
@@ -247,6 +256,7 @@ export class ProgramRunner implements vscode.Disposable {
       this.showBroken(problem, doc);
       return false;
     }
+    if (/\.java$/i.test(doc.fileName)) await this.compileJava();
     // O painel já é a tela do programa: a barra "Executar e Depurar" por cima dele só atrapalha.
     const started = await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), config, { suppressDebugView: true });
     if (!started) {
@@ -257,6 +267,37 @@ export class ProgramRunner implements vscode.Disposable {
   }
 
   private ownName?: string;
+
+  /**
+   * A extensão de Java compila aos poucos, e o que foi salvo na hora do clique às vezes fica de fora: rodava
+   * a versão antiga do arquivo, ou nenhuma. A compilação completa lê tudo de novo. Num projeto com Maven ou
+   * Gradle ela pode demorar minutos, e ali quem cuida disso é o projeto.
+   */
+  private async compileJava() {
+    const [project] = await vscode.workspace.findFiles('**/{pom.xml,build.gradle,build.gradle.kts}', undefined, 1);
+    if (project) return;
+    try {
+      // No primeiro clique o servidor dela ainda está ligando, e o comando não existe.
+      const java = (await vscode.extensions.getExtension('redhat.java')?.activate()) as JavaApi | undefined;
+      if (java?.serverMode !== 'LightWeight') await Promise.race([java?.serverReady?.(), new Promise((r) => setTimeout(r, JAVA_READY_MS))]);
+      await vscode.commands.executeCommand('java.workspace.compile', true);
+    } catch (err) {
+      // Abre assim mesmo: o debugger do Java ainda faz a compilação dele.
+      this.host.log.warn('não recompilou o Java', String(err));
+    }
+  }
+
+  /**
+   * Depois do } do main, o debugger do Java ainda para dentro do encerramento da JVM, que não é passo de
+   * ninguém: o programa que o botão abriu segue até o fim.
+   */
+  async finishOutside(session: vscode.DebugSession, threadId: number | undefined): Promise<boolean> {
+    if (session !== this.own) return false;
+    const stack = (await session.customRequest('stackTrace', { threadId })) as { stackFrames?: { source?: { path?: string } }[] } | undefined;
+    if (!outsideProgram(stack?.stackFrames ?? [])) return false;
+    await vscode.commands.executeCommand('workbench.action.debug.continue');
+    return true;
+  }
 
   // ---------- O programa que não começa ----------
 
