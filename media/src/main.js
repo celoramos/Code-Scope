@@ -18,6 +18,7 @@ import { checkGuess, renderPredict } from './predict.js';
 import { blocks, current, pointerColor, rendered, setCurrent } from './state.js';
 import { renderAsk, renderScreen } from './screen.js';
 import { renderTrace } from './trace.js';
+import { startTerms } from './terms.js';
 import { renderVars } from './vars.js';
 /** @typedef {import('./types.js').Frame} Frame */
 
@@ -129,6 +130,7 @@ function updateChrome() {
 function reset() {
   setCurrent(undefined);
   renderBroken(undefined);
+  startTerms();
   error = undefined;
   for (const block of blocks.values()) block.remove();
   blocks.clear();
@@ -159,6 +161,7 @@ function render(frame) {
   forwardBtn.disabled = frame.step >= frame.total;
   liveBtn.hidden = frame.step >= frame.total;
   fileEl.textContent = basename(s.file);
+  startTerms();
   renderCode(frame.executed, { line: s.line, code: s.code }, frame.finished);
   renderCondition(s.condition);
   renderPredict(frame, checkGuess(frame));

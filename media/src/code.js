@@ -1,6 +1,7 @@
 // @ts-check
 // Linhas de código, condição e cartão de erro.
 import { codeEl, conditionEl, el, errorEl, errorRawEl, errorTextEl, errorTitleEl, t } from './dom.js';
+import { withTerms } from './terms.js';
 import { current } from './state.js';
 /** @typedef {import('./types.js').LineRef} LineRef */
 /** @typedef {import('./types.js').Condition} Condition */
@@ -113,13 +114,13 @@ export function highlightCode(text) {
   for (const m of text.matchAll(/[\p{L}_$][\p{L}\p{N}_$]*((?:\[\d+\])+)?((?:\.[\p{L}_$][\p{L}\p{N}_$]*)+)?/gu)) {
     const root = m[0].split(/[.[]/)[0];
     if (!m[1] && !known.has(root)) continue;
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) out.push(...withTerms(text.slice(last, m.index)));
     const code = el('code', 'code');
     code.textContent = m[0];
     out.push(code);
     last = m.index + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(...withTerms(text.slice(last)));
   return out;
 }
 

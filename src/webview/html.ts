@@ -1,4 +1,5 @@
 import type { Language } from '../model/messages';
+import { GLOSSARY } from './glossary';
 import { PANEL_STRINGS } from './strings';
 
 export interface PanelHtmlOptions {
@@ -17,7 +18,7 @@ const PLAY_ICON = '<svg class="icon-play" viewBox="0 0 16 16" aria-hidden="true"
 export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, language }: PanelHtmlOptions): string {
   const { html: t, script } = PANEL_STRINGS[language];
   // JSON dentro de <script>: "<" escapado para nenhum texto fechar a tag.
-  const strings = JSON.stringify(script).replace(/</g, '\\u003c');
+  const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>
 <html lang="${t.lang}"${present ? ' class="is-present"' : ''}>
 <head>
@@ -165,6 +166,7 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
       <p id="error-raw" class="error-raw"></p>
     </section>
     <ul id="explanation" class="explanation" aria-live="polite" aria-label="${t.explanation}"></ul>
+    <p id="term" class="term-card" aria-live="polite" hidden></p>
     <section id="notes" class="notes" aria-label="${t.notes}" hidden>
       <h3 id="notes-title" class="notes-title"></h3>
       <ul id="notes-list" class="notes-list"></ul>
@@ -209,7 +211,8 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
     </details>
     <p class="feedback"><button id="feedback" class="link-button" type="button">${t.feedback}</button></p>
   </main>
-  <script id="strings" type="application/json">${strings}</script>
+  <script id="strings" type="application/json">${json(script)}</script>
+  <script id="glossary" type="application/json">${json(GLOSSARY[language])}</script>
   <script nonce="${nonce}" src="${js}"></script>
 </body>
 </html>`;

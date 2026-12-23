@@ -2,6 +2,7 @@
 // Variáveis soltas e ponteiros.
 import { el, t, varsEl } from './dom.js';
 import { colorOf } from './state.js';
+import { kindTerm } from './terms.js';
 /** @typedef {import('./types.js').Pointer} Pointer */
 /** @typedef {import('./types.js').Scalar} Scalar */
 /** @typedef {import('./types.js').Change} Change */
@@ -34,6 +35,8 @@ export function renderVars(pointers, scalars, changes, arrowNames, shadows = {},
   const changed = new Set(vars.map((c) => c.name));
   // Quem acabou de nascer entra com destaque; quem saiu de escopo fica um passo, apagado.
   const born = new Set(vars.filter((c) => c.from === undefined).map((c) => c.name));
+  /** Tipos que já apareceram neste passo. @type {Set<string>} */
+  const explained = new Set();
   /** @param {string} n @param {string} v */
   const chip = (n, v) => {
     const li = el('li', changed.has(n) ? 'var is-changed' : 'var');
@@ -47,9 +50,8 @@ export function renderVars(pointers, scalars, changes, arrowNames, shadows = {},
     li.append(name, value);
     const kind = KIND[kinds[n]];
     if (kind) {
-      const note = el('span', 'var-kind');
-      note.textContent = kind;
-      li.append(note);
+      li.append(kindTerm(kind, explained.has(kind)));
+      explained.add(kind);
     }
     if (shadows[n] !== undefined) {
       const hides = el('span', 'var-note');
