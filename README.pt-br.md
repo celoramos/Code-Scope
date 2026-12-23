@@ -20,6 +20,18 @@ Funciona com Java, JavaScript, TypeScript, Python, C#, C e Go, e num modo genér
   <img src="docs/demo.gif" alt="Code Scope rodando o BubbleSort passo a passo" width="320">
 </p>
 
+### Primeiro dia de programação
+
+Quem nunca programou começa por aqui, sem configurar nada:
+
+- **Ver rodando:** abre o arquivo Python, JavaScript ou Java já parado na primeira linha. Não precisa de breakpoint nem de `launch.json`.
+- **Próxima linha e Rodar devagar:** o programa anda pelo próprio painel, uma linha por clique, ou sozinho, com tempo para ler cada passo.
+- **Primeiros passos:** dez lições curtas, de escrever na tela até a primeira função. Cada uma tem um desafio que o painel confere, e o progresso fica guardado.
+- **Variáveis como caixas:** nome em cima, valor dentro e o tipo embaixo (inteiro, texto, verdadeiro ou falso).
+- **Tela do programa:** o que o `print` escreveu aparece no painel, com a parte nova marcada. Quando o programa espera você digitar, o painel avisa.
+- **Erro antes de rodar:** faltou um parêntese, uma aspa ou os dois-pontos? O painel mostra a linha e diz o que falta, em vez da mensagem crua. Também avisa do `=` no lugar de `==`.
+- **Palavras clicáveis:** variável, laço, condição, índice e outros termos das explicações abrem uma definição curta.
+
 ### Arrays, listas e matrizes
 
 Um array é uma fileira de caixas. A caixa alterada pisca e fica marcada, e uma troca aparece como as duas caixas se cruzando, mesmo quando o código usa uma variável `temp` e leva dois passos. As variáveis que o código usa como posição, como `i`, `j`, `inicio` e `fim`, viram setas coloridas que deslizam embaixo das caixas. `soma = 2` não aponta para a posição 2.
@@ -98,14 +110,17 @@ O painel explica estas quando elas acontecem no seu programa:
 
 A linha do tempo mostra "Passo 7 de 13", com um controle deslizante para pular para qualquer passo; rever o histórico não volta a execução do programa. Um teste de mesa vai sendo preenchido, uma linha por passo e uma coluna por variável, como o feito no papel.
 
-- **Adivinhar antes:** antes de uma linha rodar, o painel pergunta quanto a variável vai valer. Depois do F10 diz se o palpite acertou e guarda o placar.
+- **Adivinhar antes:** antes de uma linha rodar, o painel pergunta quanto a variável vai valer, se o programa vai entrar no `if`, se o laço dá mais uma volta ou quantas voltas ele vai dar. Depois diz se o palpite acertou e guarda o placar.
 - **Modo apresentação:** o painel abre grande ao lado do código, com letra maior e animações mais lentas, pronto para projetar ou gravar.
 - **Salvar imagem:** o passo atual vira um PNG, para slides, anotações ou para compartilhar.
 - **Salvar GIF:** a execução inteira vira um GIF animado, com até 80 passos.
-- **Salvar sessão:** a execução vira um arquivo que qualquer pessoa reabre com **Code Scope: Abrir uma sessão salva**, sem debugger. O arquivo guarda o nome do arquivo-fonte, não as pastas.
+- **Salvar página:** a execução vira um arquivo `.html` que abre em qualquer navegador, sem instalar nada, com o código de um lado e os passos do outro. Bom para mandar para a turma ou para quem está ajudando você.
+- **Salvar sessão:** a execução vira um arquivo que qualquer pessoa reabre com **Code Scope: Abrir uma sessão salva**, sem debugger. A página e a sessão levam o código e os valores do programa, e guardam o nome do arquivo-fonte, não as pastas.
 - **Comparar:** esta execução ao lado de uma sessão salva, com passos, comparações e trocas. Salve um bubble sort, rode um quick sort e veja a diferença.
 - **Detalhes:** acrescenta a visão técnica de cada passo, como `v[1]: 5 → 3`, embaixo das frases simples.
 - **Buscar:** digite uma variável para ir aos passos em que ela mudou, ou qualquer texto para ir às linhas que o contêm.
+
+Salvar, comparar e buscar ficam em **Mais opções**.
 
 O painel fala português e inglês e segue o idioma do seu editor.
 
@@ -140,6 +155,12 @@ code --install-extension code-scope.code-scope
 **IntelliJ IDEA 2026.2 ou mais novo, ou um Android Studio feito sobre ele** (beta, só Java): baixe o `code-scope-jetbrains-*.zip` da [última release](https://github.com/celoramos/Code-Scope/releases/latest) e vá em **Settings > Plugins > engrenagem > Install Plugin from Disk...**. As configurações ficam em **Settings > Tools > Code Scope**.
 
 ## Começar
+
+**Nunca programou?** Clique no ícone do Code Scope na barra lateral e em **Começar os primeiros passos**. A primeira lição abre pronta para rodar. Python e Java precisam estar instalados com a extensão da linguagem (veja [Linguagens](#linguagens)); JavaScript só precisa do Node.js.
+
+**Já tem um arquivo?** Abra o arquivo Python, JavaScript ou Java e clique em **Ver rodando** no painel.
+
+**Outra linguagem, um projeto ou um programa grande:**
 
 1. Rode **Code Scope: Abrir um exemplo** na paleta de comandos e escolha Java, JavaScript ou Python. O tour **Começando com o Code Scope**, em **Help > Get Started**, faz o mesmo.
 2. Abra um exemplo e aperte F5. Os exemplos param sozinhos na primeira linha, e o painel abre. Nos seus programas, coloque um breakpoint antes: sem ele, o programa roda até o fim e não há o que desenhar.
