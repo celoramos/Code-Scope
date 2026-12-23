@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import { canRun, runConfig } from '../src/core/runConfig';
 import { InputWatch } from '../src/core/inputWatch';
 import { Player, readingTime } from '../src/core/player';
 import { ProgramOutput } from '../src/core/programOutput';
@@ -12,6 +13,55 @@ import { run } from './gdb';
  * "Ver rodando": um clique no lugar de breakpoint, F5 e F10. Quem está no primeiro dia não sabe
  * o que é um breakpoint, e o painel não pode depender disso para mostrar alguma coisa.
  */
+
+describe('ver rodando: a configuração de um clique', () => {
+  it('Python para na primeira linha e manda para o painel o que o print escreve', () => {
+    assert.deepEqual(runConfig('/p/ola.py', 'print("oi")'), {
+      type: 'debugpy',
+      request: 'launch',
+      name: 'Code Scope: ola.py',
+      program: '/p/ola.py',
+      console: 'integratedTerminal',
+      redirectOutput: true,
+      stopOnEntry: true,
+      justMyCode: true,
+    });
+  });
+
+  it('JavaScript também, sem entrar no código do Node', () => {
+    const config = runConfig('C:\\p\\ola.mjs', 'console.log(1)');
+    assert.equal(config?.type, 'node');
+    assert.equal(config?.name, 'Code Scope: ola.mjs');
+    assert.equal(config?.stopOnEntry, true);
+    assert.deepEqual(config?.skipFiles, ['<node_internals>/**', '**/node_modules/**']);
+  });
+
+  it('Java usa o terminal só quando o programa lê do teclado: no console ele não aceita digitar', () => {
+    const quiet = 'class Ola { public static void main(String[] a) { System.out.println(1); } }';
+    assert.equal(runConfig('/p/Ola.java', quiet)?.console, 'internalConsole');
+    assert.equal(runConfig('/p/Ola.java', `${quiet}\n// Scanner s; s.nextInt()`)?.console, 'internalConsole');
+    assert.equal(runConfig('/p/Ola.java', 'class Ola {\n  int n = entrada.nextInt();\n}')?.console, 'integratedTerminal');
+    assert.equal(runConfig('/p/Ola.java', quiet)?.mainClass, '/p/Ola.java');
+  });
+
+  it('Java escreve em UTF-8 no console, que lê UTF-8: sem isto, "Olá" chega quebrado no Windows', () => {
+    const quiet = runConfig('/p/Ola.java', 'class Ola {}');
+    assert.equal(quiet?.encoding, 'UTF-8');
+    assert.match(String(quiet?.vmArgs), /-Dstdout\.encoding=UTF-8/);
+    // No terminal, quem manda é a codificação do próprio terminal.
+    const asks = runConfig('/p/Ola.java', 'int n = entrada.nextInt();');
+    assert.equal(asks?.encoding, undefined);
+    assert.equal(asks?.vmArgs, undefined);
+  });
+
+  it('linguagem que precisa compilar ou de projeto fica com o breakpoint e o F5', () => {
+    for (const file of ['/p/a.c', '/p/a.cpp', '/p/a.cs', '/p/a.go', '/p/a.txt', '/p/py', '']) {
+      assert.equal(canRun(file), false, file);
+      assert.equal(runConfig(file, ''), undefined, file);
+    }
+    for (const file of ['/p/a.py', '/p/A.java', '/p/a.js', '/p/a.cjs', '/p/a.mjs', '/p/A.PY']) assert.equal(canRun(file), true, file);
+  });
+});
 
 describe('ver rodando: play devagar', () => {
   function setup(answers: boolean[] = []) {

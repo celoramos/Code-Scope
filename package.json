@@ -92,6 +92,12 @@
         "category": "Code Scope"
       },
       {
+        "command": "codeScope.run",
+        "title": "%command.run%",
+        "category": "Code Scope",
+        "icon": "$(debug-start)"
+      },
+      {
         "command": "codeScope.clearHistory",
         "title": "%command.clearHistory%",
         "category": "Code Scope"
@@ -117,6 +123,15 @@
         "category": "Code Scope"
       }
     ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "codeScope.run",
+          "when": "resourceLangId =~ /^(python|javascript|java)$/",
+          "group": "1_run@90"
+        }
+      ]
+    },
     "configuration": {
       "title": "Code Scope",
       "properties": {
@@ -206,6 +221,18 @@
         "title": "%walkthrough.title%",
         "description": "%walkthrough.description%",
         "steps": [
+          {
+            "id": "run",
+            "title": "%walkthrough.run.title%",
+            "description": "%walkthrough.run.description%",
+            "media": {
+              "image": "media/walkthrough/step.gif",
+              "altText": "%walkthrough.step.alt%"
+            },
+            "completionEvents": [
+              "onCommand:codeScope.run"
+            ]
+          },
           {
             "id": "sample",
             "title": "%walkthrough.sample.title%",

@@ -4,7 +4,7 @@ import { animateBlock, createBlock, createMatrixBlock, setNames, updateArrows, u
 import { renderCallTree, renderCalls } from './calls.js';
 import { renderCompare } from './compare.js';
 import { highlightCode, renderCode, renderCondition, renderError } from './code.js';
-import { renderControls, setControls } from './controls.js';
+import { isStarting, renderControls, setControls } from './controls.js';
 import { renderStats } from './cost.js';
 import { arraysEl, backBtn, byId, basename, callsEl, codeEl, counter, el, empty, emptyTitle, endedBadge, explanationEl, fileEl, forwardBtn, heapEl, isString, liveBtn, mapsEl, status, t, timeline, toolbar, traceEl, varsEl, vscode } from './dom.js';
 import { findMissed } from './find.js';
@@ -104,7 +104,7 @@ export function gotoStep(step) {
 /** Estado vazio, selo de sessão encerrada e a linha de status. */
 function updateChrome() {
   empty.hidden = Boolean(current);
-  emptyTitle.textContent = EMPTY_TITLE[session];
+  emptyTitle.textContent = isStarting() ? t('starting') : EMPTY_TITLE[session];
   renderControls();
   toolbar.hidden = !current;
   endedBadge.hidden = session !== 'ended';

@@ -50,7 +50,7 @@ export async function api(): Promise<CodeScopeApi> {
   return ext.activate();
 }
 
-async function waitFor<T>(what: string, check: () => T | undefined, timeoutMs = 120_000): Promise<T> {
+export async function waitFor<T>(what: string, check: () => T | undefined, timeoutMs = 120_000): Promise<T> {
   const start = Date.now();
   for (;;) {
     const v = check();

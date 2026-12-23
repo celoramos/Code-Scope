@@ -1,8 +1,8 @@
 import * as assert from 'node:assert/strict';
 import type { Snapshot } from '../src/model/snapshot';
-import { openPanel, texts, visible } from './panel';
+import { axeJs, openPanel, texts, visible } from './panel';
 
-/* O painel do primeiro dia: variáveis em caixas, a tela do programa e só o essencial à vista. */
+/* O painel do primeiro dia: um botão para rodar, um para andar, variáveis em caixas e a tela do programa. */
 
 const snap = (over: Partial<Snapshot>): Snapshot => ({ line: 1, file: '/p/ola.py', arrays: [], pointers: [], ...over });
 // Os objetos vêm do jsdom, que tem os próprios Object e Array.
@@ -12,6 +12,25 @@ const text = (doc: Document, id: string) => doc.getElementById(id)?.textContent?
 const live = { type: 'controls', live: true, playing: false } as const;
 
 describe('painel: botões de rodar e andar', () => {
+  it('antes de rodar, um botão começa o programa aberto no editor', () => {
+    const { doc, post, sent, errors } = openPanel();
+    assert.equal(visible(doc, 'run-first'), false);
+    post({ type: 'controls', run: 'ola.py', live: false, playing: false });
+    assert.equal(visible(doc, 'run-first'), true);
+    assert.match(text(doc, 'run-file') ?? '', /ola\.py/);
+    click(doc, 'run');
+    assert.deepEqual(plain(sent.at(-1)), { type: 'run' });
+    assert.deepEqual(errors, []);
+  });
+
+  it('enquanto o programa abre, não pede um breakpoint a quem acabou de clicar', () => {
+    const { doc, post } = openPanel();
+    assert.equal(text(doc, 'empty-title'), 'Aguardando um breakpoint');
+    post({ type: 'controls', live: false, playing: false, starting: true });
+    assert.equal(text(doc, 'empty-title'), 'Abrindo o programa...');
+    assert.equal(visible(doc, 'run-first'), false);
+  });
+
   it('sem um editor que saiba andar (JetBrains), os botões não aparecem', () => {
     const { doc, stop } = openPanel();
     stop(snap({ enters: 'soma' }));
@@ -43,6 +62,21 @@ describe('painel: botões de rodar e andar', () => {
     assert.equal(visible(doc, 'into'), false);
     post({ type: 'controls', live: false, playing: false });
     assert.equal(visible(doc, 'next'), true);
+  });
+
+  it('no fim, o mesmo botão roda de novo, sem perder o foco do teclado', () => {
+    const { doc, post, sent, stop } = openPanel();
+    post(live);
+    stop(snap({}));
+    const next = doc.getElementById('next') as HTMLButtonElement;
+    next.focus();
+    post({ type: 'session', state: 'ended' });
+    post({ type: 'controls', run: 'ola.py', live: false, playing: false });
+    assert.equal(text(doc, 'next'), 'Rodar de novo');
+    assert.equal(doc.activeElement, next);
+    next.click();
+    assert.deepEqual(plain(sent.at(-1)), { type: 'run' });
+    assert.equal(visible(doc, 'play'), false);
   });
 
   it('no fim, a linha parada deixa de ser a próxima', () => {
@@ -163,5 +197,24 @@ describe('painel: o que fica à vista', () => {
     assert.equal(more.open, false);
     for (const id of ['save-image', 'save-gif', 'save-session', 'compare-session', 'find']) assert.ok(more.querySelector(`#${id}`), id);
     for (const id of ['predict-toggle', 'details-toggle']) assert.equal(more.querySelector(`#${id}`), null, id);
+  });
+});
+
+describe('painel do primeiro dia: leitor de tela', () => {
+  it('o axe-core não acha problema de ARIA nem de rótulo', async function () {
+    this.timeout(60_000);
+    const { doc, post, stop } = openPanel();
+    const win = doc.defaultView as unknown as { eval(code: string): unknown; axe: typeof import('axe-core') };
+    win.eval(axeJs);
+    const check = async () => {
+      const found = await win.axe.run(doc.body, { runOnly: { type: 'tag', values: ['cat.aria', 'cat.forms', 'cat.name-role-value', 'cat.structure'] } });
+      assert.deepEqual(plain(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' ')}`)), []);
+    };
+    post({ type: 'controls', run: 'ola.py', live: false, playing: false });
+    await check();
+    post(live);
+    stop(snap({ code: 'nome = input("Nome? ")', enters: 'soma', printed: 'Oi\n', pointers: [{ name: 'idade', value: 18 }], scalars: [{ name: 'nome', value: "'Ana'" }] }));
+    post({ type: 'waiting', on: true, question: 'Nome?', canType: true });
+    await check();
   });
 });

@@ -38,6 +38,11 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
         <path d="M60 52 l-5 8 h10 z" class="empty-art-pointer" />
       </svg>
       <h2 id="empty-title" class="empty-title">${t.emptyIdle}</h2>
+      <div id="run-first" class="run-first" hidden>
+        <button id="run" class="run-button is-main" type="button">${PLAY_ICON}${t.run}</button>
+        <p id="run-file" class="run-file"></p>
+      </div>
+      <p id="run-or" class="run-or" hidden>${t.runOr}</p>
       <ol class="empty-steps">
         ${t.emptySteps.map((s) => `<li><span>${s}</span></li>`).join('\n        ')}
       </ol>

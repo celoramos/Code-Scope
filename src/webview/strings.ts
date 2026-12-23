@@ -10,6 +10,9 @@ export interface PanelStrings {
     emptyIdle: string;
     /** Passos da tela inicial; podem ter <kbd>. */
     emptySteps: [string, string, string];
+    run: string;
+    /** Entre o botão de rodar e os passos com breakpoint. */
+    runOr: string;
     controls: string;
     screen: string;
     askTitle: string;
@@ -52,6 +55,9 @@ export interface PanelStrings {
     | 'idle'
     | 'running'
     | 'ended'
+    | 'starting'
+    | 'runFile'
+    | 'runAgain'
     | 'nextStep'
     | 'stepInto'
     | 'play'
@@ -224,6 +230,8 @@ const pt: PanelStrings = {
       'Inicie o debug com <kbd>F5</kbd>.',
       'Avance linha a linha com <kbd>F10</kbd>.',
     ],
+    run: 'Ver rodando',
+    runOr: 'Ou escolha em que linha parar:',
     controls: 'Andar pelo programa',
     screen: 'Tela do programa',
     askTitle: 'O programa está esperando você digitar',
@@ -266,6 +274,9 @@ const pt: PanelStrings = {
     idle: 'Pronto para visualizar',
     running: 'Aguardando um breakpoint',
     ended: 'O programa terminou sem parar. Coloque um breakpoint e rode de novo.',
+    starting: 'Abrindo o programa...',
+    runFile: '{0} abre já parado na primeira linha.',
+    runAgain: 'Rodar de novo',
     nextStep: 'Próxima linha',
     stepInto: 'Entrar em {0}()',
     play: 'Rodar devagar',
@@ -437,6 +448,8 @@ const en: PanelStrings = {
       'Start debugging with <kbd>F5</kbd>.',
       'Step line by line with <kbd>F10</kbd>.',
     ],
+    run: 'Watch it run',
+    runOr: 'Or choose which line to stop at:',
     controls: 'Move through the program',
     screen: 'Program screen',
     askTitle: 'The program is waiting for you to type',
@@ -479,6 +492,9 @@ const en: PanelStrings = {
     idle: 'Ready to visualize',
     running: 'Waiting for a breakpoint',
     ended: 'The program finished without stopping. Set a breakpoint and run it again.',
+    starting: 'Opening the program...',
+    runFile: '{0} opens already stopped at the first line.',
+    runAgain: 'Run again',
     nextStep: 'Next line',
     stepInto: 'Go into {0}()',
     play: 'Run slowly',
@@ -667,6 +683,21 @@ export function readError(language: Language, err: unknown): string {
   return language === 'pt'
     ? `Não consegui ler as variáveis deste passo: ${String(err)}`
     : `Could not read the variables for this step: ${String(err)}`;
+}
+
+/** Avisos do botão "Ver rodando". */
+export function runStrings(language: Language) {
+  return language === 'pt'
+    ? {
+        cannotRun: 'O "Ver rodando" funciona com um arquivo .py, .js ou .java aberto no editor. Nas outras linguagens, coloque um breakpoint e aperte F5.',
+        needsDebugger: (label: string) => `Para rodar este arquivo, falta instalar a extensão ${label}.`,
+        seeExtension: 'Ver a extensão',
+      }
+    : {
+        cannotRun: '"Watch it run" works with a .py, .js or .java file open in the editor. For other languages, set a breakpoint and press F5.',
+        needsDebugger: (label: string) => `To run this file, install the ${label} extension.`,
+        seeExtension: 'See the extension',
+      };
 }
 
 /** Textos do comando "Abrir um exemplo". */

@@ -33,7 +33,7 @@ export class ScopeController implements vscode.Disposable {
   private revealPending = false;
   /** Sessão salva ao lado da atual, depois de "Comparar". */
   private compared?: SessionSummary;
-  /** Os botões de andar, a tela do programa e o input(). */
+  /** Os botões de rodar e andar, a tela do programa e o input(). */
   readonly runner: ProgramRunner;
   /** Classes dos outros arquivos do programa, lidas uma vez por sessão de debug. */
   private readonly declarations = new ProjectDeclarations((file) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))?.uri.fsPath);
@@ -47,6 +47,7 @@ export class ScopeController implements vscode.Disposable {
       running: () => this.state === 'running',
       post: (msg) => view.post(msg),
       show: () => this.showCurrent(),
+      reveal: () => this.reveal(),
     });
     this.disposables.push(
       this.runner,
@@ -70,9 +71,13 @@ export class ScopeController implements vscode.Disposable {
         this.sendSettings();
         this.showCurrent();
       }),
-      vscode.window.onDidChangeActiveTextEditor(() => this.sendMissingDebugger()),
+      vscode.window.onDidChangeActiveTextEditor((editor) => {
+        this.sendMissingDebugger();
+        this.runner.editorChanged(editor);
+      }),
       vscode.extensions.onDidChange(() => this.sendMissingDebugger()),
       vscode.commands.registerCommand('codeScope.show', () => this.reveal()),
+      vscode.commands.registerCommand('codeScope.run', () => this.runner.run()),
       vscode.commands.registerCommand('codeScope.present', () => this.view.openPresentation()),
       vscode.commands.registerCommand('codeScope.openSession', () => this.openSession(false)),
       vscode.commands.registerCommand('codeScope.compareSession', () => this.openSession(true)),
@@ -96,7 +101,7 @@ export class ScopeController implements vscode.Disposable {
     this.declarations.clear();
     this.setState('running');
     this.view.post({ type: 'reset' });
-    this.runner.sessionStarted();
+    this.runner.sessionStarted(session);
     // Abrir aqui não adianta: logo depois o VS Code troca a barra lateral para
     // "Run and Debug" e cobre o painel. Abre na primeira parada.
     this.revealPending = readSettings().revealOnDebug;

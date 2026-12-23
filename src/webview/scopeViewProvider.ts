@@ -12,8 +12,8 @@ export type ToWebview =
   | { type: 'settings'; animationSpeed: AnimationSpeed }
   | { type: 'reset' }
   | { type: 'error'; text: string }
-  /** O que os botões de andar podem fazer agora. */
-  | { type: 'controls'; live: boolean; playing: boolean }
+  /** O que os botões de rodar e andar podem fazer agora. run: o arquivo que começaria. */
+  | { type: 'controls'; run?: string; live: boolean; playing: boolean; starting?: boolean }
   /** O programa está parado esperando alguém digitar. */
   | { type: 'waiting'; on: boolean; question?: string; canType?: boolean }
   /** Saída que chegou depois da parada: só a tela do programa muda. */
@@ -29,6 +29,8 @@ export type FromWebview =
   | { type: 'back' }
   | { type: 'forward' }
   | { type: 'goto'; step: number }
+  /** Começa o arquivo aberto, já parado na primeira linha. */
+  | { type: 'run' }
   /** Próxima linha: no histórico, enquanto houver passo à frente; depois, no programa. */
   | { type: 'next' }
   | { type: 'step-into' }
@@ -72,6 +74,10 @@ export class ScopeViewProvider implements vscode.WebviewViewProvider {
   /** O painel avisa "ready" ao carregar; quem escuta reenvia o estado atual. */
   readonly onMessage = this.messages.event;
 
+  private readonly posted = new vscode.EventEmitter<ToWebview>();
+  /** Tudo o que vai para o painel; os testes de integração olham por aqui. */
+  readonly onPost = this.posted.event;
+
   constructor(private readonly extensionUri: vscode.Uri) {}
 
   /** O script do painel, empacotado de media/src pelo esbuild.js. */
@@ -108,8 +114,14 @@ export class ScopeViewProvider implements vscode.WebviewViewProvider {
   }
 
   post(msg: ToWebview) {
+    this.posted.fire(msg);
     void this.view?.webview.postMessage(msg);
     void this.presentation?.webview.postMessage(msg);
+  }
+
+  /** Um pedido como se viesse do painel, para os testes de integração. */
+  request(msg: FromWebview) {
+    this.messages.fire(msg);
   }
 
   /** Pedidos da imagem ficam aqui; o resto vai para o controlador. */

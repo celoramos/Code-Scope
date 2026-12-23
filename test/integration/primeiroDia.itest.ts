@@ -1,0 +1,133 @@
+import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../../src/model/frame';
+import { History } from '../../src/model/history';
+import type { ToWebview } from '../../src/webview/scopeViewProvider';
+import { api, waitFor as waitForLong } from './helpers';
+
+/*
+ * O primeiro dia, no VS Code de verdade: um arquivo solto, sem launch.json nem breakpoint, só com os
+ * botões do painel. Confere o que o debugger de verdade manda: a saída, o input() e o fim do programa.
+ */
+
+/** Espera curta: um passo parado aqui é defeito, e o teste diz qual. */
+const waitFor = <T>(what: string, check: () => T | undefined, ms = 12_000) => waitForLong(what, check, ms);
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-scope-dia1-'));
+type Waiting = Extract<ToWebview, { type: 'waiting' }>;
+type Controls = Extract<ToWebview, { type: 'controls' }>;
+
+async function open(name: string, source: string) {
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, source);
+  await vscode.window.showTextDocument(vscode.Uri.file(file));
+  const cs = await api();
+  let waiting: Waiting | undefined;
+  let controls: Controls | undefined;
+  const listener = cs.onPost((m) => {
+    if (m.type === 'waiting') waiting = m;
+    if (m.type === 'render') waiting = undefined;
+    if (m.type === 'controls') controls = m;
+  });
+  vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
+  const before = cs.snapshots();
+  cs.click({ type: 'run' });
+  await waitFor('a primeira linha', () => (cs.snapshots().length === 1 && cs.snapshots()[0] !== before[0]) || undefined, 240_000);
+  return { cs, listener, controls: () => controls, waiting: () => waiting };
+}
+
+type Run = Awaited<ReturnType<typeof open>>;
+
+/** "Próxima linha" até o programa acabar; responde quando ele pergunta. */
+async function walk(run: Run, answers: string[], button: 'next' | 'step-into' = 'next') {
+  const questions: (string | undefined)[] = [];
+  for (let k = 0; k < 40 && vscode.debug.activeDebugSession; k++) {
+    const n = run.cs.snapshots().length;
+    run.cs.click({ type: button });
+    for (;;) {
+      const what = await waitFor(`o passo ${k + 2}`, () => (run.cs.snapshots().length > n ? 'step' : !vscode.debug.activeDebugSession ? 'end' : run.waiting()?.on ? 'ask' : undefined), 60_000);
+      if (what !== 'ask') break;
+      questions.push(run.waiting()?.question);
+      assert.equal(run.waiting()?.canType, true, 'o terminal do programa não foi reconhecido');
+      run.cs.click({ type: 'type', text: answers.shift() ?? '' });
+      await waitFor('a pergunta sumir', () => !run.waiting()?.on || undefined);
+    }
+  }
+  await waitFor('o fim do programa', () => run.cs.snapshots().at(-1)?.finished, 30_000);
+  await new Promise((r) => setTimeout(r, 500));
+  run.listener.dispose();
+  const history = new History();
+  const said = run.cs.snapshots().map((s) => {
+    history.push(s);
+    const step = history.current();
+    return step ? `${s.line}: ${makeFrame(step, DEFAULT_FRAME_OPTIONS).explanation.join(' ')}` : '';
+  });
+  const step = history.current();
+  const output = step && makeFrame(step, DEFAULT_FRAME_OPTIONS).output;
+  fs.writeFileSync(path.join(__dirname, `dia1-${path.basename(run.cs.snapshots()[0].file)}.json`), JSON.stringify({ said, questions, output, snapshots: run.cs.snapshots() }, null, 2));
+  return { said, questions, screen: `${output?.before}${output?.fresh}`, fresh: output?.fresh };
+}
+
+const has = (id: string) => vscode.extensions.getExtension(id) !== undefined;
+
+describe('Primeiro dia: só os botões do painel', () => {
+  after(() => vscode.debug.stopDebugging());
+
+  it('Python: print, input e o fim do programa', async function () {
+    if (!has('ms-python.debugpy')) this.skip();
+    const run = await open('ola.py', 'nome = input("Qual é o seu nome? ")\nidade = int(input("Idade? "))\nprint("Olá,", nome)\nprint(idade + 1)\n');
+    assert.equal(run.cs.snapshots()[0].line, 1);
+    assert.equal(run.controls()?.live, true);
+    const { said, questions, screen, fresh } = await walk(run, ['Ana', '18']);
+    assert.deepEqual(questions, ['Qual é o seu nome?', 'Idade?']);
+    assert.equal(screen, 'Qual é o seu nome? Ana\nIdade? 18\nOlá, Ana\n19\n');
+    assert.equal(fresh, '19\n');
+    assert.match(said[0], /parou antes da linha 1/);
+    assert.match(said[1], /nome foi criada valendo 'Ana'/);
+    assert.match(said[3], /escreveu na tela: Olá, Ana/);
+    assert.match(said.at(-1) ?? '', /até o fim e terminou/);
+    assert.equal(run.controls()?.run, 'ola.py');
+    assert.equal(run.controls()?.live, false);
+  });
+
+  it('Python: entrar na função que a linha chama', async function () {
+    if (!has('ms-python.debugpy')) this.skip();
+    const run = await open('dobro.py', 'def dobro(n):\n    return n * 2\n\nx = dobro(4)\nprint(x)\n');
+    run.cs.click({ type: 'next' });
+    await waitFor('a linha 4', () => run.cs.snapshots().at(-1)?.line === 4 || undefined);
+    assert.equal(run.cs.snapshots().at(-1)?.enters, 'dobro');
+    run.cs.click({ type: 'step-into' });
+    await waitFor('entrar na função', () => run.cs.snapshots().at(-1)?.line === 2 || undefined);
+    const { screen } = await walk(run, []);
+    assert.equal(screen, '8\n');
+  });
+
+  it('JavaScript: console.log e o fim do programa', async () => {
+    const run = await open('ola.js', 'const nome = "Ana";\nconst idade = 18;\nconsole.log("Olá,", nome);\nconsole.log(idade + 1);\n');
+    const { said, screen } = await walk(run, []);
+    assert.equal(screen, 'Olá, Ana\n19\n');
+    assert.match(said[0], /parou antes da linha 1/);
+    assert.match(said.at(-1) ?? '', /até o fim e terminou/);
+  });
+
+  it('Java: System.out.println sem launch.json', async function () {
+    if (!has('vscjava.vscode-java-debug')) this.skip();
+    const run = await open('Ola.java', 'public class Ola {\n    public static void main(String[] args) {\n        int idade = 18;\n        String nome = "Ana";\n        System.out.println("Olá, " + nome);\n        System.out.println(idade + 1);\n    }\n}\n');
+    const { screen } = await walk(run, []);
+    assert.equal(screen, 'Olá, Ana\n19\n');
+  });
+
+  it('play devagar anda sozinho até o fim', async function () {
+    if (!has('ms-python.debugpy')) this.skip();
+    await vscode.workspace.getConfiguration('codeScope').update('animationSpeed', 'fast', vscode.ConfigurationTarget.Global);
+    const run = await open('conta.py', 'a = 1\nb = 2\nc = a + b\nprint(c)\n');
+    run.cs.click({ type: 'play' });
+    await waitFor('o fim do programa', () => run.cs.snapshots().at(-1)?.finished, 60_000);
+    assert.equal(run.controls()?.playing, false);
+    assert.deepEqual(run.cs.snapshots().map((s) => s.line), [1, 2, 3, 4]);
+    run.listener.dispose();
+  });
+});

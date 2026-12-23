@@ -1,19 +1,23 @@
+import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { readSettings } from './config';
+import { readSettings, uiLanguage } from './config';
 import { InputWatch } from './core/inputWatch';
 import { Player, readingTime } from './core/player';
 import { ProgramOutput } from './core/programOutput';
 import { ProgramPhase } from './core/programPhase';
+import { canRun, runConfig } from './core/runConfig';
+import { missingDebugger } from './debuggers';
 import type { Frame } from './model/frame';
 import type { History } from './model/history';
 import { readsInput } from './model/input';
 import { outputView } from './model/output';
 import type { Snapshot } from './model/snapshot';
 import type { FromWebview, ToWebview } from './webview/scopeViewProvider';
+import { runStrings } from './webview/strings';
 
 /*
- * Os botões do painel: ir para a próxima linha, entrar na função, tocar devagar e responder ao input().
- * Também junta o que o programa escreve na tela e percebe quando ele acaba.
+ * Os botões do painel: rodar o arquivo aberto, ir para a próxima linha, entrar na função, tocar devagar
+ * e responder ao input(). Também junta o que o programa escreve na tela e percebe quando ele acaba.
  */
 
 export interface RunnerHost {
@@ -23,7 +27,10 @@ export interface RunnerHost {
   post(msg: ToWebview): void;
   /** Redesenha o passo em que o painel está. */
   show(): void;
+  reveal(): Promise<void>;
 }
+
+const RUNNABLE_LANGUAGES = new Set(['python', 'javascript', 'java']);
 
 const wait = (fn: () => void, ms: number) => {
   const timer = setTimeout(fn, ms);
@@ -35,6 +42,11 @@ export class ProgramRunner implements vscode.Disposable {
   private readonly phase = new ProgramPhase();
   private readonly player: Player;
   private readonly input: InputWatch;
+  /** O último programa que dava para rodar: com o foco no painel, o editor ativo pode não ser nenhum. */
+  private program?: vscode.TextDocument;
+  /** A sessão que o botão abriu: rodar de novo encerra só ela. */
+  private own?: vscode.DebugSession;
+  private starting = false;
   /** A parada chegou, e as variáveis ainda estão sendo lidas. */
   private reading = false;
   private terminalPid?: number;
@@ -52,11 +64,18 @@ export class ProgramRunner implements vscode.Disposable {
       changed: (on) => void this.sendWaiting(on),
       wait,
     });
+    this.remember(vscode.window.activeTextEditor);
   }
 
   // ---------- O que o controlador avisa ----------
 
-  sessionStarted() {
+  editorChanged(editor: vscode.TextEditor | undefined) {
+    this.remember(editor);
+    this.sendControls();
+  }
+
+  sessionStarted(session: vscode.DebugSession) {
+    if (session.configuration.name === this.ownName) this.own ??= session;
     this.output.clear();
     this.phase.reset();
     this.input.stopped();
@@ -66,8 +85,10 @@ export class ProgramRunner implements vscode.Disposable {
   }
 
   sessionEnded(session: vscode.DebugSession) {
+    if (session === this.own) this.own = undefined;
     // Só aqui: o terminal abre antes de o editor avisar que a sessão começou.
     if (!session.parentSession) this.terminalPid = undefined;
+    this.starting = false;
     this.reading = false;
     this.input.stopped();
     const last = this.host.history.last();
@@ -89,6 +110,7 @@ export class ProgramRunner implements vscode.Disposable {
 
   /** O passo vai para o histórico: leva o que o programa escreveu até ele. */
   beforeStep(snapshot: Snapshot) {
+    this.starting = false;
     this.reading = false;
     const printed = this.output.take();
     if (printed) snapshot.printed = printed;
@@ -135,9 +157,16 @@ export class ProgramRunner implements vscode.Disposable {
     this.sendControls();
   }
 
+  /** Encerra o programa que o botão começou; o que a pessoa abriu com o F5 fica como está. */
+  async stopOwn() {
+    this.player.stop();
+    if (this.own) await vscode.debug.stopDebugging(this.own);
+  }
+
   /** Pedidos dos botões; false quando a mensagem é de outra parte do painel. */
   message(msg: FromWebview): boolean {
-    if (msg.type === 'next') this.next('stepOver');
+    if (msg.type === 'run') void this.run();
+    else if (msg.type === 'next') this.next('stepOver');
     else if (msg.type === 'step-into') this.next('stepInto');
     else if (msg.type === 'play') this.player.toggle();
     else if (msg.type === 'type') void this.type(msg.text);
@@ -145,12 +174,63 @@ export class ProgramRunner implements vscode.Disposable {
     return true;
   }
 
+  // ---------- Rodar ----------
+
+  /** Começa o arquivo aberto, parado na primeira linha, sem breakpoint nem launch.json. */
+  async run(): Promise<boolean> {
+    const t = runStrings(uiLanguage());
+    let doc = this.program;
+    if (!doc) {
+      void vscode.window.showInformationMessage(t.cannotRun);
+      return false;
+    }
+    if ((doc.isDirty || doc.isUntitled) && !(await doc.save())) return false;
+    // Um arquivo novo só ganha nome e extensão ao salvar, e o editor troca de documento.
+    if (doc.isUntitled) doc = vscode.window.activeTextEditor?.document ?? doc;
+    const file = doc.fileName;
+    const config = runConfig(file, doc.getText());
+    if (!config) {
+      void vscode.window.showInformationMessage(t.cannotRun);
+      return false;
+    }
+    const need = missingDebugger(file, (id) => vscode.extensions.getExtension(id) !== undefined);
+    if (need) {
+      const picked = await vscode.window.showWarningMessage(t.needsDebugger(need.label), t.seeExtension);
+      if (picked) void vscode.commands.executeCommand('extension.open', need.install);
+      return false;
+    }
+    await this.stopOwn();
+    this.program = doc;
+    this.ownName = config.name;
+    this.starting = true;
+    this.sendControls();
+    await this.host.reveal();
+    // O painel já é a tela do programa: a barra "Executar e Depurar" por cima dele só atrapalha.
+    const started = await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), config, { suppressDebugView: true });
+    if (!started) {
+      this.starting = false;
+      this.sendControls();
+    }
+    return started;
+  }
+
+  private ownName?: string;
+
+  private remember(editor: vscode.TextEditor | undefined) {
+    const doc = editor?.document;
+    // Sem editor (o foco está no painel) ou no painel de saída, vale o programa de antes.
+    if (!doc || (doc.uri.scheme !== 'file' && !doc.isUntitled)) return;
+    this.program = canRun(doc.fileName) || (doc.isUntitled && RUNNABLE_LANGUAGES.has(doc.languageId)) ? doc : undefined;
+  }
+
   sendControls() {
     const live = this.host.running() && this.host.history.last() !== undefined;
     this.host.post({
       type: 'controls',
+      ...(this.program && !this.host.running() ? { run: path.basename(this.program.fileName) } : {}),
       live,
       playing: this.player.playing,
+      ...(this.starting ? { starting: true } : {}),
     });
   }
 
