@@ -36,5 +36,5 @@
   "walkthrough.step.description": "Abra o BubbleSort (bubbleSort.js, bubble_sort.py), clique à esquerda do número da linha que o comentário indica e comece a debugar com F5. Cada F10 roda uma linha: o painel anima o que mudou e explica em palavras simples.\n[Mostrar o painel](command:codeScope.show)",
   "walkthrough.step.alt": "Bubble sort no painel: duas caixas trocam de lugar enquanto i e j andam embaixo do array.",
   "walkthrough.more.title": "Adivinhe, apresente, salve",
-  "walkthrough.more.description": "**Adivinhar antes** pergunta quanto a variável vai valer antes de a linha rodar. O **modo apresentação** abre o painel grande ao lado do código, para a aula ou para gravar a tela. **Salvar imagem** transforma o passo num PNG para slides.\n[Modo apresentação](command:codeScope.present)"
+  "walkthrough.more.description": "**Adivinhar antes** pergunta o que vai acontecer antes de a linha rodar. **Salvar página**, em **Mais opções**, faz um arquivo que abre em qualquer navegador, com o código e os passos. O **modo apresentação** abre o painel grande ao lado do código, para a aula ou para gravar a tela. **Salvar imagem** transforma o passo num PNG para slides.\n[Modo apresentação](command:codeScope.present)"
 }

@@ -16,6 +16,8 @@ export interface CodeScopeApi {
   click(msg: FromWebview): void;
   onPost: vscode.Event<ToWebview>;
   openLesson(language: LessonLanguage, index: number): Promise<void>;
+  /** O que "Salvar página" grava, sem perguntar onde. */
+  page(): Promise<string>;
 }
 
 export function activate(context: vscode.ExtensionContext): CodeScopeApi {
@@ -38,6 +40,7 @@ export function activate(context: vscode.ExtensionContext): CodeScopeApi {
     click: (msg) => provider.request(msg),
     onPost: provider.onPost,
     openLesson: (language, index) => controller.trail.open(language, index),
+    page: () => controller.page(),
   };
 }
 

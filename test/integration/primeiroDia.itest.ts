@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../../src/model/frame';
 import { History } from '../../src/model/history';
+import { parseRun } from '../../src/model/session';
 import type { BrokenView } from '../../src/model/syntaxErrors';
 import type { LessonLanguage, TrailView } from '../../src/model/trail';
 import type { ToWebview } from '../../src/webview/scopeViewProvider';
@@ -114,6 +115,12 @@ describe('Primeiro dia: só os botões do painel', () => {
     assert.equal(screen, 'Olá, Ana\n19\n');
     assert.match(said[0], /parou antes da linha 1/);
     assert.match(said.at(-1) ?? '', /até o fim e terminou/);
+    // A página salva leva o código e os passos, sem a pasta do computador.
+    const page = await (await api()).page();
+    const saved = parseRun(/<script id="session" type="application\/json">(.*?)<\/script>/s.exec(page)?.[1] ?? '');
+    assert.match(saved?.sources['ola.js'] ?? '', /console\.log\("Olá,", nome\)/);
+    assert.equal(saved?.snapshots.length, said.length);
+    assert.ok(!page.includes(path.basename(dir)));
   });
 
   it('Java: System.out.println sem launch.json', async function () {

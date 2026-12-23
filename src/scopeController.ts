@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readSettings, uiLanguage } from './config';
 import { missingDebugger } from './debuggers';
@@ -12,6 +13,7 @@ import { Trail } from './trail';
 import { saveFile, type FromWebview, type ScopeViewProvider } from './webview/scopeViewProvider';
 import { StopSequence } from './core/stopSequence';
 import { ProjectDeclarations } from './projectDeclarations';
+import { viewerHtml } from './webview/viewerPage';
 import { FEEDBACK_URL, invalidSession, pickSession, readError } from './webview/strings';
 
 type SessionState = 'idle' | 'running' | 'ended';
@@ -215,7 +217,10 @@ export class ScopeController implements vscode.Disposable {
         else this.view.post({ type: 'find-miss', query: msg.query });
         break;
       case 'save-session':
-        void saveFile(new TextEncoder().encode(serializeSession(this.history.all())), 'code-scope.session.json', { JSON: ['json'] });
+        void this.session().then((text) => saveFile(new TextEncoder().encode(text), 'code-scope.session.json', { JSON: ['json'] }));
+        break;
+      case 'save-page':
+        void this.savePage();
         break;
       case 'open-session':
         void this.openSession(msg.compare);
@@ -228,6 +233,25 @@ export class ScopeController implements vscode.Disposable {
         void vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
         break;
     }
+  }
+
+  /** A execução para compartilhar, com o texto dos arquivos por onde o programa passou. */
+  private async session(): Promise<string> {
+    const snapshots = this.history.all();
+    const files = [...new Set(snapshots.map((s) => s.file))];
+    const texts = await Promise.all(files.map(async (file) => [file, (await readSource(file))?.text] as const));
+    return serializeSession(snapshots, Object.fromEntries(texts.filter((e): e is [string, string] => e[1] !== undefined)));
+  }
+
+  /** A execução num arquivo que abre em qualquer navegador, sem instalar nada. */
+  async page(): Promise<string> {
+    const [session, css, js] = await Promise.all([this.session(), this.view.bundled('viewer.css'), this.view.bundled('viewer.js')]);
+    return viewerHtml({ language: uiLanguage(), css, js, session });
+  }
+
+  private async savePage() {
+    const name = path.parse(this.history.last()?.file ?? '').name || 'code-scope';
+    await saveFile(new TextEncoder().encode(await this.page()), `${name}.html`, { HTML: ['html'] });
   }
 
   /** Abre uma sessão salva para rever, ou só para comparar com a atual. */

@@ -44,6 +44,8 @@ export interface PanelStrings {
     saveGif: string;
     feedback: string;
     installDebugger: string;
+    savePage: string;
+    savePageTitle: string;
     saveSession: string;
     openSession: string;
     compareSession: string;
@@ -288,6 +290,8 @@ const pt: PanelStrings = {
     saveGif: 'Salvar GIF',
     feedback: 'Achou algo confuso? Conte para a gente',
     installDebugger: 'Ver a extensão',
+    savePage: 'Salvar página',
+    savePageTitle: 'Um arquivo que abre em qualquer navegador, com o código e os passos',
     saveSession: 'Salvar sessão',
     openSession: 'Abrir sessão salva',
     compareSession: 'Comparar',
@@ -531,6 +535,8 @@ const en: PanelStrings = {
     saveGif: 'Save GIF',
     feedback: 'Something confusing? Tell us',
     installDebugger: 'See the extension',
+    savePage: 'Save page',
+    savePageTitle: 'A file that opens in any browser, with the code and the steps',
     saveSession: 'Save session',
     openSession: 'Open saved session',
     compareSession: 'Compare',
@@ -780,6 +786,30 @@ export function trailStrings(language: Language) {
         restoreYes: 'Restore',
       };
 }
+
+/** A execução aberta no navegador, fora do editor. */
+export const VIEWER_STRINGS = {
+  pt: {
+    pageTitle: 'Code Scope: execução gravada',
+    title: (file: string) => `${file}, passo a passo`,
+    description: 'Uma execução gravada no Code Scope: o código rodando linha a linha, com as variáveis e a explicação de cada passo.',
+    idle: 'Abra uma execução salva',
+    note: 'O arquivo abre aqui, no seu navegador, e não é enviado para lugar nenhum.',
+    brokenLink: 'Este link chegou incompleto. Peça para enviarem de novo, ou abra o arquivo da sessão.',
+    madeWith: 'Feito com o Code Scope',
+    projectUrl: 'https://github.com/celoramos/Code-Scope/blob/main/README.pt-br.md',
+  },
+  en: {
+    pageTitle: 'Code Scope: recorded run',
+    title: (file: string) => `${file}, step by step`,
+    description: 'A run recorded in Code Scope: the code running line by line, with the variables and an explanation of each step.',
+    idle: 'Open a saved run',
+    note: 'The file opens here, in your browser, and is not sent anywhere.',
+    brokenLink: 'This link arrived incomplete. Ask for it again, or open the session file.',
+    madeWith: 'Made with Code Scope',
+    projectUrl: 'https://github.com/celoramos/Code-Scope#readme',
+  },
+} satisfies Record<Language, unknown>;
 
 /** Avisos do botão "Ver rodando". */
 export function runStrings(language: Language) {

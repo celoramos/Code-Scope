@@ -3,7 +3,7 @@
 // sem a mensagem "controls" (nas IDEs JetBrains), nada disto aparece.
 import { byId, t, vscode } from './dom.js';
 import { current } from './state.js';
-/** @typedef {{ run?: string, live: boolean, playing: boolean, starting?: boolean }} Controls */
+/** @typedef {{ run?: string, live: boolean, playing: boolean, starting?: boolean, page?: boolean }} Controls */
 
 /** @type {Controls | undefined} */
 let controls;
@@ -45,6 +45,7 @@ export function renderControls() {
   playBtn.classList.toggle('is-on', !!controls?.playing);
   playLabel.textContent = controls?.playing ? t('pause') : t('play');
 
+  byId('save-page').hidden = !controls?.page;
   runFirstEl.hidden = !controls?.run || !!controls.starting;
   byId('run-or').hidden = runFirstEl.hidden;
   byId('run-file').textContent = controls?.run ? t('runFile', controls.run) : '';

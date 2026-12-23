@@ -36,5 +36,5 @@
   "walkthrough.step.description": "Open BubbleSort (bubbleSort.js, bubble_sort.py), click left of the line number the comment points to, and start debugging with F5. Each F10 runs one line: the panel animates what changed and says it in plain words.\n[Show the panel](command:codeScope.show)",
   "walkthrough.step.alt": "Bubble sort in the panel: two boxes swap places while i and j move under the array.",
   "walkthrough.more.title": "Guess, present, save",
-  "walkthrough.more.description": "**Guess first** asks what a variable will hold before the line runs. **Presentation mode** opens a large panel next to the code, for class or a screen recording. **Save image** turns the step into a PNG for slides.\n[Presentation mode](command:codeScope.present)"
+  "walkthrough.more.description": "**Guess first** asks what will happen before the line runs. **Save page**, under **More options**, makes a file that opens in any browser, with the code and the steps. **Presentation mode** opens a large panel next to the code, for class or a screen recording. **Save image** turns the step into a PNG for slides.\n[Presentation mode](command:codeScope.present)"
 }

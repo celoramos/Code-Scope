@@ -14,8 +14,8 @@ export type ToWebview =
   | { type: 'settings'; animationSpeed: AnimationSpeed }
   | { type: 'reset' }
   | { type: 'error'; text: string }
-  /** O que os botões de rodar e andar podem fazer agora. run: o arquivo que começaria. */
-  | { type: 'controls'; run?: string; live: boolean; playing: boolean; starting?: boolean }
+  /** O que os botões de rodar e andar podem fazer agora. run: o arquivo que começaria; page: dá para salvar a página. */
+  | { type: 'controls'; run?: string; live: boolean; playing: boolean; starting?: boolean; page?: boolean }
   /** O programa nem começou: um erro de digitação no código. */
   | { type: 'broken'; problem: BrokenView }
   /** O programa está parado esperando alguém digitar. */
@@ -55,6 +55,8 @@ export type FromWebview =
   /** A execução em GIF, em base64. */
   | { type: 'save-gif'; data: string }
   | { type: 'save-session' }
+  /** A execução numa página que abre em qualquer navegador. */
+  | { type: 'save-page' }
   /** Abre uma sessão salva; com compare, ela só entra na comparação. */
   | { type: 'open-session'; compare: boolean }
   | { type: 'compare-close' }
@@ -127,6 +129,11 @@ export class ScopeViewProvider implements vscode.WebviewViewProvider {
     void this.presentation?.webview.postMessage(msg);
   }
 
+  /** O texto de um arquivo de dist/. */
+  async bundled(name: string): Promise<string> {
+    return new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(this.dist, name)));
+  }
+
   /** Um pedido como se viesse do painel, para os testes de integração. */
   request(msg: FromWebview) {
     this.messages.fire(msg);
@@ -141,8 +148,7 @@ export class ScopeViewProvider implements vscode.WebviewViewProvider {
   }
 
   private async sendCss(webview: vscode.Webview) {
-    const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(this.dist, 'main.css'));
-    const reply: Reply = { type: 'css', text: new TextDecoder().decode(bytes) };
+    const reply: Reply = { type: 'css', text: await this.bundled('main.css') };
     void webview.postMessage(reply);
   }
 

@@ -10,12 +10,14 @@ export interface PanelHtmlOptions {
   /** Modo apresentação: o mesmo painel, com letra maior. */
   present: boolean;
   language: Language;
+  /** Título da tela sem nada para mostrar, quando não é o do editor. */
+  idle?: string;
 }
 
 const PLAY_ICON = '<svg class="icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8z" /></svg>';
 
 /** HTML do painel. Fica fora do provider para os testes montarem o painel sem o VS Code. */
-export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, language }: PanelHtmlOptions): string {
+export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, language, idle }: PanelHtmlOptions): string {
   const { html: t, script } = PANEL_STRINGS[language];
   // JSON dentro de <script>: "<" escapado para nenhum texto fechar a tag.
   const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
@@ -110,6 +112,7 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
         <div class="toolbar-actions">
           <button id="save-image" class="toggle-button" type="button">${t.saveImage}</button>
           <button id="save-gif" class="toggle-button" type="button">${t.saveGif}</button>
+          <button id="save-page" class="toggle-button" type="button" title="${t.savePageTitle}" hidden>${t.savePage}</button>
           <button id="save-session" class="toggle-button" type="button">${t.saveSession}</button>
           <button id="compare-session" class="toggle-button" type="button">${t.compareSession}</button>
         </div>
@@ -216,7 +219,7 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
     </details>
     <p class="feedback"><button id="feedback" class="link-button" type="button">${t.feedback}</button></p>
   </main>
-  <script id="strings" type="application/json">${json(script)}</script>
+  <script id="strings" type="application/json">${json({ ...script, ...(idle ? { idle } : {}) })}</script>
   <script id="glossary" type="application/json">${json(GLOSSARY[language])}</script>
   <script nonce="${nonce}" src="${js}"></script>
 </body>

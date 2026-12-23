@@ -325,6 +325,7 @@ export class ProgramRunner implements vscode.Disposable {
       ...(this.program && !this.host.running() ? { run: path.basename(this.program.fileName) } : {}),
       live,
       playing: this.player.playing,
+      page: true,
       ...(this.starting ? { starting: true } : {}),
     });
   }

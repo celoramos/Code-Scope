@@ -12,7 +12,8 @@
 - **Erros antes de rodar:** em Python, JavaScript e Java, o erro de sintaxe aparece com a linha, o que falta e a mensagem original embaixo. O `=` no lugar de `==` numa condição também é avisado.
 - **Palavras clicáveis:** 31 termos das explicações (variável, laço, condição, índice...) abrem uma definição curta.
 - **Adivinhar antes** também pergunta se o programa vai entrar no `if`, se o laço dá mais uma volta e quantas voltas ele vai dar.
-- Salvar imagem, GIF e sessão, comparar e buscar ficam em **Mais opções**, para o painel começar mais limpo.
+- **Salvar página:** a execução vira um arquivo `.html` que abre em qualquer navegador, com o código de um lado e os passos do outro, sem instalar nada e sem enviar nada para a internet. A sessão salva também passou a levar o código.
+- Salvar imagem, GIF, página e sessão, comparar e buscar ficam em **Mais opções**, para o painel começar mais limpo.
 - Dentro de uma função, aparecem as variáveis de fora que ela usa: as globais do Python, os escopos de closure e de módulo do JavaScript, os campos `static` do Java e do C#, as globais do C e do C++ e as variáveis de pacote do Go. Uma local com o mesmo nome esconde a de fora, como no código; no máximo 12 por passo.
 - Objetos de classes declaradas em outros arquivos do projeto aparecem (`No.java` ao lado do `Main.java`, `from no import No`). A extensão lê os outros arquivos da mesma linguagem uma vez por sessão, até 300, sem dependências nem ambientes virtuais; no IntelliJ, a IDE manda os arquivos do projeto.
 - C: o array que a função recebe como ponteiro (`int v[], int n`) e o vetor de `malloc`, `calloc`, `realloc` e `new[]` aparecem com os itens. O tamanho vem do código: o inteiro ao lado nos parâmetros, ou a conta do `malloc`.

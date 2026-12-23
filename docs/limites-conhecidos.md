@@ -20,5 +20,6 @@ O que o Code Scope ainda não faz, ou faz diferente do que você poderia esperar
 - **Ver rodando** vale para um arquivo solto em Python, JavaScript ou Java. TypeScript, C, C++, C# e Go precisam ser compilados ou de um projeto: neles, use o breakpoint e o F5.
 - A tela do programa mostra o que o debugger repassa. No Python com um `launch.json` seu, isso depende de `"redirectOutput": true`; no Java que lê do teclado, o texto fica só no terminal.
 - A explicação de erro de sintaxe cobre os enganos mais comuns de quem está começando em Python, JavaScript e Java; nos outros, o painel mostra a linha e a mensagem original.
+- A página salva mostra a execução gravada: dá para andar pelos passos, mas não para mudar o código e rodar de novo.
 - Se você usar F5 (continue) entre breakpoints, o painel avisa e mostra a diferença acumulada entre as duas paradas: ele não vê as linhas do meio.
 - O plugin JetBrains cobre só Java (configurações em Settings > Tools > Code Scope). O modo apresentação e o **Open a Sample** ficam em **Tools > Code Scope**; a pasta dos exemplos abre como projeto simples, então escolha um JDK se a IDE pedir. O F8 do IntelliJ também para no `}` que fecha um `if`, que o VS Code pula, então o mesmo programa pode levar alguns passos a mais lá. Depois do F7, o valor que uma chamada devolveu não aparece no IntelliJ.
