@@ -5,7 +5,7 @@ import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
 import { diff, type Change } from './diff';
 import { explain } from './explain';
-import { explainCondition } from './condition';
+import { explainCondition, storesNote } from './condition';
 import { explainError, explainHandled, type ErrorView } from './errors';
 import { explainFlow } from './flow';
 import { ranNote } from './ran';
@@ -222,6 +222,7 @@ function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: L
       explainFlow(executed && { ...executed, block: prev?.block, here: prev?.here, breaks: prev?.breaks }, snapshot, language, prev?.condition?.result),
       rangeNote(prev, snapshot, language),
       ...explainCondition(snapshot.condition, language),
+      storesNote(snapshot.code, snapshot.file, language),
       ...samenessNotes(snapshot, language),
     ].filter(isText),
     language,

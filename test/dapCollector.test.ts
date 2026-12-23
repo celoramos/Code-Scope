@@ -88,6 +88,18 @@ describe('collectSnapshot', () => {
     ]);
   });
 
+  it('parada com a pilha inteira dentro do Node não vira passo', async () => {
+    // Um erro de sintaxe com "parar em erros" ligado: o programa do aluno nem começou.
+    const internal = { path: '<node_internals>/internal/modules/cjs/loader', presentationHint: 'deemphasize' };
+    const session: Session = {
+      customRequest(command: string) {
+        assert.equal(command, 'stackTrace', 'não há o que ler');
+        return Promise.resolve({ stackFrames: [{ id: 0, name: 'wrapSafe', line: 1861, source: internal }, { id: 1, name: '<anonymous>', line: 1903, source: internal }] });
+      },
+    };
+    assert.equal(await collectSnapshot(session, 1, javaAdapter), undefined);
+  });
+
   it('para no primeiro quadro que não é do aluno e tira o valor devolvido das variáveis', async () => {
     const frames = [
       { id: 1, name: 'global.main', line: 5, source: { path: '/x/a.js' }, presentationHint: 'normal' },

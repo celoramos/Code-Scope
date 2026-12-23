@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { uiLanguage, type AnimationSpeed } from '../config';
 import type { Frame } from '../model/frame';
 import type { OutputView } from '../model/output';
+import type { BrokenView } from '../model/syntaxErrors';
 import { panelHtml } from './html';
 import { fileSaved } from './strings';
 
@@ -14,6 +15,8 @@ export type ToWebview =
   | { type: 'error'; text: string }
   /** O que os botões de rodar e andar podem fazer agora. run: o arquivo que começaria. */
   | { type: 'controls'; run?: string; live: boolean; playing: boolean; starting?: boolean }
+  /** O programa nem começou: um erro de digitação no código. */
+  | { type: 'broken'; problem: BrokenView }
   /** O programa está parado esperando alguém digitar. */
   | { type: 'waiting'; on: boolean; question?: string; canType?: boolean }
   /** Saída que chegou depois da parada: só a tela do programa muda. */

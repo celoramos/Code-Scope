@@ -1,5 +1,6 @@
 // @ts-check
 // Formas dos dados que a extensão manda ao painel (ver src/model/frame.ts).
+/** @typedef {{ line: number, code?: string, title: string, sentences: string[], raw: string }} BrokenView */
 /**
  * @typedef {{ name: string, values: string[], length: number, kind?: 'array' | 'list' | 'stack' | 'queue' | 'text' | 'set' | 'deque' | 'heap', rows?: ArrayVar[], id?: string }} ArrayVar
  * @typedef {{ name: string, value: number }} Pointer

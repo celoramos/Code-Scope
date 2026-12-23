@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readSettings, uiLanguage } from './config';
+import { findProblem } from './core/brokenProgram';
 import { InputWatch } from './core/inputWatch';
 import { Player, readingTime } from './core/player';
 import { ProgramOutput } from './core/programOutput';
@@ -12,6 +14,7 @@ import type { History } from './model/history';
 import { readsInput } from './model/input';
 import { outputView } from './model/output';
 import type { Snapshot } from './model/snapshot';
+import { explainSyntax, javaProblem, nodeProblem, stopsJava, type BrokenView, type SyntaxProblem } from './model/syntaxErrors';
 import type { FromWebview, ToWebview } from './webview/scopeViewProvider';
 import { runStrings } from './webview/strings';
 
@@ -22,15 +25,32 @@ import { runStrings } from './webview/strings';
 
 export interface RunnerHost {
   readonly history: History;
+  readonly log: vscode.LogOutputChannel;
   /** Há uma sessão de debug aberta. */
   running(): boolean;
   post(msg: ToWebview): void;
+  /** Esquece os passos da execução anterior. */
+  clear(): void;
   /** Redesenha o passo em que o painel está. */
   show(): void;
   reveal(): Promise<void>;
 }
 
 const RUNNABLE_LANGUAGES = new Set(['python', 'javascript', 'java']);
+
+/** O editor analisa o Java enquanto a pessoa digita: depois de salvar, a lista de erros ainda pode ser a de antes. */
+const JAVA_SETTLES_MS = 1000;
+
+/** node --check lê o arquivo e aponta o erro, sem rodar nada. */
+const checkNode = (file: string) =>
+  new Promise<string>((resolve) => {
+    execFile('node', ['--check', file], { timeout: 10_000, windowsHide: true }, (_err, _out, errors) => resolve(errors));
+  });
+
+const programOf = (session: vscode.DebugSession) => {
+  const program: unknown = session.configuration.program;
+  return typeof program === 'string' ? program : '';
+};
 
 const wait = (fn: () => void, ms: number) => {
   const timer = setTimeout(fn, ms);
@@ -50,6 +70,10 @@ export class ProgramRunner implements vscode.Disposable {
   /** A parada chegou, e as variáveis ainda estão sendo lidas. */
   private reading = false;
   private terminalPid?: number;
+  /** O programa parou em alguma linha desde que começou. */
+  private everStopped = false;
+  /** O erro que não deixou o programa começar, para o painel reaberto. */
+  private broken?: BrokenView;
   /** Textos dos programas que podem perguntar alguma coisa, para saber se a pergunta aberta é um input. */
   private readonly asks = new Map<string, boolean>();
 
@@ -76,6 +100,8 @@ export class ProgramRunner implements vscode.Disposable {
 
   sessionStarted(session: vscode.DebugSession) {
     if (session.configuration.name === this.ownName) this.own ??= session;
+    if (!session.parentSession) this.everStopped = false;
+    this.broken = undefined;
     this.output.clear();
     this.phase.reset();
     this.input.stopped();
@@ -99,11 +125,13 @@ export class ProgramRunner implements vscode.Disposable {
     this.flushOutput();
     this.player.stop();
     this.sendControls();
+    if (!session.parentSession && !this.everStopped) void this.explainEnd(session, this.output.errors);
   }
 
   /** A parada chegou; as variáveis ainda vão ser lidas. */
   stopped() {
     this.reading = true;
+    this.everStopped = true;
     if (this.input.asking && this.output.question) this.output.add('stdout', '\n');
     this.input.stopped();
   }
@@ -150,10 +178,12 @@ export class ProgramRunner implements vscode.Disposable {
   /** O painel abriu (ou reabriu) sem passos: manda de novo o que ele mostrava. */
   resend() {
     this.sendControls();
+    if (this.broken && !this.host.history.last()) this.host.post({ type: 'broken', problem: this.broken });
   }
 
   /** O painel foi limpo. */
   cleared() {
+    this.broken = undefined;
     this.sendControls();
   }
 
@@ -205,6 +235,13 @@ export class ProgramRunner implements vscode.Disposable {
     this.starting = true;
     this.sendControls();
     await this.host.reveal();
+    const problem = await this.errorsBefore(doc);
+    if (problem) {
+      this.starting = false;
+      this.host.clear();
+      this.showBroken(problem, doc);
+      return false;
+    }
     // O painel já é a tela do programa: a barra "Executar e Depurar" por cima dele só atrapalha.
     const started = await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), config, { suppressDebugView: true });
     if (!started) {
@@ -215,6 +252,59 @@ export class ProgramRunner implements vscode.Disposable {
   }
 
   private ownName?: string;
+
+  // ---------- O programa que não começa ----------
+
+  /** Acabou sem parar em linha nenhuma: se foi um erro no código, diz qual e onde. */
+  private async explainEnd(session: vscode.DebugSession, errors: string) {
+    const problem = await findProblem(errors, programOf(session), checkNode);
+    if (!problem || this.starting || this.host.running() || this.host.history.last()) return;
+    try {
+      this.showBroken(problem, await vscode.workspace.openTextDocument(vscode.Uri.file(problem.file)));
+    } catch (err) {
+      this.host.log.warn('não abriu o arquivo do erro', String(err));
+    }
+  }
+
+  /**
+   * O js-debug parou no erro dentro do próprio Node, antes da primeira linha do aluno. Daqui o programa não
+   * passa: encerra, e o fim da sessão mostra o erro.
+   */
+  async pausedOutside(session: vscode.DebugSession, threadId: number | undefined) {
+    const root = session.parentSession ?? session;
+    const info = (await session.customRequest('exceptionInfo', { threadId })) as { exceptionId?: string } | undefined;
+    const text = info?.exceptionId ?? '';
+    if (!(await findProblem(text, programOf(root), checkNode)) || this.host.history.last()) return;
+    this.output.add('stderr', text);
+    this.everStopped = false;
+    await vscode.debug.stopDebugging(root);
+  }
+
+  /**
+   * O que dá para saber sem abrir o debugger: o Node confere o arquivo na hora, e o Java com erro nem chega
+   * a rodar, então vale o que o editor já sublinhou. O Python conta o erro quando começa.
+   */
+  private async errorsBefore(doc: vscode.TextDocument): Promise<SyntaxProblem | undefined> {
+    if (/\.[cm]?js$/i.test(doc.fileName)) return nodeProblem(await checkNode(doc.fileName));
+    if (!/\.java$/i.test(doc.fileName)) return undefined;
+    const first = () =>
+      vscode.languages
+        .getDiagnostics(doc.uri)
+        .filter((d) => d.severity === vscode.DiagnosticSeverity.Error && stopsJava(d.message))
+        .sort((a, b) => a.range.start.line - b.range.start.line)[0];
+    if (!first()) return undefined;
+    await new Promise((resolve) => setTimeout(resolve, JAVA_SETTLES_MS));
+    const error = first();
+    return error && javaProblem(doc.fileName, error.range.start.line + 1, error.message);
+  }
+
+  private showBroken(problem: SyntaxProblem, doc: vscode.TextDocument) {
+    this.broken = explainSyntax(problem, doc.getText().split(/\r?\n/), uiLanguage());
+    this.host.post({ type: 'broken', problem: this.broken });
+    // O cursor já fica na linha, para a pessoa só corrigir.
+    const line = doc.lineAt(Math.min(problem.line, doc.lineCount) - 1);
+    void vscode.window.showTextDocument(doc, { selection: new vscode.Range(line.range.end, line.range.end), preview: false });
+  }
 
   private remember(editor: vscode.TextEditor | undefined) {
     const doc = editor?.document;

@@ -47,6 +47,17 @@ export interface ConditionInfo {
 }
 
 /** Frases do modo iniciante sobre a condição que vai ser testada. */
+const STORES = /^(?:\}\s*)?(?:else\s+)?(?:if|while)\s*\(\s*([\p{L}_$][\p{L}\p{N}_$.]*)\s*=\s*(-?\d[\w.]*|'[^']*'|"[^"]*"|true|false|null|undefined|NULL)\s*\)/u;
+
+/**
+ * Um = no lugar do == na condição. Só com um valor escrito à direita: if (p = malloc(4)) e
+ * while ((c = getchar()) != EOF) são o jeito do C de guardar e testar.
+ */
+export function storesNote(code: string | undefined, file: string, language: Language): string | undefined {
+  const m = STORES.exec(code ?? '');
+  return m ? MESSAGES[language].storesInCondition(m[1], m[2], /\.[cm]?[jt]sx?$/i.test(file) ? '===' : '==') : undefined;
+}
+
 export function explainCondition(c: ConditionInfo | undefined, language: Language): string[] {
   if (!c || c.result === undefined) return [];
   const m = MESSAGES[language];

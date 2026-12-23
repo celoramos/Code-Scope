@@ -10,6 +10,7 @@ export interface PanelStrings {
     emptyIdle: string;
     /** Passos da tela inicial; podem ter <kbd>. */
     emptySteps: [string, string, string];
+    brokenFix: string;
     run: string;
     /** Entre o botão de rodar e os passos com breakpoint. */
     runOr: string;
@@ -230,6 +231,7 @@ const pt: PanelStrings = {
       'Inicie o debug com <kbd>F5</kbd>.',
       'Avance linha a linha com <kbd>F10</kbd>.',
     ],
+    brokenFix: 'Corrija a linha no editor e rode de novo.',
     run: 'Ver rodando',
     runOr: 'Ou escolha em que linha parar:',
     controls: 'Andar pelo programa',
@@ -448,6 +450,7 @@ const en: PanelStrings = {
       'Start debugging with <kbd>F5</kbd>.',
       'Step line by line with <kbd>F10</kbd>.',
     ],
+    brokenFix: 'Fix the line in the editor and run it again.',
     run: 'Watch it run',
     runOr: 'Or choose which line to stop at:',
     controls: 'Move through the program',

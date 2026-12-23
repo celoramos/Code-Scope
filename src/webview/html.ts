@@ -30,6 +30,14 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
 </head>
 <body>
   <main id="app">
+    <section id="broken" class="error-card" role="alert" hidden>
+      <h2 id="broken-title" class="error-title"></h2>
+      <p id="broken-code" class="code-line broken-code"></p>
+      <ul id="broken-text" class="error-text"></ul>
+      <p class="broken-fix">${t.brokenFix}</p>
+      <p id="broken-raw" class="error-raw"></p>
+    </section>
+
     <section id="empty" class="empty">
       <svg class="empty-art" viewBox="0 0 120 64" aria-hidden="true">
         <rect x="6" y="14" width="30" height="30" rx="5" />

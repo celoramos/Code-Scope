@@ -3,6 +3,7 @@
 import { animateBlock, createBlock, createMatrixBlock, setNames, updateArrows, updateBlock, updateCellObjects, updateFocus, updateMarkers, updateMatrix, updateMissing } from './arrays.js';
 import { renderCallTree, renderCalls } from './calls.js';
 import { renderCompare } from './compare.js';
+import { renderBroken } from './broken.js';
 import { highlightCode, renderCode, renderCondition, renderError } from './code.js';
 import { isStarting, renderControls, setControls } from './controls.js';
 import { renderStats } from './cost.js';
@@ -33,6 +34,7 @@ window.addEventListener('message', (event) => {
   const msg = event.data;
   if (msg.type === 'render') {
     error = undefined;
+    renderBroken(undefined);
     render(msg.frame);
     updateChrome();
     rendered();
@@ -43,6 +45,8 @@ window.addEventListener('message', (event) => {
     document.documentElement.style.setProperty('--cs-speed', String(SPEED[msg.animationSpeed] ?? 1));
   } else if (msg.type === 'reset') {
     reset();
+  } else if (msg.type === 'broken') {
+    renderBroken(msg.problem);
   } else if (msg.type === 'error') {
     error = msg.text;
   } else if (msg.type === 'css') {
@@ -120,6 +124,7 @@ function updateChrome() {
 
 function reset() {
   setCurrent(undefined);
+  renderBroken(undefined);
   error = undefined;
   for (const block of blocks.values()) block.remove();
   blocks.clear();

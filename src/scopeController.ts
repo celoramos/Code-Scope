@@ -44,8 +44,10 @@ export class ScopeController implements vscode.Disposable {
   ) {
     this.runner = new ProgramRunner({
       history: this.history,
+      log,
       running: () => this.state === 'running',
       post: (msg) => view.post(msg),
+      clear: () => this.clearHistory(),
       show: () => this.showCurrent(),
       reveal: () => this.reveal(),
     });
@@ -136,7 +138,10 @@ export class ScopeController implements vscode.Disposable {
         // Sem await daqui até o push: quem olha vê o contador e o passo novo juntos, nunca um sem o outro.
         this.stopsRead++;
       }
-      if (!step) return;
+      if (!step) {
+        if (reason === 'exception' && !this.history.last()) await this.runner.pausedOutside(session, threadId);
+        return;
+      }
       const collected = step.collected;
       if (!this.stops.isCurrent(gen)) return;
       const lost = this.stops.takeLost();

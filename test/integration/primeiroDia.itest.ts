@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../../src/model/frame';
 import { History } from '../../src/model/history';
+import type { BrokenView } from '../../src/model/syntaxErrors';
 import type { ToWebview } from '../../src/webview/scopeViewProvider';
 import { api, waitFor as waitForLong } from './helpers';
 
@@ -118,6 +119,54 @@ describe('Primeiro dia: só os botões do painel', () => {
     const run = await open('Ola.java', 'public class Ola {\n    public static void main(String[] args) {\n        int idade = 18;\n        String nome = "Ana";\n        System.out.println("Olá, " + nome);\n        System.out.println(idade + 1);\n    }\n}\n');
     const { screen } = await walk(run, []);
     assert.equal(screen, 'Olá, Ana\n19\n');
+  });
+
+  /** Clica em "Ver rodando" num arquivo com erro e devolve o que o painel mostrou. */
+  async function broken(name: string, source: string, ready?: (file: vscode.Uri) => boolean, start?: (file: vscode.Uri) => void) {
+    const file = vscode.Uri.file(path.join(dir, name));
+    fs.writeFileSync(file.fsPath, source);
+    await vscode.window.showTextDocument(file);
+    if (ready) await waitFor('o editor sublinhar o erro', () => ready(file) || undefined, 120_000);
+    const cs = await api();
+    let problem: BrokenView | undefined;
+    const listener = cs.onPost((m) => {
+      if (m.type === 'broken') problem = m.problem;
+    });
+    if (start) start(file);
+    else cs.click({ type: 'run' });
+    const shown = await waitFor('o cartão do erro', () => problem, 60_000);
+    await waitFor('o cursor na linha', () => vscode.window.activeTextEditor?.selection.active.line === shown.line - 1 || undefined);
+    listener.dispose();
+    assert.equal(cs.snapshots().length, 0);
+    return shown;
+  }
+
+  it('Python com parêntese aberto: diz a linha e o que falta', async function () {
+    if (!has('ms-python.debugpy')) this.skip();
+    const p = await broken('aberto.py', 'x = 1\nprint("oi"\ny = 2\n');
+    assert.equal(p.line, 2);
+    assert.match(p.sentences[0], /abriu um \(|opened a \(/);
+    assert.match(p.raw, /was never closed/);
+  });
+
+  it('JavaScript com erro de sintaxe: acha a linha, que o debugger não diz', async () => {
+    const p = await broken('aberto.js', 'let x = 1;\nlet y = 2;\nconsole.log("a", x;\n');
+    assert.equal(p.line, 3);
+    assert.match(p.sentences[0], /abriu um \(|opened a \(/);
+  });
+
+  it('JavaScript com erro de sintaxe e F5: não fica parado dentro do Node', async () => {
+    const p = await broken('f5.js', 'let x = 1;\nlet x = 2;\n', undefined, (file) => void vscode.debug.startDebugging(undefined, { type: 'node', request: 'launch', name: 'F5', program: file.fsPath }));
+    assert.equal(p.line, 2);
+    assert.match(p.raw, /already been declared/);
+    await waitFor('o fim da sessão', () => !vscode.debug.activeDebugSession || undefined);
+  });
+
+  it('Java com erro de sintaxe: mostra o erro em vez de tentar rodar', async function () {
+    if (!has('vscjava.vscode-java-debug')) this.skip();
+    const p = await broken('Falta.java', 'public class Falta {\n    public static void main(String[] args) {\n        int x = 1\n        System.out.println(x);\n    }\n}\n', (file) => vscode.languages.getDiagnostics(file).some((d) => d.severity === vscode.DiagnosticSeverity.Error));
+    assert.equal(p.line, 3);
+    assert.match(p.sentences[0], /Falta o ;|The ; at the end/);
   });
 
   it('play devagar anda sozinho até o fim', async function () {

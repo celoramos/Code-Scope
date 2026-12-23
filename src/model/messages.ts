@@ -209,6 +209,8 @@ export interface Messages {
   forAhead(phase: 'start' | 'step', code: string, vars: { name: string; value: string }[]): string;
   /** A parte que decidiu sozinha: as seguintes nem rodam. */
   shortCircuit(part: string, value: boolean): string;
+  /** if (x = 2): roda sem erro, mas guarda em vez de comparar. */
+  storesInCondition(name: string, value: string, equals: string): string;
   textCreated(name: string, letters: number): string;
   textAppend(name: string, letter: string, middle: boolean): string;
   textChanged(name: string, letters: number): string;
@@ -503,6 +505,7 @@ const pt: Messages = {
   },
   shortCircuit: (part, value) =>
     `Como ${part} deu ${value ? 'verdadeiro' : 'falso'}, o resto da condição nem é testado: o resultado já está decidido.`,
+  storesInCondition: (name, value, equals) => `Atenção: um = sozinho guarda ${value} em ${name}, em vez de comparar. Para comparar, escreva ${name} ${equals} ${value}.`,
   mapCreated: (name, n) => `O dicionário ${name} foi criado ${n === 0 ? 'vazio' : `com ${count(n, 'chave', 'chaves')}`}.`,
   describeMap: (name, n) => `${name} é um dicionário ${n === 0 ? 'vazio' : `com ${count(n, 'chave', 'chaves')}`}`,
   mapPutNew: (name, key, value) => `A chave ${key} entrou em ${name}, com o valor ${value}.`,
@@ -766,6 +769,7 @@ const en: Messages = {
   },
   shortCircuit: (part, value) =>
     `Since ${part} was ${value ? 'true' : 'false'}, the rest of the condition is not even tested: the result is already decided.`,
+  storesInCondition: (name, value, equals) => `Careful: a single = stores ${value} in ${name} instead of comparing. To compare, write ${name} ${equals} ${value}.`,
   mapCreated: (name, n) => `The dictionary ${name} was created ${n === 0 ? 'empty' : `with ${count(n, 'key', 'keys')}`}.`,
   describeMap: (name, n) => `${name} is a dictionary ${n === 0 ? 'that is empty' : `with ${count(n, 'key', 'keys')}`}`,
   mapPutNew: (name, key, value) => `The key ${key} was added to ${name}, with the value ${value}.`,

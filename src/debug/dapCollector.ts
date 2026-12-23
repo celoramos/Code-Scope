@@ -96,6 +96,8 @@ export async function collectSnapshot(
   // desenhava Thread, ClassLoader e companhia.
   const top = stackFrames.findIndex((f) => !!(f.source?.path || f.source?.name));
   if (top < 0) return undefined;
+  // O mesmo vale para a pilha toda dentro do próprio Node: é onde ele para num erro de sintaxe do arquivo.
+  if (stackFrames.every((f) => f.source?.presentationHint === 'deemphasize')) return undefined;
   if (top > 0) stackFrames = stackFrames.slice(top);
   const frame = stackFrames[0];
   const file = frame.source?.path ?? frame.source?.name ?? '';
