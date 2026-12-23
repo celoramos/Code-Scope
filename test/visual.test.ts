@@ -111,3 +111,16 @@ describe('painel: a tela inicial mostra uma linha criando uma variável', () => 
     }
   });
 });
+
+describe('painel: a trilha em caixas', () => {
+  const lesson = { n: 2, title: 'Guardar', text: 'Uma variável é uma caixa.', done: false };
+
+  it('uma caixa por lição: cheia quando o desafio foi feito, marcada na lição aberta', () => {
+    const { doc, post } = openPanel();
+    post({ type: 'trail', trail: { total: 4, done: 2, marks: [true, false, true, false], lesson } });
+    const boxes = [...doc.querySelectorAll('#lesson-marks > *')].map((b) => b.className);
+    assert.deepEqual(boxes, ['mark is-done', 'mark is-here', 'mark is-done', 'mark']);
+    // O título já diz "Lição 2 de 4" e o leitor de tela lê o título.
+    assert.equal(doc.getElementById('lesson-marks')?.getAttribute('aria-hidden'), 'true');
+  });
+});

@@ -112,6 +112,7 @@ export function gotoStep(step) {
 /** Estado vazio, selo de sessão encerrada e a linha de status. */
 function updateChrome() {
   empty.hidden = Boolean(current);
+  emptyTitle.classList.toggle('is-busy', isStarting());
   emptyTitle.textContent = isStarting() ? t('starting') : EMPTY_TITLE[session];
   renderControls();
   renderTrail();

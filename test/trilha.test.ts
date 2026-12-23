@@ -11,6 +11,9 @@ import { axeJs, openPanel, texts, visible } from './panel';
 const snap = (over: Partial<Snapshot>): Snapshot => ({ line: 1, file: '/p/ola.py', arrays: [], pointers: [], ...over });
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
 
+/** As dez lições, com o desafio feito nas que têm estes números. */
+const marks = (...done: number[]) => Array.from({ length: 10 }, (_, k) => done.includes(k + 1));
+
 describe('trilha: as lições', () => {
   it('Python e Java têm 10 lições; JavaScript pula a de ler do teclado', () => {
     assert.deepEqual(LESSON_LANGUAGES.map((l) => [l, lessonsOf(l).length]), [['python', 10], ['javascript', 9], ['java', 10]]);
@@ -66,12 +69,13 @@ describe('trilha: as lições', () => {
     assert.deepEqual(trailView({ language: 'python', done: [] }, file, 'pt'), {
       total: 10,
       done: 0,
+      marks: marks(),
       lesson: { n: 1, title: 'variável', text: lessonsOf('python')[0].text.pt, done: false },
       next: { n: 2, title: 'conta' },
     });
     const done = ['python/variavel', 'python/conta', 'java/variavel'];
-    assert.deepEqual(trailView({ language: 'python', done }, undefined, 'pt'), { total: 10, done: 2, next: { n: 3, title: 'texto' } });
-    assert.deepEqual(trailView({ done: [] }, '/p/meu.py', 'en'), { total: 10, done: 0, next: { n: 1, title: 'variable' } });
+    assert.deepEqual(trailView({ language: 'python', done }, undefined, 'pt'), { total: 10, done: 2, marks: marks(1, 2), next: { n: 3, title: 'texto' } });
+    assert.deepEqual(trailView({ done: [] }, '/p/meu.py', 'en'), { total: 10, done: 0, marks: marks(), next: { n: 1, title: 'variable' } });
     assert.equal(trailView({ language: 'python', done }, '/x/python-pt/10_lista.py', 'pt').next, undefined);
   });
 });
@@ -97,8 +101,8 @@ describe('desafio que confere a tela do programa', () => {
 });
 
 describe('painel: a trilha', () => {
-  const start = { type: 'trail', trail: { total: 10, done: 0, next: { n: 1, title: 'variável' } } } as const;
-  const lesson = { type: 'trail', trail: { total: 10, done: 1, lesson: { n: 2, title: 'conta', text: 'O computador calcula primeiro.', done: false }, next: { n: 3, title: 'texto' } } } as const;
+  const start = { type: 'trail', trail: { total: 10, done: 0, marks: marks(), next: { n: 1, title: 'variável' } } } as const;
+  const lesson = { type: 'trail', trail: { total: 10, done: 1, marks: marks(1), lesson: { n: 2, title: 'conta', text: 'O computador calcula primeiro.', done: false }, next: { n: 3, title: 'texto' } } } as const;
   const text = (doc: Document, id: string) => doc.getElementById(id)?.textContent?.replace(/\s+/g, ' ').trim();
   const click = (doc: Document, id: string) => (doc.getElementById(id) as HTMLButtonElement).click();
 
@@ -111,7 +115,7 @@ describe('painel: a trilha', () => {
     assert.equal(text(doc, 'trail-go'), 'Começar os primeiros passos');
     click(doc, 'trail-go');
     assert.deepEqual(plain(sent.at(-1)), { type: 'trail', go: 'next' });
-    post({ type: 'trail', trail: { total: 10, done: 3, next: { n: 4, title: 'escrever na tela' } } });
+    post({ type: 'trail', trail: { total: 10, done: 3, marks: marks(1, 2, 3), next: { n: 4, title: 'escrever na tela' } } });
     assert.equal(text(doc, 'trail-go'), 'Continuar: escrever na tela');
     assert.match(text(doc, 'trail-progress') ?? '', /3 de 10/);
   });
@@ -160,7 +164,7 @@ describe('painel: a trilha', () => {
 
   it('na última lição, não há próxima', () => {
     const { doc, post } = openPanel();
-    post({ type: 'trail', trail: { total: 10, done: 10, lesson: { n: 10, title: 'lista', text: 'x', done: true } } });
+    post({ type: 'trail', trail: { total: 10, done: 10, marks: marks(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), lesson: { n: 10, title: 'lista', text: 'x', done: true } } });
     assert.equal(visible(doc, 'lesson-next'), false);
     assert.equal(visible(doc, 'lesson-end'), true);
   });

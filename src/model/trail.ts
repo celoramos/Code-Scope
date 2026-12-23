@@ -633,6 +633,8 @@ export const doneKey = (language: LessonLanguage, index: number) => `${language}
 export interface TrailView {
   total: number;
   done: number;
+  /** Um por lição, na ordem: o desafio já foi feito? */
+  marks: boolean[];
   /** A lição aberta no editor. */
   lesson?: { n: number; title: string; text: string; done: boolean };
   /** Com uma lição aberta, a seguinte; sem ela, a primeira que falta. */
@@ -646,9 +648,11 @@ export function trailView(progress: TrailProgress, file: string | undefined, ui:
   const isDone = (k: number) => progress.done.includes(doneKey(language, k));
   const words = place?.ui ?? ui;
   const next = place ? place.index + 1 : lessons.findIndex((_l, k) => !isDone(k));
+  const marks = lessons.map((_l, k) => isDone(k));
   return {
     total: lessons.length,
-    done: lessons.filter((_l, k) => isDone(k)).length,
+    done: marks.filter(Boolean).length,
+    marks,
     ...(place ? { lesson: { n: place.index + 1, title: lessons[place.index].title[words], text: lessons[place.index].text[words], done: isDone(place.index) } } : {}),
     ...(lessons[next] ? { next: { n: next + 1, title: lessons[next].title[words] } } : {}),
   };

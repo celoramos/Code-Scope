@@ -2,7 +2,7 @@
 // Formas dos dados que a extensão manda ao painel (ver src/model/frame.ts).
 /** @typedef {{ kind: 'value', target: string } | { kind: 'enter', keyword: string, text: string, answer: boolean } | { kind: 'again', line: number, text: string, answer: boolean } | { kind: 'rounds', line: number }} Question */
 /** @typedef {{ file: string, line: number, code?: string, title: string, sentences: string[], raw: string }} BrokenView */
-/** @typedef {{ total: number, done: number, lesson?: { n: number, title: string, text: string, done: boolean }, next?: { n: number, title: string } }} TrailView */
+/** @typedef {{ total: number, done: number, marks?: boolean[], lesson?: { n: number, title: string, text: string, done: boolean }, next?: { n: number, title: string } }} TrailView */
 /**
  * @typedef {{ name: string, values: string[], length: number, kind?: 'array' | 'list' | 'stack' | 'queue' | 'text' | 'set' | 'deque' | 'heap', rows?: ArrayVar[], id?: string }} ArrayVar
  * @typedef {{ name: string, value: number }} Pointer

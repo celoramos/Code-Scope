@@ -36,6 +36,7 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
   <main id="app">
     <section id="lesson" class="lesson" aria-labelledby="lesson-title" hidden>
       <h2 id="lesson-title" class="lesson-title"></h2>
+      <p id="lesson-marks" class="marks" aria-hidden="true"></p>
       <p id="lesson-text" class="lesson-text"></p>
       <p id="lesson-end" class="lesson-end" hidden>${t.lessonEnd}</p>
       <div id="lesson-actions" class="lesson-actions">
@@ -65,6 +66,7 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
       </div>
       <div id="trail-start" class="trail-start" hidden>
         <button id="trail-go" class="run-button" type="button"></button>
+        <p id="trail-marks" class="marks" aria-hidden="true"></p>
         <p id="trail-progress" class="trail-progress"></p>
       </div>
       <p id="run-or" class="run-or" hidden>${t.runOr}</p>

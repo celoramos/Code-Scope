@@ -7,18 +7,51 @@
   margin-bottom: var(--cs-space-2);
 }
 
+/* Uma caixinha por lição. A do desafio feito fica cheia. */
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cs-space-1);
+  margin: var(--cs-space-1) 0;
+}
+
+.mark {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--cs-fg) 45%, var(--cs-bg));
+  border-radius: 3px;
+}
+
+.mark.is-done {
+  border-color: var(--cs-true);
+  background: var(--cs-true);
+}
+
+.mark.is-here {
+  outline: 2px solid var(--cs-active);
+  outline-offset: 1px;
+}
+
 .trail-progress {
   margin: 0;
   color: var(--cs-muted);
   text-wrap: balance;
 }
 
-/* Na tela inicial de uma lição, só o que ela ensina e o botão de rodar. */
+/* Na tela inicial de uma lição, só o que ela ensina e o botão de rodar, na mesma margem do texto. */
 .empty.is-lesson {
-  padding-top: var(--cs-space-2);
+  justify-items: start;
+  padding: 0;
+  text-align: left;
+}
+
+.empty.is-lesson .run-first {
+  justify-items: start;
 }
 
 .empty.is-lesson .empty-art,
+.empty.is-lesson .empty-title:not(.is-busy),
 .empty.is-lesson .empty-steps,
 .empty.is-lesson .run-or,
 .empty.is-lesson #open-session {

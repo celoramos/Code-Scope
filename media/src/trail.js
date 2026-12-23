@@ -1,7 +1,7 @@
 // @ts-check
 // A trilha "Primeiros passos": o convite na tela inicial e a lição aberta no editor.
 // Sem a mensagem "trail" (nas IDEs JetBrains), nada disto aparece.
-import { byId, t, vscode } from './dom.js';
+import { byId, el, t, vscode } from './dom.js';
 import { current } from './state.js';
 /** @typedef {import('./types.js').TrailView} TrailView */
 
@@ -23,11 +23,21 @@ export function setTrail(view) {
   trail = view;
 }
 
+/**
+ * Uma caixinha por lição: cheia com o desafio feito, marcada na que está aberta.
+ * @param {HTMLElement} box
+ * @param {number} [here] número da lição aberta
+ */
+function renderMarks(box, here) {
+  box.replaceChildren(...(trail?.marks ?? []).map((done, k) => el('span', `mark${done ? ' is-done' : ''}${k + 1 === here ? ' is-here' : ''}`)));
+}
+
 export function renderTrail() {
   const lesson = trail?.lesson;
   const next = trail?.next;
   startEl.hidden = !trail || !!lesson || !next;
   if (trail && next) {
+    renderMarks(byId('trail-marks'));
     byId('trail-go').classList.toggle('is-main', byId('run-first').hidden);
     byId('trail-go').textContent = trail.done > 0 ? t('trailContinue', next.title) : t('trailStart');
     byId('trail-progress').textContent = trail.done > 0 ? t('trailProgress', trail.done, trail.total) : t('trailAbout', trail.total);
@@ -37,6 +47,7 @@ export function renderTrail() {
   byId('empty').classList.toggle('is-lesson', !!lesson);
   lessonEl.hidden = !lesson;
   if (!trail || !lesson) return;
+  renderMarks(byId('lesson-marks'), lesson.n);
   lessonEl.classList.toggle('is-done', lesson.done);
   const title = t('lessonTitle', lesson.n, trail.total, lesson.title);
   byId('lesson-title').textContent = lesson.done ? t('lessonDone', title) : title;
