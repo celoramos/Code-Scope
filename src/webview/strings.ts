@@ -10,6 +10,7 @@ export interface PanelStrings {
     emptyIdle: string;
     /** Passos da tela inicial; podem ter <kbd>. */
     emptySteps: [string, string, string];
+    controls: string;
     screen: string;
     askTitle: string;
     askSend: string;
@@ -51,6 +52,10 @@ export interface PanelStrings {
     | 'idle'
     | 'running'
     | 'ended'
+    | 'nextStep'
+    | 'stepInto'
+    | 'play'
+    | 'pause'
     | 'screenHidden'
     | 'screenHidden1'
     | 'askAnswer'
@@ -219,6 +224,7 @@ const pt: PanelStrings = {
       'Inicie o debug com <kbd>F5</kbd>.',
       'Avance linha a linha com <kbd>F10</kbd>.',
     ],
+    controls: 'Andar pelo programa',
     screen: 'Tela do programa',
     askTitle: 'O programa está esperando você digitar',
     askSend: 'Enviar',
@@ -260,6 +266,10 @@ const pt: PanelStrings = {
     idle: 'Pronto para visualizar',
     running: 'Aguardando um breakpoint',
     ended: 'O programa terminou sem parar. Coloque um breakpoint e rode de novo.',
+    nextStep: 'Próxima linha',
+    stepInto: 'Entrar em {0}()',
+    play: 'Rodar devagar',
+    pause: 'Pausar',
     screenHidden: 'As {0} linhas mais antigas não aparecem.',
     screenHidden1: 'A linha mais antiga não aparece.',
     askAnswer: 'Sua resposta',
@@ -427,6 +437,7 @@ const en: PanelStrings = {
       'Start debugging with <kbd>F5</kbd>.',
       'Step line by line with <kbd>F10</kbd>.',
     ],
+    controls: 'Move through the program',
     screen: 'Program screen',
     askTitle: 'The program is waiting for you to type',
     askSend: 'Send',
@@ -468,6 +479,10 @@ const en: PanelStrings = {
     idle: 'Ready to visualize',
     running: 'Waiting for a breakpoint',
     ended: 'The program finished without stopping. Set a breakpoint and run it again.',
+    nextStep: 'Next line',
+    stepInto: 'Go into {0}()',
+    play: 'Run slowly',
+    pause: 'Pause',
     screenHidden: 'The {0} oldest lines are not shown.',
     screenHidden1: 'The oldest line is not shown.',
     askAnswer: 'Your answer',

@@ -11,6 +11,8 @@ export interface PanelHtmlOptions {
   language: Language;
 }
 
+const PLAY_ICON = '<svg class="icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8z" /></svg>';
+
 /** HTML do painel. Fica fora do provider para os testes montarem o painel sem o VS Code. */
 export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, language }: PanelHtmlOptions): string {
   const { html: t, script } = PANEL_STRINGS[language];
@@ -45,6 +47,16 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
       </p>
       <button id="open-session" class="toggle-button" type="button">${t.openSession}</button>
     </section>
+
+    <div id="controls" class="controls" role="group" aria-label="${t.controls}" hidden>
+      <button id="next" class="run-button is-main" type="button"><span id="next-label"></span></button>
+      <button id="into" class="run-button" type="button" hidden></button>
+      <button id="play" class="run-button" type="button">
+        ${PLAY_ICON}
+        <svg class="icon-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3h3v10H4zM9 3h3v10H9z" /></svg>
+        <span id="play-label"></span>
+      </button>
+    </div>
 
     <header id="toolbar" class="toolbar" hidden>
       <nav class="stepper" aria-label="${t.history}">

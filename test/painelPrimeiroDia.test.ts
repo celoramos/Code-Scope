@@ -7,7 +7,50 @@ import { openPanel, texts, visible } from './panel';
 const snap = (over: Partial<Snapshot>): Snapshot => ({ line: 1, file: '/p/ola.py', arrays: [], pointers: [], ...over });
 // Os objetos vêm do jsdom, que tem os próprios Object e Array.
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
+const click = (doc: Document, id: string) => (doc.getElementById(id) as HTMLButtonElement).click();
 const text = (doc: Document, id: string) => doc.getElementById(id)?.textContent?.trim();
+const live = { type: 'controls', live: true, playing: false } as const;
+
+describe('painel: botões de rodar e andar', () => {
+  it('sem um editor que saiba andar (JetBrains), os botões não aparecem', () => {
+    const { doc, stop } = openPanel();
+    stop(snap({ enters: 'soma' }));
+    assert.equal(visible(doc, 'controls'), false);
+  });
+
+  it('próxima linha, entrar na função e rodar devagar', () => {
+    const { doc, post, sent, stop } = openPanel();
+    post(live);
+    stop(snap({ code: 'x = soma(1, 2)', enters: 'soma' }));
+    assert.equal(text(doc, 'next'), 'Próxima linha');
+    assert.equal(text(doc, 'into'), 'Entrar em soma()');
+    assert.equal(text(doc, 'play'), 'Rodar devagar');
+    for (const id of ['next', 'into', 'play']) click(doc, id);
+    assert.deepEqual(plain(sent.slice(-3)), [{ type: 'next' }, { type: 'step-into' }, { type: 'play' }]);
+    post({ ...live, playing: true });
+    assert.equal(text(doc, 'play'), 'Pausar');
+    stop(snap({ line: 2 }));
+    assert.equal(visible(doc, 'into'), false);
+  });
+
+  it('revendo um passo antigo, a próxima linha anda no histórico e não oferece entrar', () => {
+    const { doc, post, stop, goto } = openPanel();
+    post(live);
+    stop(snap({ enters: 'soma' }));
+    stop(snap({ line: 2 }));
+    goto(1);
+    assert.equal(visible(doc, 'next'), true);
+    assert.equal(visible(doc, 'into'), false);
+    post({ type: 'controls', live: false, playing: false });
+    assert.equal(visible(doc, 'next'), true);
+  });
+
+  it('no fim, a linha parada deixa de ser a próxima', () => {
+    const { doc, stop } = openPanel();
+    stop(snap({ line: 2, code: 'print(1)', finished: {} }));
+    assert.deepEqual(texts(doc, '.code-label'), ['Última']);
+  });
+});
 
 describe('painel: variáveis em caixas', () => {
   it('nome em cima, valor na caixa e o tipo embaixo', () => {
@@ -56,6 +99,7 @@ describe('painel: a tela do programa', () => {
 describe('painel: o programa espera a pessoa digitar', () => {
   it('mostra a pergunta do programa e manda a resposta', () => {
     const { doc, post, sent, stop } = openPanel();
+    post(live);
     stop(snap({ code: 'nome = input("Qual é o seu nome? ")' }));
     assert.equal(visible(doc, 'ask'), false);
     post({ type: 'waiting', on: true, question: 'Qual é o seu nome?', canType: true });

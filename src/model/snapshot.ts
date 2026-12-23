@@ -148,6 +148,8 @@ export interface Snapshot {
   printed?: string;
   /** O programa seguiu daqui até o fim, sem parar de novo: o que ele ainda escreveu. */
   finished?: { printed?: string };
+  /** Função do próprio arquivo que a linha parada chama: dá para entrar nela. */
+  enters?: string;
   /** O programa parou num breakpoint: pode ter rodado muitas linhas desde o passo anterior. */
   jumped?: boolean;
   /** Paradas que o painel não leu: o F10 veio antes de a leitura terminar. */

@@ -4,6 +4,7 @@ import { animateBlock, createBlock, createMatrixBlock, setNames, updateArrows, u
 import { renderCallTree, renderCalls } from './calls.js';
 import { renderCompare } from './compare.js';
 import { highlightCode, renderCode, renderCondition, renderError } from './code.js';
+import { renderControls, setControls } from './controls.js';
 import { renderStats } from './cost.js';
 import { arraysEl, backBtn, byId, basename, callsEl, codeEl, counter, el, empty, emptyTitle, endedBadge, explanationEl, fileEl, forwardBtn, heapEl, isString, liveBtn, mapsEl, status, t, timeline, toolbar, traceEl, varsEl, vscode } from './dom.js';
 import { findMissed } from './find.js';
@@ -50,6 +51,8 @@ window.addEventListener('message', (event) => {
   } else if (msg.type === 'debugger') {
     showMissingDebugger(msg.missing);
     return;
+  } else if (msg.type === 'controls') {
+    setControls(msg);
   } else if (msg.type === 'waiting') {
     renderAsk(msg);
     return;
@@ -102,6 +105,7 @@ export function gotoStep(step) {
 function updateChrome() {
   empty.hidden = Boolean(current);
   emptyTitle.textContent = EMPTY_TITLE[session];
+  renderControls();
   toolbar.hidden = !current;
   endedBadge.hidden = session !== 'ended';
 

@@ -4,6 +4,7 @@
 
 ### Novo
 
+- **Próxima linha**, **Entrar na função** e **Rodar devagar:** o programa anda pelo painel, um passo por clique ou sozinho, com tempo para ler.
 - Variáveis simples aparecem como caixas, com o nome, o valor e o tipo em palavras simples.
 - **Tela do programa:** o que o programa escreveu aparece no painel, com a parte nova marcada, e o painel avisa quando o programa está esperando você digitar.
 - Salvar imagem, GIF e sessão, comparar e buscar ficam em **Mais opções**, para o painel começar mais limpo.

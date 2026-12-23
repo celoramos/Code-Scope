@@ -33,7 +33,7 @@ export class ScopeController implements vscode.Disposable {
   private revealPending = false;
   /** Sessão salva ao lado da atual, depois de "Comparar". */
   private compared?: SessionSummary;
-  /** A tela do programa e o input(). */
+  /** Os botões de andar, a tela do programa e o input(). */
   readonly runner: ProgramRunner;
   /** Classes dos outros arquivos do programa, lidas uma vez por sessão de debug. */
   private readonly declarations = new ProjectDeclarations((file) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))?.uri.fsPath);
@@ -76,13 +76,16 @@ export class ScopeController implements vscode.Disposable {
       vscode.commands.registerCommand('codeScope.present', () => this.view.openPresentation()),
       vscode.commands.registerCommand('codeScope.openSession', () => this.openSession(false)),
       vscode.commands.registerCommand('codeScope.compareSession', () => this.openSession(true)),
-      vscode.commands.registerCommand('codeScope.clearHistory', () => {
-        this.history.clear();
-        this.view.post({ type: 'reset' });
-        // Sem passos e com a sessão encerrada, o painel diria que o programa não parou.
-        this.setState(this.state === 'ended' ? 'idle' : this.state);
-      }),
+      vscode.commands.registerCommand('codeScope.clearHistory', () => this.clearHistory()),
     );
+  }
+
+  private clearHistory() {
+    this.history.clear();
+    this.view.post({ type: 'reset' });
+    // Sem passos e com a sessão encerrada, o painel diria que o programa não parou.
+    this.setState(this.state === 'ended' ? 'idle' : this.state);
+    this.runner.cleared();
   }
 
   private async onSessionStart(session: vscode.DebugSession) {
@@ -160,6 +163,7 @@ export class ScopeController implements vscode.Disposable {
         this.sendSettings();
         this.sendMissingDebugger();
         this.view.post({ type: 'session', state: this.state });
+        this.runner.resend();
         this.showCurrent();
         break;
       case 'back':
@@ -243,7 +247,9 @@ export class ScopeController implements vscode.Disposable {
     const step = this.history.current();
     if (!step) return;
     const compare = this.compared && { current: summarizeSession(this.history.all()), saved: this.compared };
-    this.view.post({ type: 'render', frame: { ...makeFrame(step, readSettings().frame), ...(compare ? { compare } : {}) } });
+    const frame = makeFrame(step, readSettings().frame);
+    this.view.post({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });
+    this.runner.shown(frame);
   }
 
   dispose() {

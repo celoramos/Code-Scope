@@ -1,5 +1,18 @@
 /* ---------- Rodar e andar ---------- */
 
+/* Fica à vista com o painel rolado: é o botão de todo passo. */
+.controls {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cs-space-1);
+  margin: 0 calc(-1 * var(--cs-space-3)) var(--cs-space-2);
+  padding: var(--cs-space-1) var(--cs-space-3) var(--cs-space-2);
+  background: var(--cs-bg);
+}
+
 /* 32px: um degrau acima dos botões do editor, porque este é o que quem está começando procura. */
 .run-button {
   display: inline-flex;
@@ -45,4 +58,14 @@ body.vscode-high-contrast-light .run-button {
   width: 14px;
   height: 14px;
   fill: currentColor;
+}
+
+/* O mesmo botão mostra o desenho do que ele faz agora. */
+.run-button .icon-pause,
+.run-button.is-on .icon-play {
+  display: none;
+}
+
+.run-button.is-on .icon-pause {
+  display: block;
 }

@@ -46,6 +46,8 @@ export interface Frame {
   kinds: Record<string, VarKind>;
   /** A tela do programa até este passo; sem nada escrito, não existe. */
   output?: OutputView;
+  /** Função do arquivo que a próxima linha chama: o painel oferece entrar. */
+  enters?: string;
   /** O programa terminou a partir deste passo. */
   finished?: true;
   /** Variáveis que escondem outra de mesmo nome, com o valor da escondida. */
@@ -155,6 +157,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     graphs: graphViews(snapshot),
     kinds: variableKinds(snapshot),
     output: outputView(step.past),
+    enters: snapshot.finished ? undefined : snapshot.enters,
     ...(snapshot.finished ? { finished: true as const } : {}),
     shadows: shadows(snapshot),
     stats: algorithmStats(step.past),

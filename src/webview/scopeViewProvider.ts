@@ -12,6 +12,8 @@ export type ToWebview =
   | { type: 'settings'; animationSpeed: AnimationSpeed }
   | { type: 'reset' }
   | { type: 'error'; text: string }
+  /** O que os botões de andar podem fazer agora. */
+  | { type: 'controls'; live: boolean; playing: boolean }
   /** O programa está parado esperando alguém digitar. */
   | { type: 'waiting'; on: boolean; question?: string; canType?: boolean }
   /** Saída que chegou depois da parada: só a tela do programa muda. */
@@ -27,6 +29,11 @@ export type FromWebview =
   | { type: 'back' }
   | { type: 'forward' }
   | { type: 'goto'; step: number }
+  /** Próxima linha: no histórico, enquanto houver passo à frente; depois, no programa. */
+  | { type: 'next' }
+  | { type: 'step-into' }
+  /** Liga e desliga o andar sozinho. */
+  | { type: 'play' }
   /** A resposta para o programa que espera alguém digitar. */
   | { type: 'type'; text: string }
   /** Depois do palpite, o foco volta ao editor para o F10 funcionar. */

@@ -1,15 +1,107 @@
 import * as assert from 'node:assert/strict';
 import { InputWatch } from '../src/core/inputWatch';
+import { Player, readingTime } from '../src/core/player';
 import { ProgramOutput } from '../src/core/programOutput';
 import { ProgramPhase } from '../src/core/programPhase';
 import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../src/model/frame';
 import { History } from '../src/model/history';
 import type { Snapshot } from '../src/model/snapshot';
+import { run } from './gdb';
 
 /*
  * "Ver rodando": um clique no lugar de breakpoint, F5 e F10. Quem está no primeiro dia não sabe
  * o que é um breakpoint, e o painel não pode depender disso para mostrar alguma coisa.
  */
+
+describe('ver rodando: play devagar', () => {
+  function setup(answers: boolean[] = []) {
+    const log: string[] = [];
+    let timer: { fn: () => void; ms: number } | undefined;
+    const player = new Player({
+      advance: () => {
+        log.push('anda');
+        return answers.shift() ?? true;
+      },
+      changed: (playing) => log.push(playing ? 'tocando' : 'parado'),
+      wait: (fn, ms) => {
+        const mine = { fn, ms };
+        timer = mine;
+        return () => {
+          if (timer === mine) timer = undefined;
+        };
+      },
+    });
+    const tick = () => {
+      const t = timer;
+      timer = undefined;
+      t?.fn();
+      return t?.ms;
+    };
+    return { log, player, tick, waiting: () => timer !== undefined };
+  }
+
+  it('anda na hora do clique e depois espera a pessoa ler cada passo', () => {
+    const { log, player, tick } = setup();
+    player.toggle();
+    assert.deepEqual(log, ['tocando', 'anda']);
+    player.shown(3000);
+    assert.equal(tick(), 3000);
+    assert.deepEqual(log, ['tocando', 'anda', 'anda']);
+  });
+
+  it('não pede outro passo enquanto o anterior não aparece', () => {
+    const { player, waiting } = setup();
+    player.toggle();
+    assert.equal(waiting(), false);
+  });
+
+  it('pausar cancela o passo que ia vir', () => {
+    const { log, player, tick } = setup();
+    player.toggle();
+    player.shown(3000);
+    player.toggle();
+    assert.equal(tick(), undefined);
+    assert.deepEqual(log, ['tocando', 'anda', 'parado']);
+  });
+
+  it('para sozinho quando não há mais para onde ir', () => {
+    const { log, player, tick } = setup([true, false]);
+    player.toggle();
+    player.shown(1000);
+    tick();
+    assert.deepEqual(log, ['tocando', 'anda', 'anda', 'parado']);
+    assert.equal(player.playing, false);
+  });
+
+  it('um passo mostrado com o play desligado não liga nada', () => {
+    const { log, player, waiting } = setup();
+    player.shown(1000);
+    player.stop();
+    assert.equal(waiting(), false);
+    assert.deepEqual(log, []);
+  });
+
+  it('o passo que já está esperando recomeça a contar quando outro aparece', () => {
+    const { log, player, tick } = setup();
+    player.toggle();
+    player.shown(1000);
+    player.shown(2000);
+    assert.equal(tick(), 2000);
+    assert.deepEqual(log, ['tocando', 'anda', 'anda']);
+  });
+
+  it('o tempo cresce com o texto, com piso e teto, e segue a velocidade das animações', () => {
+    const short = readingTime(['i foi de 0 para 1.'], 'normal');
+    const long = readingTime(['x'.repeat(120)], 'normal');
+    assert.ok(short >= 1500 && short < long, `${short} ${long}`);
+    assert.equal(readingTime([''], 'normal'), 1500);
+    assert.equal(readingTime(['x'.repeat(5000)], 'normal'), 7000);
+    assert.equal(readingTime(['x'.repeat(5000)], 'slow'), 14000);
+    assert.equal(readingTime(['x'.repeat(5000)], 'fast'), 3500);
+    // Sem animação não quer dizer sem tempo para ler.
+    assert.equal(readingTime(['x'.repeat(5000)], 'off'), 7000);
+  });
+});
 
 describe('ver rodando: a tela do programa', () => {
   it('junta os pedaços que o debugger manda e entrega uma vez só', () => {
@@ -166,5 +258,18 @@ describe('ver rodando: o passo final', () => {
     assert.equal(frame.finished, true);
     assert.equal(frame.explanation.at(-1), 'O programa seguiu da linha 2 até o fim e terminou.');
     assert.equal(lastFrame(steps, 'en').explanation.at(-1), 'The program went on from line 2 to the end and finished.');
+  });
+
+  it('o passo diz em que função dá para entrar', () => {
+    assert.equal(lastFrame([snap({ enters: 'soma' })]).enters, 'soma');
+    // O programa já passou dali: não há mais onde entrar.
+    assert.equal(lastFrame([snap({ enters: 'soma', finished: {} })]).enters, undefined);
+  });
+
+  it('a coleta anota a função do arquivo que a linha chama', async () => {
+    const source = 'int dobro(int n) {\n  return n * 2;\n}\nint main() {\n  int x = dobro(3);\n  return 0;\n}\n';
+    const [a, b] = await run(source, [[{ fn: 'main', line: 5, vars: { x: ['int', '0'] } }], [{ fn: 'main', line: 6, vars: { x: ['int', '6'] } }]]);
+    assert.equal(a.enters, 'dobro');
+    assert.equal(b.enters, undefined);
   });
 });

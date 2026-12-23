@@ -5,6 +5,7 @@ import { evaluateCondition, type HeaderRun } from '../debug/conditionEval';
 import { readExceptionInfo, type ExceptionInfoBody } from '../debug/exceptionFilters';
 import { parseAnnotations } from '../model/annotations';
 import { blockOf, breaksOut, headerAt, inCatch } from '../model/block';
+import { ownCall } from '../model/callee';
 import { commandAt } from '../model/command';
 import { callChanges } from '../model/calls';
 import { parseClasses } from '../model/classes';
@@ -144,6 +145,8 @@ export async function collectStep(session: Session, threadId: number | undefined
   }
   if (opts.reason === 'breakpoint' && opts.previous) snap.jumped = true;
   if (opts.reason === 'exception') snap.exception = await readException(session, thread);
+  const enters = source && !snap.exception ? ownCall(snap.code, source.text, collected.adapter.id === 'python') : undefined;
+  if (enters) snap.enters = enters;
   const syntax = conditionSyntax(collected.adapter.id);
   const column = collected.raw.frame.column;
   const line = source?.lines[snap.line - 1];

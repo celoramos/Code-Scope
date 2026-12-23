@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import { ownCall } from '../src/model/callee';
 import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../src/model/frame';
 import { History } from '../src/model/history';
 import { readsInput } from '../src/model/input';
@@ -143,5 +144,33 @@ describe('primeiro dia: a tela do programa', () => {
     assert.equal(view?.hidden, 20);
     assert.equal(view?.before.split('\n')[0], 'linha 20');
     assert.equal(view?.fresh, 'linha 59\n');
+  });
+});
+
+describe('primeiro dia: entrar na função que a linha chama', () => {
+  const python = 'def soma(a, b):\n    return a + b\n\nclass Conta:\n    def __init__(self):\n        self.x = 1\n    def deposita(self, v):\n        self.x += v\n\nprint(soma(1, 2))\n';
+
+  it('Python: função, método e classe do próprio arquivo', () => {
+    assert.equal(ownCall('print(soma(1, 2))', python, true), 'soma');
+    assert.equal(ownCall('c.deposita(3)', python, true), 'deposita');
+    assert.equal(ownCall('c = Conta()', python, true), 'Conta');
+  });
+
+  it('não oferece entrar no que é da linguagem, no texto, no comentário nem na própria def', () => {
+    assert.equal(ownCall('print("soma(1, 2)")', python, true), undefined);
+    assert.equal(ownCall('x = len(v)  # soma(1)', python, true), undefined);
+    assert.equal(ownCall('def soma(a, b):', python, true), undefined);
+    assert.equal(ownCall('f = soma', python, true), undefined);
+  });
+
+  it('Java, C e JavaScript', () => {
+    const java = 'class A {\n  static int dobro(int n) {\n    return n * 2;\n  }\n  public static void main(String[] args) {\n    int x = dobro(3);\n    System.out.println(x);\n  }\n}\n';
+    assert.equal(ownCall('int x = dobro(3);', java, false), 'dobro');
+    assert.equal(ownCall('System.out.println(x);', java, false), undefined);
+    const js = 'const dobro = (n) => {\n  return n * 2;\n};\nfunction ola() {\n}\nconst triplo = (n) => n * 3;\n';
+    assert.equal(ownCall('const x = dobro(3);', js, false), 'dobro');
+    assert.equal(ownCall('ola();', js, false), 'ola');
+    assert.equal(ownCall('triplo(2);', js, false), 'triplo');
+    assert.equal(ownCall('function ola() {', js, false), undefined);
   });
 });
