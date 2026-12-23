@@ -23,7 +23,9 @@ import { mutationNotes } from './mutation';
 import { setNotes } from './sets';
 import { samenessNotes } from './sameness';
 import { answers, predictionFor, type Prediction } from './predict';
+import { inputNote } from './input';
 import { variableKinds, type VarKind } from './kinds';
+import { outputView, type OutputView } from './output';
 import { variableNames } from './declared';
 import { scopeNotes, shadowChanges, shadows } from './scope';
 import { traceTable, type TraceTable } from './trace';
@@ -42,6 +44,10 @@ export interface Frame {
   calls: CallChange[];
   /** Número, texto, verdadeiro ou falso...: o tipo de cada variável simples. */
   kinds: Record<string, VarKind>;
+  /** A tela do programa até este passo; sem nada escrito, não existe. */
+  output?: OutputView;
+  /** O programa terminou a partir deste passo. */
+  finished?: true;
   /** Variáveis que escondem outra de mesmo nome, com o valor da escondida. */
   shadows: Record<string, string>;
   /** Dicionários que são grafos (lista de adjacência), com o estado da busca. */
@@ -135,6 +141,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     };
     explanation = explainLine({ prev, snapshot, changes, executed, error, notes: note, ran }, options.language);
   }
+  if (options.beginnerMode && snapshot.finished) explanation.push(MESSAGES[options.language].finished(snapshot.line));
   return {
     snapshot,
     executed,
@@ -147,6 +154,8 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     answers: answers(snapshot),
     graphs: graphViews(snapshot),
     kinds: variableKinds(snapshot),
+    output: outputView(step.past),
+    ...(snapshot.finished ? { finished: true as const } : {}),
     shadows: shadows(snapshot),
     stats: algorithmStats(step.past),
     heapDelta: switched ? { added: [], fields: {} } : heapDelta(prev, snapshot),
@@ -205,6 +214,7 @@ function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: L
       ...notes,
       ...heapNotes,
       peekNote(executed?.code, snapshot, changes, language),
+      executed && inputNote(prev, snapshot, language),
       returnNote(snapshot, prev, language),
       explainFlow(executed && { ...executed, block: prev?.block, here: prev?.here, breaks: prev?.breaks }, snapshot, language, prev?.condition?.result),
       rangeNote(prev, snapshot, language),

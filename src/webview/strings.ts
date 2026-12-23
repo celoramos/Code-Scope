@@ -10,6 +10,10 @@ export interface PanelStrings {
     emptyIdle: string;
     /** Passos da tela inicial; podem ter <kbd>. */
     emptySteps: [string, string, string];
+    screen: string;
+    askTitle: string;
+    askSend: string;
+    askTerminal: string;
     history: string;
     previous: string;
     previousTitle: string;
@@ -47,6 +51,9 @@ export interface PanelStrings {
     | 'idle'
     | 'running'
     | 'ended'
+    | 'screenHidden'
+    | 'screenHidden1'
+    | 'askAnswer'
     | 'kindInteger'
     | 'kindDecimal'
     | 'kindNumber'
@@ -55,6 +62,7 @@ export interface PanelStrings {
     | 'kindBoolean'
     | 'kindNone'
     | 'kindFunction'
+    | 'lastLine'
     | 'step'
     | 'noArrays'
     | 'executed'
@@ -211,6 +219,10 @@ const pt: PanelStrings = {
       'Inicie o debug com <kbd>F5</kbd>.',
       'Avance linha a linha com <kbd>F10</kbd>.',
     ],
+    screen: 'Tela do programa',
+    askTitle: 'O programa está esperando você digitar',
+    askSend: 'Enviar',
+    askTerminal: 'Clique no terminal, embaixo do código, escreva a resposta e aperte Enter.',
     history: 'Histórico de passos',
     previous: 'Passo anterior',
     previousTitle: 'Passo anterior (seta esquerda)',
@@ -248,6 +260,9 @@ const pt: PanelStrings = {
     idle: 'Pronto para visualizar',
     running: 'Aguardando um breakpoint',
     ended: 'O programa terminou sem parar. Coloque um breakpoint e rode de novo.',
+    screenHidden: 'As {0} linhas mais antigas não aparecem.',
+    screenHidden1: 'A linha mais antiga não aparece.',
+    askAnswer: 'Sua resposta',
     kindInteger: 'inteiro',
     kindDecimal: 'decimal',
     kindNumber: 'número',
@@ -256,6 +271,7 @@ const pt: PanelStrings = {
     kindBoolean: 'verdadeiro ou falso',
     kindNone: 'vazio',
     kindFunction: 'função',
+    lastLine: 'Última',
     step: 'Passo {0} de {1}',
     noArrays: 'Nenhuma variável para desenhar neste ponto.',
     executed: 'Executou',
@@ -411,6 +427,10 @@ const en: PanelStrings = {
       'Start debugging with <kbd>F5</kbd>.',
       'Step line by line with <kbd>F10</kbd>.',
     ],
+    screen: 'Program screen',
+    askTitle: 'The program is waiting for you to type',
+    askSend: 'Send',
+    askTerminal: 'Click the terminal below the code, type your answer and press Enter.',
     history: 'Step history',
     previous: 'Previous step',
     previousTitle: 'Previous step (left arrow)',
@@ -448,6 +468,9 @@ const en: PanelStrings = {
     idle: 'Ready to visualize',
     running: 'Waiting for a breakpoint',
     ended: 'The program finished without stopping. Set a breakpoint and run it again.',
+    screenHidden: 'The {0} oldest lines are not shown.',
+    screenHidden1: 'The oldest line is not shown.',
+    askAnswer: 'Your answer',
     kindInteger: 'whole number',
     kindDecimal: 'decimal',
     kindNumber: 'number',
@@ -456,6 +479,7 @@ const en: PanelStrings = {
     kindBoolean: 'true or false',
     kindNone: 'empty',
     kindFunction: 'function',
+    lastLine: 'Last',
     step: 'Step {0} of {1}',
     noArrays: 'Nothing to draw at this point.',
     executed: 'Ran',

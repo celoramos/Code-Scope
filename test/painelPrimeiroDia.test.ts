@@ -1,10 +1,12 @@
 import * as assert from 'node:assert/strict';
 import type { Snapshot } from '../src/model/snapshot';
-import { openPanel, texts } from './panel';
+import { openPanel, texts, visible } from './panel';
 
 /* O painel do primeiro dia: variáveis em caixas, a tela do programa e só o essencial à vista. */
 
 const snap = (over: Partial<Snapshot>): Snapshot => ({ line: 1, file: '/p/ola.py', arrays: [], pointers: [], ...over });
+// Os objetos vêm do jsdom, que tem os próprios Object e Array.
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
 const text = (doc: Document, id: string) => doc.getElementById(id)?.textContent?.trim();
 
 describe('painel: variáveis em caixas', () => {
@@ -24,6 +26,65 @@ describe('painel: variáveis em caixas', () => {
     stop(snap({ line: 3, pointers: [{ name: 'idade', value: 19 }] }));
     assert.equal(doc.querySelector('.var')?.className, 'var is-changed');
     assert.deepEqual(texts(doc, '.var-kind'), ['whole number']);
+  });
+});
+
+describe('painel: a tela do programa', () => {
+  it('só aparece depois que o programa escreve, com o texto novo marcado', () => {
+    const { doc, stop } = openPanel();
+    stop(snap({}));
+    assert.equal(visible(doc, 'screen'), false);
+    stop(snap({ line: 2, printed: 'Oi\n' }));
+    stop(snap({ line: 3, printed: 'Tudo <b>bem</b>?\n' }));
+    assert.equal(visible(doc, 'screen'), true);
+    assert.equal(doc.getElementById('screen-text')?.textContent, 'Oi\nTudo <b>bem</b>?\n');
+    assert.deepEqual(texts(doc, '#screen-text .is-fresh'), ['Tudo <b>bem</b>?\n']);
+    assert.equal(visible(doc, 'screen-hidden'), false);
+  });
+
+  it('o que chega depois da parada entra na tela sem redesenhar o passo', () => {
+    const { doc, stop, post } = openPanel();
+    stop(snap({}));
+    const row = doc.querySelector('.code-line');
+    post({ type: 'output', output: { before: '', fresh: 'tarde\n', hidden: 3 } });
+    assert.equal(doc.getElementById('screen-text')?.textContent, 'tarde\n');
+    assert.match(text(doc, 'screen-hidden') ?? '', /3 linhas/);
+    assert.equal(doc.querySelector('.code-line'), row);
+  });
+});
+
+describe('painel: o programa espera a pessoa digitar', () => {
+  it('mostra a pergunta do programa e manda a resposta', () => {
+    const { doc, post, sent, stop } = openPanel();
+    stop(snap({ code: 'nome = input("Qual é o seu nome? ")' }));
+    assert.equal(visible(doc, 'ask'), false);
+    post({ type: 'waiting', on: true, question: 'Qual é o seu nome?', canType: true });
+    assert.equal(visible(doc, 'ask'), true);
+    assert.match(text(doc, 'ask-title') ?? '', /esperando você digitar/);
+    assert.equal(doc.querySelector('label[for="ask-input"]')?.textContent, 'Qual é o seu nome?');
+    const input = doc.getElementById('ask-input') as HTMLInputElement;
+    input.value = 'Ana';
+    (doc.getElementById('ask-form') as HTMLFormElement).requestSubmit();
+    assert.deepEqual(plain(sent.at(-1)), { type: 'type', text: 'Ana' });
+    assert.equal(input.value, '');
+    assert.equal(visible(doc, 'ask'), false);
+  });
+
+  it('sem terminal reconhecido, manda digitar no terminal em vez de mostrar um campo que não funciona', () => {
+    const { doc, post, stop } = openPanel();
+    stop(snap({}));
+    post({ type: 'waiting', on: true, canType: false });
+    assert.equal(visible(doc, 'ask-form'), false);
+    assert.match(text(doc, 'ask-terminal') ?? '', /terminal/);
+  });
+
+  it('o passo seguinte tira a pergunta', () => {
+    const { doc, post, stop } = openPanel();
+    stop(snap({}));
+    post({ type: 'waiting', on: true, canType: true });
+    assert.equal(doc.querySelector('label[for="ask-input"]')?.textContent, 'Sua resposta');
+    stop(snap({ line: 2 }));
+    assert.equal(visible(doc, 'ask'), false);
   });
 });
 

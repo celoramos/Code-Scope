@@ -45,7 +45,12 @@ export interface Messages {
   ranYield: string;
   ranStrict: string;
   ranAnnotation(name: string, type: string): string;
+  /** O último passo: o programa não parou mais. */
+  finished(line: number): string;
   ranPrint: string;
+  printed(text: string): string;
+  /** Número lido do teclado como texto, e o que o transforma em número. */
+  typedNumber(value: string, toNumber: string): string;
   ranCall(name: string): string;
   ranAwait(name: string): string;
   ranBuilding: string;
@@ -291,7 +296,10 @@ const pt: Messages = {
   ranYield: 'O yield entregou um valor, e quem pediu já quis o próximo: a função continua de onde tinha pausado.',
   ranStrict: "'use strict' liga o modo estrito: o JavaScript passa a acusar erros que deixaria passar, como usar uma variável que não foi criada.",
   ranAnnotation: (name, type) => `${name}: ${type} só anota o tipo. Nenhum valor foi guardado.`,
+  finished: (line) => `O programa seguiu da linha ${line} até o fim e terminou.`,
   ranPrint: 'A linha escreveu na tela. Nenhuma variável mudou.',
+  printed: (text) => `A linha escreveu na tela: ${text}`,
+  typedNumber: (value, toNumber) => `O que a pessoa digita chega como texto, mesmo quando é um número: ${value} tem aspas e não entra em conta. Para virar número, use ${toNumber}.`,
   ranCall: (name) => `${name}(...) rodou inteira, e nenhuma variável do painel mudou.`,
   ranAwait: (name) => `O await esperou ${name}(...) terminar, e nenhuma variável do painel mudou.`,
   ranBuilding: 'A linha ainda está montando a lista: ela pega os itens um por vez.',
@@ -555,7 +563,10 @@ const en: Messages = {
   ranYield: 'The yield handed over a value, and the next one was already requested: the function continues from where it had paused.',
   ranStrict: "'use strict' turns on strict mode: JavaScript now reports errors it would let pass, such as using a variable that was never created.",
   ranAnnotation: (name, type) => `${name}: ${type} only notes the type. No value was stored.`,
+  finished: (line) => `The program went on from line ${line} to the end and finished.`,
   ranPrint: 'The line wrote to the screen. No variable changed.',
+  printed: (text) => `The line wrote to the screen: ${text}`,
+  typedNumber: (value, toNumber) => `Whatever is typed arrives as text, even when it is a number: ${value} has quotes and cannot be used in math. To turn it into a number, use ${toNumber}.`,
   ranCall: (name) => `${name}(...) ran entirely, and no variable in the panel changed.`,
   ranAwait: (name) => `The await waited for ${name}(...) to finish, and no variable in the panel changed.`,
   ranBuilding: 'The line is still building the list: it takes the items one at a time.',

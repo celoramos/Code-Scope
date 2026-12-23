@@ -11,12 +11,13 @@ import { current } from './state.js';
  * a linha marcada no editor, e é a linha anterior que causou as mudanças.
  * @param {LineRef | undefined} executed
  * @param {LineRef} next
+ * @param {boolean} [finished] o programa seguiu até o fim: não há próxima linha
  */
-export function renderCode(executed, next) {
+export function renderCode(executed, next, finished = false) {
   /** @type {HTMLElement[]} */
   const rows = [];
   if (executed) rows.push(...codeRow(t('executed'), executed, 'is-executed'));
-  rows.push(...codeRow(t('nextLine'), next, 'is-next'));
+  rows.push(...codeRow(finished ? t('lastLine') : t('nextLine'), next, finished ? 'is-executed' : 'is-next'));
   codeEl.replaceChildren(...rows);
 }
 

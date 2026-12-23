@@ -100,6 +100,18 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
       </section>
     </header>
 
+    <section id="ask" class="ask" aria-labelledby="ask-title" aria-live="polite" hidden>
+      <h2 id="ask-title" class="ask-title">${t.askTitle}</h2>
+      <form id="ask-form" hidden>
+        <label id="ask-question" class="ask-question" for="ask-input"></label>
+        <div class="ask-row">
+          <input id="ask-input" class="predict-input" type="text" autocomplete="off" spellcheck="false">
+          <button class="run-button is-main" type="submit">${t.askSend}</button>
+        </div>
+      </form>
+      <p id="ask-terminal" class="ask-terminal" hidden>${t.askTerminal}</p>
+    </section>
+
     <p id="status" class="status" role="status" aria-live="polite"></p>
     <section id="exercise" class="exercise" aria-label="${t.exercise}" hidden>
       <h2 id="exercise-title" class="exercise-title"></h2>
@@ -136,6 +148,11 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
     </section>
     <section id="call-tree" class="arrays heap" aria-label="${t.callTree}" hidden></section>
     <ul id="vars" class="vars" aria-label="${t.variables}"></ul>
+    <section id="screen" class="screen" aria-labelledby="screen-title" hidden>
+      <h3 id="screen-title" class="screen-title">${t.screen}</h3>
+      <p id="screen-hidden" class="screen-hidden" hidden></p>
+      <pre id="screen-text" class="screen-text" tabindex="0" role="group" aria-labelledby="screen-title"></pre>
+    </section>
     <p id="stats" class="stats" hidden></p>
     <details id="cost" class="cost" hidden>
       <summary id="cost-title"></summary>

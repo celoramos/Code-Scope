@@ -13,6 +13,7 @@ import { renderDetails, renderExercise, renderNotes } from './lesson.js';
 import { renderMaps } from './maps.js';
 import { checkGuess, renderPredict } from './predict.js';
 import { blocks, current, pointerColor, rendered, setCurrent } from './state.js';
+import { renderAsk, renderScreen } from './screen.js';
 import { renderTrace } from './trace.js';
 import { renderVars } from './vars.js';
 /** @typedef {import('./types.js').Frame} Frame */
@@ -48,6 +49,12 @@ window.addEventListener('message', (event) => {
     return;
   } else if (msg.type === 'debugger') {
     showMissingDebugger(msg.missing);
+    return;
+  } else if (msg.type === 'waiting') {
+    renderAsk(msg);
+    return;
+  } else if (msg.type === 'output') {
+    renderScreen(msg.output);
     return;
   } else if (msg.type === 'find-miss') {
     findMissed(msg.query);
@@ -116,6 +123,8 @@ function reset() {
   varsEl.replaceChildren();
   explanationEl.replaceChildren();
   codeEl.replaceChildren();
+  renderScreen(undefined);
+  renderAsk({ on: false });
 }
 
 /** @param {Frame} frame */
@@ -137,7 +146,7 @@ function render(frame) {
   forwardBtn.disabled = frame.step >= frame.total;
   liveBtn.hidden = frame.step >= frame.total;
   fileEl.textContent = basename(s.file);
-  renderCode(frame.executed, { line: s.line, code: s.code });
+  renderCode(frame.executed, { line: s.line, code: s.code }, frame.finished);
   renderCondition(s.condition);
   renderPredict(frame, checkGuess(frame));
 
@@ -156,6 +165,8 @@ function render(frame) {
   renderCalls(s.calls ?? [], frame.calls ?? [], s.callsBelow);
   renderCallTree(frame.callTree);
   renderVars(s.pointers, s.scalars ?? [], frame.changes, arrowNames, frame.shadows, frame.kinds);
+  renderScreen(frame.output);
+  renderAsk({ on: false });
   renderTrace(frame.trace, frame.step);
 
   // Dois nomes para o mesmo array (b = a): um desenho só, com os dois nomes.

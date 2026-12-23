@@ -1,0 +1,78 @@
+/* ---------- Tela do programa ---------- */
+
+.screen {
+  margin: 0 0 var(--cs-space-3);
+}
+
+.screen-title {
+  margin: 0 0 var(--cs-space-1);
+  color: var(--cs-muted);
+  font-size: var(--cs-small);
+  font-weight: 400;
+}
+
+/* As cores do terminal do tema: é o mesmo texto que está lá embaixo. */
+.screen-text {
+  max-height: 12em;
+  margin: 0;
+  padding: var(--cs-space-2);
+  overflow: auto;
+  border: 1px solid var(--cs-line);
+  border-radius: var(--cs-radius-sm);
+  background: var(--vscode-terminal-background, var(--vscode-editor-background));
+  color: var(--vscode-terminal-foreground, var(--cs-fg));
+  font-family: var(--cs-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* O que a linha que acabou de rodar escreveu. */
+.screen-text .is-fresh {
+  background: var(--cs-change-bg);
+  color: var(--cs-fg);
+  box-shadow: inset 2px 0 0 var(--cs-change);
+  animation: cs-flash var(--cs-flash) var(--cs-ease);
+}
+
+.screen-hidden {
+  margin: 0 0 var(--cs-space-1);
+  color: var(--cs-muted);
+  font-size: var(--cs-small);
+}
+
+/* ---------- O programa espera alguém digitar ---------- */
+
+.ask {
+  margin: 0 0 var(--cs-space-3);
+  padding: var(--cs-space-2) var(--cs-space-3);
+  border: 1px solid var(--cs-active);
+  border-radius: var(--cs-radius);
+  background: var(--cs-surface);
+}
+
+.ask-title {
+  margin: 0 0 var(--cs-space-1);
+  font-size: 1em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.ask-question {
+  display: block;
+  margin-bottom: var(--cs-space-1);
+  font-family: var(--cs-mono);
+  overflow-wrap: anywhere;
+}
+
+.ask-row {
+  display: flex;
+  gap: var(--cs-space-1);
+}
+
+.ask-row .predict-input {
+  min-height: 32px;
+}
+
+.ask-terminal {
+  margin: 0;
+}

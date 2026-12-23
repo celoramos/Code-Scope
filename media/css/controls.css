@@ -1,0 +1,48 @@
+/* ---------- Rodar e andar ---------- */
+
+/* 32px: um degrau acima dos botões do editor, porque este é o que quem está começando procura. */
+.run-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cs-space-1);
+  min-height: 32px;
+  padding: 0 var(--cs-space-3);
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: var(--cs-radius-sm);
+  background: var(--vscode-button-secondaryBackground, var(--cs-cell-bg));
+  color: var(--vscode-button-secondaryForeground, var(--cs-fg));
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.run-button:hover {
+  background: var(--vscode-button-secondaryHoverBackground, var(--cs-line));
+}
+
+.run-button.is-main {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.run-button.is-main:hover {
+  background: var(--vscode-button-hoverBackground, var(--vscode-button-background));
+}
+
+.run-button:active {
+  transform: translateY(1px);
+}
+
+/* No alto contraste o fundo some: a borda do tema desenha o botão. */
+body.vscode-high-contrast .run-button,
+body.vscode-high-contrast-light .run-button {
+  border-color: var(--vscode-contrastBorder, var(--cs-fg));
+}
+
+.run-button svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}

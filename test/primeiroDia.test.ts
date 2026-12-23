@@ -1,7 +1,9 @@
 import * as assert from 'node:assert/strict';
 import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../src/model/frame';
 import { History } from '../src/model/history';
+import { readsInput } from '../src/model/input';
 import { variableKinds } from '../src/model/kinds';
+import { outputView } from '../src/model/output';
 import type { Snapshot } from '../src/model/snapshot';
 
 /*
@@ -75,5 +77,71 @@ describe('primeiro dia: o tipo de cada variável', () => {
 
   it('o quadro leva os tipos para o painel', () => {
     assert.deepEqual(frames([snap({ pointers: [{ name: 'idade', value: 18 }] })])[0].kinds, { idade: 'integer' });
+  });
+});
+
+describe('primeiro dia: ler do teclado', () => {
+  it('reconhece a linha que espera a pessoa digitar', () => {
+    const cases: [string, string, boolean][] = [
+      ['a.py', 'nome = input("Seu nome? ")', true],
+      ['a.py', 'idade = int(input())', true],
+      ['a.py', '# input() lê do teclado', false],
+      ['a.py', 'print("use input() aqui")', false],
+      ['a.py', 'meu_input(3)', false],
+      ['a.py', 'form.input(3)', false],
+      ['A.java', 'int idade = entrada.nextInt();', true],
+      ['A.java', 'String nome = scanner.nextLine();', true],
+      ['A.java', 'while (it.hasNext()) {', false],
+      ['a.c', 'scanf("%d", &idade);', true],
+      ['a.c', 'fgets(nome, 20, stdin);', true],
+      ['a.cpp', 'cin >> idade;', true],
+      ['a.cs', 'string nome = Console.ReadLine();', true],
+      ['a.go', 'fmt.Scanln(&idade)', true],
+      ['a.mjs', 'const nome = await leitor.question("Nome? ");', true],
+      ['a.js', 'const nome = prompt("Nome?");', true],
+    ];
+    for (const [file, code, expected] of cases) assert.equal(readsInput(code, file), expected, `${file}: ${code}`);
+  });
+
+  it('número digitado chega como texto, e o painel avisa como converter', () => {
+    const steps = (after: Partial<Snapshot>, code = 'idade = input("Idade? ")', file = '/p/a.py') => [snap({ file, code }), snap({ file, line: 2, code: 'x', ...after })];
+    assert.deepEqual(last(steps({ scalars: [{ name: 'idade', value: "'18'" }] })), [
+      "idade foi criada valendo '18'.",
+      "O que a pessoa digita chega como texto, mesmo quando é um número: '18' tem aspas e não entra em conta. Para virar número, use int(...).",
+    ]);
+    assert.match(last(steps({ scalars: [{ name: 'idade', value: "'18'" }] }), 'en')?.[1] ?? '', /arrives as text.*use int\(\.\.\.\)/);
+    assert.match(last(steps({ scalars: [{ name: 'idade', value: '"18"' }] }, 'const idade = await leitor.question("?");', '/p/a.mjs'))?.[1] ?? '', /use Number\(\.\.\.\)/);
+    assert.deepEqual(last(steps({ scalars: [{ name: 'nome', value: "'Ana'" }] })), ["nome foi criada valendo 'Ana'."]);
+    assert.deepEqual(last(steps({ pointers: [{ name: 'idade', value: 18 }] }, 'idade = int(input())')), ['idade foi criada valendo 18.']);
+  });
+});
+
+describe('primeiro dia: a tela do programa', () => {
+  it('a frase do print diz o que foi escrito', () => {
+    const steps = [snap({ code: 'print("Olá,", nome)' }), snap({ line: 2, code: 'x = 1', printed: 'Olá, Ana\n' })];
+    assert.deepEqual(last(steps), ['A linha escreveu na tela: Olá, Ana']);
+    assert.deepEqual(last(steps, 'en'), ['The line wrote to the screen: Olá, Ana']);
+  });
+
+  it('texto longo ou de várias linhas não vira frase: a tela mostra', () => {
+    const steps = (printed?: string) => [snap({ code: 'print(tabela)' }), snap({ line: 2, printed })];
+    assert.deepEqual(last(steps('a\nb\n')), ['A linha escreveu na tela. Nenhuma variável mudou.']);
+    assert.deepEqual(last(steps(`${'x'.repeat(90)}\n`)), ['A linha escreveu na tela. Nenhuma variável mudou.']);
+    assert.deepEqual(last(steps()), ['A linha escreveu na tela. Nenhuma variável mudou.']);
+  });
+
+  it('junta o que foi escrito até o passo e separa o que acabou de sair', () => {
+    const past = [snap({}), snap({ printed: 'Oi\n' }), snap({}), snap({ printed: 'Tudo bem?\n' })];
+    assert.deepEqual(outputView(past), { before: 'Oi\n', fresh: 'Tudo bem?\n', hidden: 0 });
+    assert.deepEqual(outputView(past.slice(0, 3)), { before: 'Oi\n', fresh: '', hidden: 0 });
+    assert.equal(outputView(past.slice(0, 1)), undefined);
+  });
+
+  it('guarda só as últimas linhas, e conta as que ficaram de fora', () => {
+    const past = Array.from({ length: 60 }, (_, k) => snap({ printed: `linha ${k}\n` }));
+    const view = outputView(past);
+    assert.equal(view?.hidden, 20);
+    assert.equal(view?.before.split('\n')[0], 'linha 20');
+    assert.equal(view?.fresh, 'linha 59\n');
   });
 });

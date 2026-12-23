@@ -144,6 +144,10 @@ export interface Snapshot {
   classes?: Record<string, ClassInfo>;
   /** O programa parou por um erro que ninguém tratou. */
   exception?: ExceptionInfo;
+  /** O que o programa escreveu na tela desde a parada anterior. */
+  printed?: string;
+  /** O programa seguiu daqui até o fim, sem parar de novo: o que ele ainda escreveu. */
+  finished?: { printed?: string };
   /** O programa parou num breakpoint: pode ter rodado muitas linhas desde o passo anterior. */
   jumped?: boolean;
   /** Paradas que o painel não leu: o F10 veio antes de a leitura terminar. */

@@ -3,10 +3,11 @@ import { readSettings, uiLanguage } from './config';
 import { missingDebugger } from './debuggers';
 import { collectStep, toSource, type Source, type Step } from './core/collectStep';
 import { registerPauseOnErrors } from './debug/pauseOnErrors';
-import { registerStopTracker } from './debug/trackerFactory';
+import { registerDebugTracker } from './debug/trackerFactory';
 import { makeFrame } from './model/frame';
 import { History } from './model/history';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
+import { ProgramRunner } from './programRunner';
 import { saveFile, type FromWebview, type ScopeViewProvider } from './webview/scopeViewProvider';
 import { StopSequence } from './core/stopSequence';
 import { ProjectDeclarations } from './projectDeclarations';
@@ -32,6 +33,8 @@ export class ScopeController implements vscode.Disposable {
   private revealPending = false;
   /** Sessão salva ao lado da atual, depois de "Comparar". */
   private compared?: SessionSummary;
+  /** A tela do programa e o input(). */
+  readonly runner: ProgramRunner;
   /** Classes dos outros arquivos do programa, lidas uma vez por sessão de debug. */
   private readonly declarations = new ProjectDeclarations((file) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))?.uri.fsPath);
 
@@ -39,14 +42,28 @@ export class ScopeController implements vscode.Disposable {
     private readonly view: ScopeViewProvider,
     private readonly log: vscode.LogOutputChannel,
   ) {
+    this.runner = new ProgramRunner({
+      history: this.history,
+      running: () => this.state === 'running',
+      post: (msg) => view.post(msg),
+      show: () => this.showCurrent(),
+    });
     this.disposables.push(
-      registerStopTracker((session, threadId, reason) => void this.onStopped(session, threadId, reason)),
+      this.runner,
+      registerDebugTracker({
+        stopped: (session, threadId, reason) => void this.onStopped(session, threadId, reason),
+        request: (command) => this.runner.request(command),
+        event: (name, exitCode) => this.runner.event(name, exitCode),
+        output: (category, text) => this.runner.printed(category, text),
+        terminal: (pid) => this.runner.openedTerminal(pid),
+      }),
       registerPauseOnErrors(() => readSettings().pauseOnErrors, log),
       view.onMessage((msg) => this.onMessage(msg)),
       vscode.debug.onDidStartDebugSession((s) => void this.onSessionStart(s)),
-      vscode.debug.onDidTerminateDebugSession(() => {
+      vscode.debug.onDidTerminateDebugSession((session) => {
         this.stops.reset();
         this.setState('ended');
+        this.runner.sessionEnded(session);
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (!e.affectsConfiguration('codeScope')) return;
@@ -76,6 +93,7 @@ export class ScopeController implements vscode.Disposable {
     this.declarations.clear();
     this.setState('running');
     this.view.post({ type: 'reset' });
+    this.runner.sessionStarted();
     // Abrir aqui não adianta: logo depois o VS Code troca a barra lateral para
     // "Run and Debug" e cobre o painel. Abre na primeira parada.
     this.revealPending = readSettings().revealOnDebug;
@@ -92,6 +110,7 @@ export class ScopeController implements vscode.Disposable {
 
   private async onStopped(session: vscode.DebugSession, threadId: number | undefined, reason?: string) {
     const gen = this.stops.start();
+    this.runner.stopped();
     const started = Date.now();
     try {
       let step: Step | undefined;
@@ -119,6 +138,7 @@ export class ScopeController implements vscode.Disposable {
       this.log.debug('locals', JSON.stringify(collected.raw.locals));
       this.log.debug('snapshot', JSON.stringify(collected.snapshot));
       this.lastRaw = collected.raw;
+      this.runner.beforeStep(collected.snapshot);
       this.history.push(collected.snapshot);
       this.showCurrent();
       await this.revealOnFirstStop();
@@ -127,11 +147,13 @@ export class ScopeController implements vscode.Disposable {
       this.log.error('falha ao ler variáveis', err instanceof Error ? err : String(err));
       this.view.post({ type: 'error', text: readError(uiLanguage(), err) });
     } finally {
+      if (this.stops.isCurrent(gen)) this.runner.readDone();
       this.stops.finish(gen);
     }
   }
 
   private onMessage(msg: FromWebview) {
+    if (this.runner.message(msg)) return;
     switch (msg.type) {
       case 'ready':
         // Painel aberto (ou reaberto) depois dos eventos: manda o estado atual.

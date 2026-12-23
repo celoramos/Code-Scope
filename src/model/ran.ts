@@ -2,6 +2,7 @@ import { callChanges } from './calls';
 import { splitTop } from './condition';
 import { MESSAGES, type Language, type Messages } from './messages';
 import { IDENT } from './names';
+import { shortOutput } from './output';
 import type { Snapshot } from './snapshot';
 
 /*
@@ -56,9 +57,15 @@ export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefi
     (python || !SCRIPT.test(next.file) ? undefined : scriptOnly(code, m)) ??
     (assigned && (swapped(assigned, next, m) ?? sameValue(assigned, next, m))) ??
     back ??
-    (PRINT.test(code) ? m.ranPrint : undefined) ??
+    (PRINT.test(code) ? printed(next, m) : undefined) ??
     called(code, m)
   );
+}
+
+/** O texto escrito cabe na frase quando é uma linha curta; o resto fica na tela do programa, no painel. */
+function printed(next: Snapshot, m: Messages): string {
+  const text = shortOutput(next.printed);
+  return text ? m.printed(text) : m.ranPrint;
 }
 
 /** O comando que rodou. undefined quando a linha tem mais de um e não se sabe qual. */

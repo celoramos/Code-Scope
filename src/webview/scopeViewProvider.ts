@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { uiLanguage, type AnimationSpeed } from '../config';
 import type { Frame } from '../model/frame';
+import type { OutputView } from '../model/output';
 import { panelHtml } from './html';
 import { fileSaved } from './strings';
 
@@ -11,6 +12,10 @@ export type ToWebview =
   | { type: 'settings'; animationSpeed: AnimationSpeed }
   | { type: 'reset' }
   | { type: 'error'; text: string }
+  /** O programa está parado esperando alguém digitar. */
+  | { type: 'waiting'; on: boolean; question?: string; canType?: boolean }
+  /** Saída que chegou depois da parada: só a tela do programa muda. */
+  | { type: 'output'; output?: OutputView }
   /** Nenhum passo combina com a busca. */
   | { type: 'find-miss'; query: string }
   /** O arquivo aberto precisa de um debugger que não está instalado. */
@@ -22,6 +27,8 @@ export type FromWebview =
   | { type: 'back' }
   | { type: 'forward' }
   | { type: 'goto'; step: number }
+  /** A resposta para o programa que espera alguém digitar. */
+  | { type: 'type'; text: string }
   /** Depois do palpite, o foco volta ao editor para o F10 funcionar. */
   | { type: 'focus-editor' }
   /** O painel quer o CSS para montar a imagem do passo. */
