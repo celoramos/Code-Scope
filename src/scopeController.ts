@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { readSettings, uiLanguage } from './config';
 import { missingDebugger } from './debuggers';
 import { collectStep, toSource, type Source, type Step } from './core/collectStep';
+import { onDisk } from './core/programPhase';
 import { registerPauseOnErrors } from './debug/pauseOnErrors';
 import { registerDebugTracker } from './debug/trackerFactory';
 import { makeFrame } from './model/frame';
@@ -155,6 +156,7 @@ export class ScopeController implements vscode.Disposable {
         // Sem await daqui até o push: quem olha vê o contador e o passo novo juntos, nunca um sem o outro.
         this.stopsRead++;
       }
+      if (reason === 'step' && !onDisk(step?.snapshot.file) && this.stops.isCurrent(gen) && (await this.runner.finishOutside(session, threadId))) return;
       if (!step) {
         if (reason === 'exception' && !this.history.last()) await this.runner.pausedOutside(session, threadId);
         return;

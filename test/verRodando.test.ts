@@ -3,7 +3,7 @@ import { canRun, runConfig } from '../src/core/runConfig';
 import { InputWatch } from '../src/core/inputWatch';
 import { Player, readingTime } from '../src/core/player';
 import { ProgramOutput } from '../src/core/programOutput';
-import { ProgramPhase } from '../src/core/programPhase';
+import { outsideProgram, ProgramPhase } from '../src/core/programPhase';
 import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../src/model/frame';
 import { History } from '../src/model/history';
 import type { Snapshot } from '../src/model/snapshot';
@@ -221,6 +221,24 @@ describe('ver rodando: o programa está parado, andando ou acabou?', () => {
     stopped.request('terminate');
     stopped.event('terminated');
     assert.equal(stopped.finished, false);
+  });
+});
+
+describe('ver rodando: a parada depois do fim do main', () => {
+  const frame = (path?: string) => (path === undefined ? {} : { source: { path } });
+
+  it('no encerramento do Java não sobra arquivo do aluno na pilha', () => {
+    assert.equal(outsideProgram([frame()]), true);
+    assert.equal(outsideProgram([frame('jdt://contents/java.base/java.lang/Thread.java?=x/C:/jdk')]), true);
+  });
+
+  it('código da biblioteca chamado pelo aluno ainda é o programa dele', () => {
+    assert.equal(outsideProgram([frame(), frame('c:\\aulas\\Ola.java')]), false);
+    assert.equal(outsideProgram([frame('jdt://contents/java.base/java.util/ArrayList.java'), frame('/home/ana/Ola.java')]), false);
+  });
+
+  it('sem pilha para ler, não dá para dizer que acabou', () => {
+    assert.equal(outsideProgram([]), false);
   });
 });
 

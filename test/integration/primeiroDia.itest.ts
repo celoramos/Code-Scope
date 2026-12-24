@@ -126,8 +126,49 @@ describe('Primeiro dia: só os botões do painel', () => {
   it('Java: System.out.println sem launch.json', async function () {
     if (!has('vscjava.vscode-java-debug')) this.skip();
     const run = await open('Ola.java', 'public class Ola {\n    public static void main(String[] args) {\n        int idade = 18;\n        String nome = "Ana";\n        System.out.println("Olá, " + nome);\n        System.out.println(idade + 1);\n    }\n}\n');
-    const { screen } = await walk(run, []);
+    const { said, screen } = await walk(run, []);
     assert.equal(screen, 'Olá, Ana\n19\n');
+    // O debugger ainda para no encerramento do Java, depois do }: isso não é passo de ninguém.
+    assert.deepEqual(run.cs.snapshots().map((s) => s.line), [3, 4, 5, 6, 7]);
+    assert.match(said.at(-1) ?? '', /até o fim e terminou/);
+  });
+
+  // Abrir e rodar um arquivo logo depois de encerrar outro às vezes deixava a classe sem gerar. Apagar a
+  // classe dá no mesmo, sem depender da sorte.
+  const CONSOLES: [where: string, name: string, first: string][] = [['no painel', 'Tela', 'int x = 1;'], ['no terminal', 'Teclado', 'java.util.Scanner t = new java.util.Scanner(System.in);']];
+  for (const [where, name, first] of CONSOLES) {
+    it(`Java com saída ${where}: a classe que o editor não gerou é compilada de novo`, async function () {
+      if (!has('vscjava.vscode-java-debug')) this.skip();
+      const run = await open(`${name}.java`, `public class ${name} {\n    public static void main(String[] args) {\n        ${first}\n        System.out.println("oi");\n    }\n}\n`);
+      run.listener.dispose();
+      const paths = vscode.debug.activeDebugSession?.configuration.classPaths as string[];
+      const old = run.cs.snapshots()[0];
+      await vscode.debug.stopDebugging();
+      await waitFor('o fim da sessão', () => !vscode.debug.activeDebugSession || undefined);
+      fs.rmSync(path.join(paths[0], `${name}.class`));
+      run.cs.click({ type: 'run' });
+      await waitFor('a primeira linha', () => (run.cs.snapshots()[0] !== undefined && run.cs.snapshots()[0] !== old) || undefined, 60_000);
+      await vscode.debug.stopDebugging();
+    });
+  }
+
+  it('Java: roda sempre a versão que está no editor', async function () {
+    if (!has('vscjava.vscode-java-debug')) this.skip();
+    const run = await open('Muda.java', 'public class Muda {\n    public static void main(String[] args) {\n        int x = 0;\n        System.out.println(x);\n    }\n}\n');
+    run.listener.dispose();
+    const editor = vscode.window.activeTextEditor;
+    assert.ok(editor);
+    const seen: unknown[] = [];
+    for (let x = 1; x <= 8; x++) {
+      await editor.edit((e) => e.replace(editor.document.lineAt(2).range, `        int x = ${x};`));
+      const old = run.cs.snapshots()[0];
+      run.cs.click({ type: 'run' });
+      await waitFor('a primeira linha', () => (run.cs.snapshots()[0] !== undefined && run.cs.snapshots()[0] !== old) || undefined, 60_000);
+      run.cs.click({ type: 'next' });
+      seen.push(await waitFor('o x', () => run.cs.snapshots()[1]?.pointers.find((p) => p.name === 'x')?.value));
+    }
+    await vscode.debug.stopDebugging();
+    assert.deepEqual(seen, [1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
   /** Clica em "Ver rodando" num arquivo com erro e devolve o que o painel mostrou. */
@@ -176,6 +217,16 @@ describe('Primeiro dia: só os botões do painel', () => {
     const p = await broken('Falta.java', 'public class Falta {\n    public static void main(String[] args) {\n        int x = 1\n        System.out.println(x);\n    }\n}\n', (file) => vscode.languages.getDiagnostics(file).some((d) => d.severity === vscode.DiagnosticSeverity.Error));
     assert.equal(p.line, 3);
     assert.match(p.sentences[0], /Falta o ;|The ; at the end/);
+    // Corrigido, roda. Com um .java quebrado na pasta, a extensão de Java pergunta antes de abrir qualquer outro.
+    const editor = vscode.window.activeTextEditor;
+    assert.ok(editor);
+    await editor.edit((e) => e.insert(editor.document.lineAt(2).range.end, ';'));
+    await editor.document.save();
+    await waitFor('o erro sumir', () => !vscode.languages.getDiagnostics(editor.document.uri).some((d) => d.severity === vscode.DiagnosticSeverity.Error) || undefined, 60_000);
+    const cs = await api();
+    cs.click({ type: 'run' });
+    await waitFor('a primeira linha', () => cs.snapshots()[0]?.line === 3 || undefined, 120_000);
+    await vscode.debug.stopDebugging();
   });
 
   const TRAILS: [language: LessonLanguage, needs?: string][] = [['javascript'], ['python', 'ms-python.debugpy'], ['java', 'vscjava.vscode-java-debug']];

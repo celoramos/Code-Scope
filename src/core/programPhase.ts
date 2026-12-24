@@ -5,6 +5,14 @@
 
 const MOVES = new Set(['next', 'stepIn', 'stepOut', 'continue', 'goto', 'reverseContinue', 'stepBack']);
 
+/** Caminho no disco. O código do JDK vem como "jdt://...", ou sem caminho nenhum. */
+export const onDisk = (file: string | undefined): boolean => file !== undefined && /^(?:[a-z]:)?[\\/]/i.test(file);
+
+/** A pilha não tem mais nenhum arquivo do aluno: o main já voltou. */
+export function outsideProgram(frames: { source?: { path?: string } }[]): boolean {
+  return frames.length > 0 && !frames.some((f) => onDisk(f.source?.path));
+}
+
 export class ProgramPhase {
   /** Um passo foi pedido e a parada ainda não veio. */
   moving = false;
