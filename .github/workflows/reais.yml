@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         # A maioria de quem aprende usa Windows: os mesmos programas rodam nos três sistemas.
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-15]
         lang: [Python, Java, JavaScript]
         include:
           - lang: Python

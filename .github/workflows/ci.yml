@@ -28,7 +28,7 @@ jobs:
   integration:
     name: Integração com os debuggers reais (${{ matrix.name }})
     # Todas as linguagens nos três sistemas, Go inclusive. O C precisa de gcc e gdb: o macOS não tem gdb,
-    # então lá o runTest.ts não instala a extensão C/C++ e os testes de C são pulados.
+    # e lá os testes de C e C++ ficam no job c-macos, com o lldb.
     strategy:
       fail-fast: false
       matrix:
@@ -37,8 +37,9 @@ jobs:
             os: windows-latest
           - name: Linux
             os: ubuntu-latest
+          # macos-15, e não macos-latest: em 24/12/2026 a fila do latest passou o dia sem dar máquina.
           - name: macOS
-            os: macos-latest
+            os: macos-15
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -124,6 +125,9 @@ jobs:
           - name: Linux
             os: ubuntu-latest
             languages: PHP,Ruby,Rust,Dart,Lua
+          - name: macOS
+            os: macos-15
+            languages: PHP,Ruby,Rust,Dart,Lua
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -178,6 +182,52 @@ jobs:
             out-test/trafego/
           if-no-files-found: ignore
 
+  c-macos:
+    name: C e C++ no macOS (${{ matrix.name }})
+    # O macOS não tem gdb. O CodeLLDB serve para C e C++; o lldb da extensão C/C++, só para C: numa função com
+    # uma coleção do C++ que ainda não foi criada ele não responde, nem para o próprio editor.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: CodeLLDB
+            debugger: codelldb
+            extension: vadimcn.vscode-lldb
+            tests: 'C real|C\+\+ real'
+          - name: extensão C/C++
+            debugger: cppdbg
+            extension: ms-vscode.cpptools
+            tests: C real
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:integration 2>&1 | tee itest.log
+        shell: bash
+        env:
+          CODE_SCOPE_GREP: ${{ matrix.tests }}
+          CODE_SCOPE_C: ${{ matrix.debugger }}
+          CODE_SCOPE_EXTENSIONS: ${{ matrix.extension }}
+      # Sem a extensão, os testes seriam pulados e o job passaria sem conferir nada.
+      - shell: bash
+        run: |
+          grep -E '^ +[0-9]+ passing' itest.log
+          ! grep -E '^ +[0-9]+ pending|testes pulados' itest.log
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: c-macos-${{ matrix.debugger }}
+          path: |
+            itest.log
+            out-test/c*.json
+            out-test/trafego/
+          if-no-files-found: ignore
+
   vscodium:
     name: Integração no VSCodium (Open VSX)
     # Forks do VS Code (VSCodium, Cursor, Windsurf, Antigravity) instalam extensões do Open VSX.
@@ -215,11 +265,21 @@ jobs:
           CODE_SCOPE_EXTENSIONS: vscjava.vscode-java-pack,ms-python.debugpy
 
   jetbrains:
-    name: Plugin JetBrains (IntelliJ IDEA, Android Studio)
+    name: Plugin JetBrains (IntelliJ IDEA, Android Studio, ${{ matrix.name }})
     # O plugin leva o painel e o núcleo em TypeScript dentro (jetbrains/bundle-panel.ts),
     # então o Node entra junto. O Gradle baixa o IntelliJ IDEA da versão em gradle.properties.
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: Linux
+            os: ubuntu-latest
+          - name: macOS
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -233,11 +293,17 @@ jobs:
       - run: npm ci
       - run: ./gradlew buildPlugin verifyPluginStructure --console=plain
         working-directory: jetbrains
-      # O IntelliJ de verdade (numa tela virtual) debuga exemplos de Java e grava o que o painel
+        shell: bash
+      # O IntelliJ de verdade (no Linux, numa tela virtual) debuga exemplos de Java e grava o que o painel
       # desenhou; self-test.ts compara passo a passo com os snapshots do VS Code em test/fixtures/panel.
       - name: Autoteste no IntelliJ (comparado com o VS Code)
         working-directory: jetbrains
+        shell: bash
         run: |
+          # O macOS não tem o comando timeout.
+          command -v timeout > /dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          # ide <segundos> <teste> [opção]
+          ide() { timeout "$1" ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ./gradlew runIde -PselfTest="$2" $3 --console=plain > "build/runIde-${2%%:*}.log" 2>&1 || true; }
           # Resultado de cada exemplo vira anotação na página do run (o log só abre com login).
           compare() {
             out=$(cd .. && npx tsx jetbrains/self-test.ts "$1" 2>&1) && { echo "::notice title=$1::$(echo "$out" | tail -1)"; return 0; }
@@ -245,25 +311,26 @@ jobs:
             return 1
           }
           # A tela de configurações monta e salva o que muda.
-          timeout 600 xvfb-run -a ./gradlew runIde -PselfTest=Settings:0:0 --console=plain > build/runIde-Settings.log 2>&1 || true
+          ide 600 Settings:0:0
           grep -q '"ok":true' build/self-test/Settings.json || { cat build/self-test/Settings.json; exit 1; }
           # Actions: os comandos de Tools > Code Scope, o modo apresentação pela ação e a cópia dos exemplos.
           # Run: "Ver rodando", a resposta digitada, o erro de compilação, "Salvar página" e uma lição, pelos botões do painel.
           for t in Actions Run; do
-            timeout 600 xvfb-run -a ./gradlew runIde -PselfTest=$t:0:0 --console=plain > "build/runIde-$t.log" 2>&1 || true
+            ide 600 $t:0:0
             grep -q '"ok":true' "build/self-test/$t.json" || { head -8 "build/self-test/$t.json" 2>/dev/null | cut -c1-400 | sed "s/^/::error title=$t::/"; exit 1; }
           done
           for t in Pilha:6:7 BubbleSort:6:12 Dicionario:7:18 Matriz:9:5; do
-            timeout 900 xvfb-run -a ./gradlew runIde -PselfTest=$t --console=plain > "build/runIde-${t%%:*}.log" 2>&1 || true
+            ide 900 $t
             compare "${t%%:*}"
           done
           # Recursão: F7 entra em cada chamada de fib, e a árvore de chamadas tem de sair igual.
-          timeout 900 xvfb-run -a ./gradlew runIde -PselfTest=Fibonacci:11:24 -PstepInto=true --console=plain > build/runIde-Fibonacci.log 2>&1 || true
+          ide 900 Fibonacci:11:24 -PstepInto=true
           compare Fibonacci
       # O log do job só abre com login no GitHub; anotações qualquer um vê na página do run.
       - if: failure()
         name: Linhas importantes do log do IntelliJ
         working-directory: jetbrains
+        shell: bash
         run: |
           ls build/self-test 2>/dev/null | sed 's/^/::notice title=self-test::/' || true
           for f in build/runIde-*.log $(find build -name idea.log 2>/dev/null); do
@@ -272,11 +339,12 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: jetbrains-self-test
+          name: jetbrains-self-test-${{ matrix.name }}
           path: |
             jetbrains/build/self-test/*.json
             jetbrains/build/runIde-*.log
-      - uses: actions/upload-artifact@v7
+      - if: matrix.name == 'Linux'
+        uses: actions/upload-artifact@v7
         with:
           name: code-scope-jetbrains
           path: jetbrains/build/distributions/*.zip

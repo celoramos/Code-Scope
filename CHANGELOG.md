@@ -4,8 +4,11 @@
 
 ### Novo
 
-- **PHP, Ruby, Rust, Dart e Lua:** cada uma ganhou um adaptador próprio. Listas, dicionários, matrizes, pilhas, filas, objetos, listas ligadas e árvores aparecem desenhados, e as frases explicam `elsif`, `unless`, `until`, `repeat`, `rescue` e o `for` de cada linguagem. Em Lua, as posições começam em 1, como no programa. O mesmo programa roda no debugger real das cinco a cada mudança no código, no Windows e no Linux, e está em `samples/` com o `launch.json` pronto.
+- **PHP, Ruby, Rust, Dart e Lua:** cada uma ganhou um adaptador próprio. Listas, dicionários, matrizes, pilhas, filas, objetos, listas ligadas e árvores aparecem desenhados, e as frases explicam `elsif`, `unless`, `until`, `repeat`, `rescue` e o `for` de cada linguagem. Em Lua, as posições começam em 1, como no programa. O mesmo programa roda no debugger real das cinco a cada mudança no código, no Windows, no Linux e no macOS, e está em `samples/` com o `launch.json` pronto.
 - Nessas linguagens e nas que não têm adaptador, quando o painel não sabe desenhar uma variável, ele diz o nome dela e onde ver o valor. Antes, ela sumia e a frase era "Nada mudou neste passo".
+
+- **C e C++ no macOS:** funcionam pelo CodeLLDB, com arrays, ponteiros, listas ligadas, `std::vector`, `std::map`, `std::set`, `std::stack`, `std::queue` e `std::string`. Quem usa o CodeLLDB no Windows também vê tudo isso. Sem debugger instalado no Mac, o painel sugere ele.
+- Os testes no debugger real rodam em todas as linguagens nos três sistemas, e o plugin do IntelliJ também.
 
 ### Mudou
 
@@ -19,6 +22,10 @@
 - Go: o objeto que já existia não é mais contado como novo quando uma chamada volta.
 - Lua: às vezes uma parada se perdia, porque o debugger jogava fora o que o painel estava lendo. Agora ele lê de novo.
 - Dart: às vezes o painel mostrava um erro ao começar o programa ("Thread 1 is not paused").
+- C++: `int &a`, o parâmetro por referência, aparece no painel. Antes sumia, e `troca(int &a, int &b)` não mostrava nada.
+- C e C++: a matriz que não é quadrada mostra as linhas certas (`int m[2][3]` ganhava uma terceira linha, vazia), e o `int m[][3]` que a função recebe é desenhado como matriz.
+- C++: a constante de `enum class` e a `std::string` dentro de um struct aparecem.
+- C no macOS, pela extensão C/C++: o array que a função recebe por ponteiro mostrava `?` no lugar dos itens.
 - **IntelliJ:** às vezes o painel ficava sem as variáveis de uma parada, com a mensagem "Couldn't evaluate expression after 'Pause Program'". Acontecia quando a leitura caía no meio de um `toString` que a própria IDE estava executando; agora ela espera.
 - **IntelliJ:** quando o arquivo mudava fora da IDE (git, outro editor), o **Ver rodando** compilava o código novo e o painel mostrava o antigo. Agora ele relê o arquivo antes de compilar.
 
