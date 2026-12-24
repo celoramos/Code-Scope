@@ -62,6 +62,48 @@ interface JavacWords {
   noMembers(type: string): string;
 }
 
+/** O programa que nem chegou ao javac, ou que a IDE não conseguiu abrir. */
+interface NoStart {
+  title: string;
+  why: string;
+  fix: string;
+}
+type NoStartReason = 'no-main' | 'no-jdk' | 'failed';
+
+const NO_START: Record<Language, Record<NoStartReason, NoStart>> = {
+  pt: {
+    'no-main': {
+      title: 'Este arquivo não tem um main.',
+      why: 'Um programa em Java começa pelo main: public static void main(String[] args).',
+      fix: 'Escreva o main dentro da classe e rode de novo.',
+    },
+    'no-jdk': {
+      title: 'Falta um JDK para rodar Java.',
+      why: 'O JDK é o que compila e roda o programa, e a IDE não achou nenhum.',
+      fix: 'Abra File > Project Structure > SDK, escolha Download JDK e rode de novo.',
+    },
+    failed: { title: 'O programa não abriu.', why: 'A IDE não conseguiu começar o programa. A mensagem dela está abaixo.', fix: 'Rode de novo. Se continuar, tente o botão Debug da IDE.' },
+  },
+  en: {
+    'no-main': {
+      title: 'This file has no main.',
+      why: 'A Java program starts at main: public static void main(String[] args).',
+      fix: 'Write main inside the class and run it again.',
+    },
+    'no-jdk': {
+      title: 'A JDK is missing to run Java.',
+      why: 'The JDK is what compiles and runs the program, and the IDE did not find one.',
+      fix: 'Open File > Project Structure > SDK, choose Download JDK and run it again.',
+    },
+    failed: { title: 'The program did not open.', why: 'The IDE could not start the program. Its message is below.', fix: 'Run it again. If it keeps happening, try the Debug button of the IDE.' },
+  },
+};
+
+export function explainNoStart(reason: NoStartReason, program: string, language: Language, raw = ''): BrokenView {
+  const { title, why, fix } = NO_START[language][reason];
+  return { file: program, line: 1, title, sentences: [why], fix, raw };
+}
+
 const JAVAC: Record<Language, JavacWords> = {
   pt: {
     outside: 'Esta linha está fora de uma função. Veja se há um } sobrando antes dela, ou coloque a linha dentro do main.',

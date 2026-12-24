@@ -167,7 +167,7 @@ code --install-extension code-scope.code-scope
 3. Escolha o debugger da sua linguagem se o editor perguntar. O botão ▷ de extensões como o Code Runner só executa o código, sem o debugger.
 4. Avance com F10, ou F11 para entrar numa chamada, e acompanhe o painel.
 
-No IntelliJ, debugue qualquer arquivo Java. O painel abre à direita quando o debugger para; ande com F8 ou F7.
+No IntelliJ, abra o painel no ícone do Code Scope, à direita: **Ver rodando**, os primeiros passos e o **Salvar página** funcionam como no VS Code, em Java. O **Ver rodando** compila só o arquivo aberto e as classes que ele usa, então não precisa de projeto configurado. Se preferir, debugue como sempre: o painel abre quando o debugger para, e F8 ou F7 andam.
 
 Com o painel em foco, as setas esquerda e direita andam um passo, e Home e End vão para o primeiro e para o último. Os exemplos cobrem ordenação, buscas, recursão, listas ligadas, árvores, grafos, herança, `try/catch` e as pegadinhas acima, nas pastas de [`samples`](samples).
 

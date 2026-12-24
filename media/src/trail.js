@@ -1,6 +1,6 @@
 // @ts-check
 // A trilha "Primeiros passos": o convite na tela inicial e a lição aberta no editor.
-// Sem a mensagem "trail" (nas IDEs JetBrains), nada disto aparece.
+// Sem a mensagem "trail" (na página salva), nada disto aparece.
 import { byId, el, t, vscode } from './dom.js';
 import { current } from './state.js';
 /** @typedef {import('./types.js').TrailView} TrailView */

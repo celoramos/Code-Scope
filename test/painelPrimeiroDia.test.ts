@@ -31,7 +31,7 @@ describe('painel: botões de rodar e andar', () => {
     assert.equal(visible(doc, 'run-first'), false);
   });
 
-  it('sem um editor que saiba andar (JetBrains), os botões não aparecem', () => {
+  it('sem um editor que saiba andar (a página salva), os botões não aparecem', () => {
     const { doc, stop } = openPanel();
     stop(snap({ enters: 'soma' }));
     assert.equal(visible(doc, 'controls'), false);

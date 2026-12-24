@@ -2,6 +2,7 @@ package io.github.celoramos.codescope
 
 import com.google.gson.JsonObject
 import com.intellij.ide.BrowserUtil
+import com.intellij.ide.util.PropertiesComponent
 import com.intellij.debugger.engine.JavaDebugProcess
 import com.intellij.debugger.engine.SuspendContextImpl
 import com.intellij.openapi.Disposable
@@ -11,6 +12,8 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.FileEditorManagerEvent
+import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.fileChooser.FileChooserFactory
@@ -19,9 +22,13 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtilCore
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindowManager
-import com.intellij.xdebugger.XDebugSession
+import com.intellij.util.concurrency.AppExecutorUtil
 import java.util.Base64
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.TimeUnit
 import javax.swing.JComponent
 
 /** Liga as sessões de debug da IDE ao painel do projeto. */
@@ -36,10 +43,20 @@ class CodeScopeService(private val project: Project) : Disposable {
     val panelErrors = java.util.concurrent.ConcurrentLinkedQueue<String>()
     /** O que acontece antes de o painel existir fica guardado para quando ele abrir. */
     private val early = mutableListOf<JsonObject>()
+    /** A sessão que o painel mostra: a última que começou ou parou. */
+    @Volatile private var active: SessionEvents? = null
     @Volatile private var dap: JavaDap? = null
     private var revealed = false
+    /** Os avisos do depurador saem um de cada vez, na ordem em que aconteceram. */
+    val queue: ExecutorService = AppExecutorUtil.createBoundedApplicationPoolExecutor("Code Scope", 1)
+    /** O programa que o "Ver rodando" abriu por último. */
+    private var running: ProgramRun? = null
     /** Usado pelo SelfTest: cada snapshot que o painel montou, em JSON. */
     @Volatile var onSnapshot: ((String) -> Unit)? = null
+    /** Usado pelo SelfTest: recebe o arquivo no lugar da janela de salvar. */
+    @Volatile var onSave: ((String, ByteArray) -> Unit)? = null
+    /** Usado pelo SelfTest: o que um script rodado na página respondeu. */
+    @Volatile var onAnswer: ((String) -> Unit)? = null
 
     fun createPanel(parent: Disposable): JComponent {
         // Sem o navegador embutido (desligado em algumas instalações), o painel não tem onde desenhar.
@@ -47,9 +64,19 @@ class CodeScopeService(private val project: Project) : Disposable {
         val p = CodeScopePanel(parent, ::request)
         panel = p
         p.send(settingsEvent())
+        p.send(programEvent(FileEditorManager.getInstance(project).selectedFiles.firstOrNull()))
+        project.messageBus.connect(parent).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, object : FileEditorManagerListener {
+            override fun selectionChanged(event: FileEditorManagerEvent) {
+                val file = event.newFile
+                // Entrar numa classe do Java abre o fonte dela: o programa continua sendo o de antes.
+                if (file == null || file.isInLocalFileSystem) send(programEvent(file))
+            }
+        })
         early.splice().forEach(p::send)
         return p.component
     }
+
+    private fun programEvent(file: VirtualFile?) = obj("type" to "program", "file" to file?.takeIf { it.isInLocalFileSystem }?.path)
 
     private fun settingsEvent(): JsonObject {
         val s = CodeScopeSettings.current
@@ -69,6 +96,16 @@ class CodeScopeService(private val project: Project) : Disposable {
         send(obj("type" to "present", "on" to presenting))
     }
 
+    /** Comando do menu (HostEvent "command"): abre o painel, que faz o resto. */
+    fun command(name: String) {
+        ApplicationManager.getApplication().invokeLater {
+            ToolWindowManager.getInstance(project).getToolWindow("Code Scope")?.show { send(obj("type" to "command", "command" to name)) }
+        }
+    }
+
+    /** Roda um script na página do painel (SelfTest). */
+    fun runScript(js: String) = panel?.run(js)
+
     /** Configurações mudaram em Settings > Tools > Code Scope. */
     fun sendSettings() = send(settingsEvent())
 
@@ -78,28 +115,51 @@ class CodeScopeService(private val project: Project) : Disposable {
         }
     }
 
-    fun sessionStarted() {
+    fun started(events: SessionEvents) {
+        active = events
         dap = null
         revealed = false
-        early.clear()
-        send(obj("type" to "session-start"))
+        queue.execute { send(obj("type" to "session-start")) }
+        events.listen()
     }
 
-    fun sessionStopped() {
-        dap = null
-        send(obj("type" to "session-end"))
-    }
-
-    fun paused(session: XDebugSession) {
+    fun paused(events: SessionEvents) {
+        val session = events.session
         val process = (session.debugProcess as? JavaDebugProcess)?.debuggerSession?.process ?: return
         val context = session.suspendContext as? SuspendContextImpl ?: return
         val d = JavaDap(project, session, process, context)
+        active = events
         dap = d
-        ApplicationManager.getApplication().executeOnPooledThread {
+        queue.execute {
             val reason = runCatching { d.reason() }.getOrDefault("breakpoint")
+            sendOutput(events)
             send(obj("type" to "stopped", "threadId" to 1, "reason" to reason, "debugType" to "java"))
         }
         revealOnFirstStop()
+    }
+
+    fun resumed(events: SessionEvents) {
+        if (active !== events) return
+        dap = null
+        queue.execute { send(obj("type" to "resumed")) }
+    }
+
+    /** O programa escreveu. */
+    fun written(events: SessionEvents) = sendOutput(events)
+
+    fun stopped(events: SessionEvents, exitCode: Int?) {
+        // Outra sessão já entrou no lugar: o fim desta não é o dela.
+        if (active !== events) return
+        dap = null
+        active = null
+        sendOutput(events)
+        send(obj("type" to "session-end", "exitCode" to exitCode))
+    }
+
+    private fun sendOutput(events: SessionEvents) {
+        val output = events.takeOutput()
+        if (active != null && active !== events) return
+        for ((category, text) in output) send(obj("type" to "output", "category" to category, "text" to text))
     }
 
     /** Abre o painel na primeira parada, sem tirar o foco do editor (o F8 continua andando). */
@@ -119,6 +179,21 @@ class CodeScopeService(private val project: Project) : Disposable {
         }
         "source" -> readSource(req.get("file").asString)
         "project-sources" -> projectSources(req.getAsJsonArray("extensions").map { it.asString.removePrefix(".").lowercase() }.toSet())
+        "run" -> run(req.get("file").asString)
+        "step" -> step(req.get("into").asBoolean)
+        "type" -> active?.type(req.get("line").asString)
+        "stop" -> running?.stop()
+        "go-to" -> openAt(project, req.get("file").asString, req.get("line").asInt)
+        "pick" -> pick(project, req.get("title").asString, req.getAsJsonArray("items").map { it.asJsonObject.get("label").asString to it.asJsonObject.get("description")?.asString })
+        "confirm" -> confirm(project, req.get("text").asString, req.get("yes").asString)
+        "open-lesson" -> openLesson(project, req.get("folder").asString, req.get("name").asString, req.get("source").asString)
+        "restore" -> replaceText(project, req.get("file").asString, req.get("source").asString)
+        "progress" -> {
+            val saved = PropertiesComponent.getInstance()
+            req.get("value")?.let { saved.setValue(PROGRESS, it.asString) }
+            saved.getValue(PROGRESS)
+        }
+        "viewer" -> panel?.resource("viewer")
         "focus-editor" -> {
             ApplicationManager.getApplication().invokeLater {
                 FileEditorManager.getInstance(project).selectedTextEditor?.contentComponent?.requestFocusInWindow()
@@ -145,12 +220,56 @@ class CodeScopeService(private val project: Project) : Disposable {
             }
             null
         }
+        "self-test" -> {
+            onAnswer?.invoke(req.get("text").asString)
+            null
+        }
         else -> null
+    }
+
+    /** "Ver rodando": compila o arquivo e o abre parado no main. A resposta é um RunAnswer (src/host/bridge.ts). */
+    private fun run(path: String): JsonObject {
+        running?.stop()
+        running = null
+        val file = LocalFileSystem.getInstance().refreshAndFindFileByPath(path) ?: error(path)
+        ApplicationManager.getApplication().invokeAndWait { FileDocumentManager.getInstance().saveAllDocuments() }
+        return when (val compiled = compileProgram(project, file)) {
+            is Compiled.Problems -> obj("problems" to compiled.text)
+            is Compiled.Failure -> obj("failure" to compiled.reason)
+            is Compiled.Ready -> {
+                val run = ProgramRun(project, compiled.program) { rerun(path) }
+                running = run
+                try {
+                    run.start().get(60, TimeUnit.SECONDS)
+                } catch (e: ExecutionException) {
+                    throw e.cause ?: e
+                }
+                obj("started" to true)
+            }
+        }
+    }
+
+    /** O Rerun da IDE: volta ao arquivo que rodou e começa de novo pelo painel. */
+    private fun rerun(path: String) {
+        ApplicationManager.getApplication().executeOnPooledThread {
+            openAt(project, path, null)
+            command("run")
+        }
+    }
+
+    private fun step(into: Boolean): Boolean {
+        val session = active?.session ?: return false
+        var moved = false
+        ApplicationManager.getApplication().invokeAndWait {
+            moved = session.isSuspended
+            if (moved && into) session.stepInto() else if (moved) session.stepOver(false)
+        }
+        return moved
     }
 
     /** Texto do arquivo como está no editor, mesmo antes de salvar. */
     private fun readSource(path: String): String? = ReadAction.computeBlocking<String?, Throwable> {
-        val file = LocalFileSystem.getInstance().findFileByPath(path) ?: return@computeBlocking null
+        val file = LocalFileSystem.getInstance().findFileByPath(path.replace('\\', '/')) ?: return@computeBlocking null
         FileDocumentManager.getInstance().getDocument(file)?.text
     }
 
@@ -161,18 +280,23 @@ class CodeScopeService(private val project: Project) : Disposable {
      */
     private fun projectSources(extensions: Set<String>): List<String> = ReadAction.computeBlocking<List<String>, Throwable> {
         val texts = mutableListOf<String>()
-        ProjectFileIndex.getInstance(project).iterateContent { file ->
+        val index = ProjectFileIndex.getInstance(project)
+        fun add(file: VirtualFile): Boolean {
             val ext = file.extension?.lowercase() ?: ""
             if (!file.isDirectory && ext in extensions && file.length < 300_000) {
                 runCatching { VfsUtilCore.loadText(file) }.getOrNull()?.let { texts.add(it) }
             }
-            texts.size < 300
+            return texts.size < 300
         }
+        // O programa aberto de fora do projeto (uma lição, um arquivo solto): vale a pasta dele.
+        running?.program?.file?.takeUnless { index.isInContent(it) }?.parent?.children?.forEach(::add)
+        index.iterateContent(::add)
         texts
     }
 
     private fun saveFile(data: String, name: String, ext: String) {
         val bytes = Base64.getDecoder().decode(data.substringAfter(","))
+        onSave?.let { return it(name, bytes) }
         ApplicationManager.getApplication().invokeLater {
             val dialog = FileChooserFactory.getInstance()
                 .createSaveFileDialog(FileSaverDescriptor("Code Scope", "", ext), project)
@@ -191,8 +315,14 @@ class CodeScopeService(private val project: Project) : Disposable {
         return text
     }
 
-    override fun dispose() {}
+    override fun dispose() {
+        val last = running ?: return
+        ApplicationManager.getApplication().executeOnPooledThread { last.stop() }
+    }
 }
+
+/** Onde fica guardado o progresso das lições. */
+private const val PROGRESS = "codeScope.trail"
 
 private fun <T> MutableList<T>.splice(): List<T> = toList().also { clear() }
 

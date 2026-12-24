@@ -15,6 +15,9 @@ const webview = {
 /** O painel no navegador: a extensão põe este script e o estilo dentro da página que ela salva. */
 const viewer = { entryPoints: ['src/host/viewer.ts'], bundle: true, format: 'iife', platform: 'browser', target: 'es2022', minify: true };
 
+/** O painel inteiro, com o modelo e o coletor, para o plugin JetBrains (jetbrains/bundle-panel.ts). */
+const standalone = { ...viewer, entryPoints: ['src/host/standalone.ts'] };
+
 async function main() {
   const contexts = await Promise.all([
     esbuild.context({
@@ -60,4 +63,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { webview, viewer };
+module.exports = { webview, viewer, standalone };

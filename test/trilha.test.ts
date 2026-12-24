@@ -106,7 +106,7 @@ describe('painel: a trilha', () => {
   const text = (doc: Document, id: string) => doc.getElementById(id)?.textContent?.replace(/\s+/g, ' ').trim();
   const click = (doc: Document, id: string) => (doc.getElementById(id) as HTMLButtonElement).click();
 
-  it('na tela inicial, convida quem nunca programou; sem a mensagem (JetBrains), nada aparece', () => {
+  it('na tela inicial, convida quem nunca programou; sem a mensagem (a página salva), nada aparece', () => {
     const { doc, post, sent } = openPanel();
     assert.equal(visible(doc, 'trail-start'), false);
     assert.equal(visible(doc, 'lesson'), false);

@@ -167,7 +167,7 @@ code --install-extension code-scope.code-scope
 3. Pick the debugger for your language if the editor asks. The ▷ button of extensions like Code Runner only runs the code, without the debugger.
 4. Step with F10, or F11 to enter a call, and watch the panel.
 
-In IntelliJ, debug any Java file. The panel opens on the right when the debugger stops; step with F8 or F7.
+In IntelliJ, open the panel from the Code Scope icon on the right: **Watch it run**, the first steps and **Save page** work as in VS Code, for Java. **Watch it run** compiles only the open file and the classes it uses, so no project setup is needed. You can also debug as usual: the panel opens when the debugger stops, and F8 or F7 steps.
 
 With the panel focused, the left and right arrows move one step, and Home and End jump to the first and last. Samples cover sorting, searches, recursion, linked lists, trees, graphs, inheritance, `try/catch` and the traps above, each in the folders under [`samples`](samples).
 

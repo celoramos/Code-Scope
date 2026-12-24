@@ -1,6 +1,6 @@
 // @ts-check
 // Rodar, ir para a próxima linha, entrar na função e tocar devagar. Quem manda no programa é a extensão:
-// sem a mensagem "controls" (nas IDEs JetBrains), nada disto aparece.
+// sem a mensagem "controls" (na página salva), nada disto aparece.
 import { byId, t, vscode } from './dom.js';
 import { current } from './state.js';
 /** @typedef {{ run?: string, live: boolean, playing: boolean, starting?: boolean, page?: boolean }} Controls */

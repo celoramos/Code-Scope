@@ -16,14 +16,11 @@ class DebugListener(private val project: Project) : XDebuggerManagerListener {
         if (debugProcess !is JavaDebugProcess) return
         val service = project.service<CodeScopeService>()
         val session = debugProcess.session
-        service.sessionStarted()
-        val restore = if (CodeScopeSettings.current.pauseOnErrors) PauseOnErrors.enable(project) else ({})
+        service.started(SessionEvents(service, debugProcess))
+        if (!CodeScopeSettings.current.pauseOnErrors) return
+        val restore = PauseOnErrors.enable(project)
         session.addSessionListener(object : XDebugSessionListener {
-            override fun sessionPaused() = service.paused(session)
-            override fun sessionStopped() {
-                restore()
-                service.sessionStopped()
-            }
+            override fun sessionStopped() = restore()
         })
     }
 }

@@ -1,8 +1,10 @@
 package io.github.celoramos.codescope
 
 import com.intellij.ide.impl.ProjectUtil
+import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.ui.Messages
@@ -10,9 +12,26 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
 
-/* Os dois comandos do menu Tools que vêm da extensão do VS Code. */
+/* Os comandos de Tools > Code Scope, que vêm da extensão do VS Code. */
 
 private fun inPortuguese() = Locale.getDefault().language == "pt"
+
+/** "Ver rodando" e "Primeiros passos": o painel abre e faz o resto, como nos botões dele. */
+abstract class PanelAction(private val command: String) : AnAction() {
+    override fun actionPerformed(e: AnActionEvent) {
+        e.project?.getService(CodeScopeService::class.java)?.command(command)
+    }
+}
+
+class RunAction : PanelAction("run") {
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+
+    override fun update(e: AnActionEvent) {
+        e.presentation.isEnabledAndVisible = e.project != null && e.getData(CommonDataKeys.VIRTUAL_FILE)?.extension == "java"
+    }
+}
+
+class LessonsAction : PanelAction("trail")
 
 /** Modo apresentação: o painel maximizado, com letra maior e animações mais lentas. */
 class PresentationAction : AnAction() {

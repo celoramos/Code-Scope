@@ -48,7 +48,6 @@ class JavaDap(
         return nodes.size
     }
 
-    /** A parada foi um erro (breakpoint de exceção)? */
     /** "step" quando não há breakpoint na linha: o painel avisa quando o F9 pulou várias linhas. */
     fun reason(): String = jdi { if (exceptionEvent() != null) "exception" else if (atBreakpoint()) "breakpoint" else "step" }
 
@@ -92,7 +91,9 @@ class JavaDap(
             val file = ReadAction.computeBlocking<com.intellij.openapi.vfs.VirtualFile?, Throwable> {
                 process.positionManager.getSourcePosition(location)?.file?.virtualFile
             }
-            val inProject = file != null && ReadAction.computeBlocking<Boolean, Throwable> { ProjectFileIndex.getInstance(project).isInContent(file) }
+            val inProject = file != null && ReadAction.computeBlocking<Boolean, Throwable> {
+                ProjectFileIndex.getInstance(project).isInContent(file) || process.processHandler?.getUserData(PROGRAM)?.contains(file) == true
+            }
             val source = JsonObject().apply {
                 file?.let {
                     addProperty("name", it.name)

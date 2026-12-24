@@ -46,10 +46,12 @@ class SelfTest : ProjectActivity {
             }
             return
         }
-        // -PselfTest=Actions:0:0 confere os comandos de Tools > Code Scope e escreve {"ok":true} (ou ERRO).
-        if (name == "Actions") {
+        // Os dois escrevem {"ok":true} (ou ERRO): -PselfTest=Actions:0:0 confere os comandos de Tools > Code Scope,
+        // e -PselfTest=Run:0:0 usa o painel pelos botões (RunSelfTest.kt).
+        val check = mapOf("Actions" to ::checkActions, "Run" to ::checkRun)[name]
+        if (check != null) {
             Thread {
-                val result = runCatching { checkActions(project) }
+                val result = runCatching { check(project) }
                 File(out).writeText(result.fold({ "{\"ok\":true}\n" }, { "ERRO: ${it.stackTraceToString()}" }))
                 ApplicationManager.getApplication().invokeLater { ApplicationManager.getApplication().exit(true, true, false) }
             }.start()
@@ -202,7 +204,7 @@ private fun checkActions(project: Project) {
         val group = manager.getAction("CodeScope.Tools") as? com.intellij.openapi.actionSystem.DefaultActionGroup
             ?: error("o grupo CodeScope.Tools não está registrado")
         val ids = group.childActionsOrStubs.map { manager.getId(it) }
-        check(ids == listOf("CodeScope.Presentation", "CodeScope.OpenSample")) { "o grupo Code Scope tem $ids" }
+        check(ids == listOf("CodeScope.Run", "CodeScope.Lessons", "CodeScope.Presentation", "CodeScope.OpenSample")) { "o grupo Code Scope tem $ids" }
         val tools = manager.getAction("ToolsMenu") as com.intellij.openapi.actionSystem.DefaultActionGroup
         check("CodeScope.Tools" in tools.childActionsOrStubs.map { manager.getId(it) }) { "Code Scope não está no menu Tools" }
     }
