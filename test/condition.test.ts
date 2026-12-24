@@ -56,7 +56,7 @@ describe('condições', () => {
   // Cada parte é avaliada dentro do programa: a que muda algo rodaria duas vezes, uma no painel e outra na linha.
   const insegura = (motivo: string, partes: string[]) =>
     it(`não avalia ${motivo}`, () => {
-      assert.deepEqual(partes.filter(isSafe), []);
+      assert.deepEqual(partes.filter((p) => isSafe(p)), []);
     });
   insegura('atribuição com deslocamento', ['n >>= 1', 'n <<= 1', 'n >>>= 1', '(bits >>= 1) != 0']);
   insegura('função com nome terminado em letra acentuada', ['lê()', 'lê() > 0', 'há(x)', 'fila.avançará()', 'próximo_é (i)']);

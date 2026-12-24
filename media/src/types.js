@@ -4,7 +4,7 @@
 /** @typedef {{ file: string, line: number, code?: string, title: string, sentences: string[], raw: string, fix?: string }} BrokenView */
 /** @typedef {{ total: number, done: number, marks?: boolean[], lesson?: { n: number, title: string, text: string, done: boolean }, next?: { n: number, title: string } }} TrailView */
 /**
- * @typedef {{ name: string, values: string[], length: number, kind?: 'array' | 'list' | 'stack' | 'queue' | 'text' | 'set' | 'deque' | 'heap', rows?: ArrayVar[], id?: string }} ArrayVar
+ * @typedef {{ name: string, values: string[], length: number, kind?: 'array' | 'list' | 'stack' | 'queue' | 'text' | 'set' | 'deque' | 'heap', rows?: ArrayVar[], id?: string, first?: 1 }} ArrayVar
  * @typedef {{ name: string, value: number }} Pointer
  * @typedef {{ name: string, value: string }} Scalar
  * @typedef {{ name: string, index: number }} Arrow

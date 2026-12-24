@@ -26,4 +26,6 @@ export interface DapVariable {
   namedVariables?: number;
   /** Expressão que o debugger aceita em evaluate para chegar a esta variável. */
   evaluateName?: string;
+  /** Endereço do valor na memória, quando o debugger diz (CodeLLDB). */
+  memoryReference?: string;
 }

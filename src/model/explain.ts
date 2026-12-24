@@ -1,5 +1,6 @@
 import type { Change } from './diff';
 import { MESSAGES, type Language, type Messages } from './messages';
+import type { Snapshot } from './snapshot';
 
 /**
  * Modo iniciante: uma frase curta por mudança, na ordem em que o aluno deve
@@ -24,11 +25,13 @@ export function explain(changes: Change[], isFirstStep = false, notes: string[] 
 }
 
 function sentence(c: Change, m: Messages): string {
+  // A posição que o código do aluno usaria: no Lua, a primeira é a 1.
+  const first = 'first' in c ? (c.first ?? 0) : 0;
   switch (c.kind) {
     case 'set':
-      return m.set(c.array, c.index, c.from, c.to);
+      return m.set(c.array, c.index + first, c.from, c.to);
     case 'swap':
-      return c.steps === 2 ? m.swapTwoSteps(c.array, c.a, c.b) : m.swap(c.array, c.a, c.b);
+      return c.steps === 2 ? m.swapTwoSteps(c.array, c.a + first, c.b + first) : m.swap(c.array, c.a + first, c.b + first);
     case 'array-added':
       if (c.structure === 'text') return m.textCreated(c.array, c.length);
       if (c.structure === 'set') return m.setCreated(c.array, c.length);
@@ -51,15 +54,15 @@ function sentence(c: Change, m: Messages): string {
       if (c.structure === 'text') return m.textAppend(c.array, c.value, c.shifted);
       if (c.structure === 'stack' && !c.shifted) return m.pushed(c.array, c.value);
       if (c.structure === 'queue' && !c.shifted) return m.enqueued(c.array, c.value);
-      return c.shifted ? m.insertedShifting(c.array, c.value, c.index) : m.insertedAtEnd(c.array, c.value, c.index);
+      return c.shifted ? m.insertedShifting(c.array, c.value, c.index + first) : m.insertedAtEnd(c.array, c.value, c.index + first);
     case 'remove':
       if (c.structure === 'stack' && !c.shifted) return m.popped(c.array, c.value);
       if (c.structure === 'queue' && c.index === 0) return m.dequeued(c.array, c.value);
-      return c.shifted ? m.removedShifting(c.array, c.value, c.index) : m.removedFromEnd(c.array, c.value, c.index);
+      return c.shifted ? m.removedShifting(c.array, c.value, c.index + first) : m.removedFromEnd(c.array, c.value, c.index + first);
     case 'insert-many':
-      return c.shifted ? m.insertedManyShifting(c.array, c.values, c.index) : m.insertedManyAtEnd(c.array, c.values, c.index);
+      return c.shifted ? m.insertedManyShifting(c.array, c.values, c.index + first) : m.insertedManyAtEnd(c.array, c.values, c.index + first);
     case 'remove-many':
-      return c.shifted ? m.removedManyShifting(c.array, c.values, c.index) : m.removedManyFromEnd(c.array, c.values);
+      return c.shifted ? m.removedManyShifting(c.array, c.values, c.index + first) : m.removedManyFromEnd(c.array, c.values);
     case 'set-add':
       return m.setAdded(c.array, c.value);
     case 'set-remove':
@@ -85,6 +88,27 @@ function sentence(c: Change, m: Messages): string {
     case 'map-remove':
       return m.mapRemoved(c.map, keyText(c.key));
   }
+}
+
+/** "ord (BTreeMap)", sem o caminho nem os parâmetros do tipo. */
+function unreadNames(list: NonNullable<Snapshot['unread']>): string[] {
+  return list.map(({ name, type }) => {
+    const short = type?.replace(/<.*$/s, '').split(/::|[.\\]/).pop()?.trim();
+    return short ? `${name} (${short})` : name;
+  });
+}
+
+/** O que existe no programa e o painel não desenha, dito uma vez, quando a variável aparece. */
+export function unreadNote(prev: Snapshot | undefined, next: Snapshot, language: Language): string | undefined {
+  const known = new Set(unreadNames(prev?.unread ?? []));
+  const names = unreadNames(next.unread ?? []).filter((n) => !known.has(n));
+  return names.length > 0 ? MESSAGES[language].unread(names) : undefined;
+}
+
+/** "Nada mudou" só vale para o que o painel mostra: o resto pode ter mudado sem ele ver. */
+export function nothingShown(next: Snapshot, language: Language): string | undefined {
+  const names = unreadNames(next.unread ?? []);
+  return names.length > 0 ? MESSAGES[language].nothingChangedShown(names) : undefined;
 }
 
 /** Chave como o aluno escreveria entre colchetes: texto sem aspas (JavaScript) ganha aspas. */

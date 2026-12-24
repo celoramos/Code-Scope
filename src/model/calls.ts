@@ -112,7 +112,8 @@ export function callChanges(prev: Snapshot | undefined, next: Snapshot): CallCha
   // Primeiro quem saiu, do topo para baixo; depois quem entrou, de baixo para o topo.
   for (let k = lengthA - 1; k >= common; k--) {
     const f = a(k);
-    const to = citable(b(k - 1) ?? a(k - 1));
+    // Quem chamou pode ter terminado junto: no lugar dele na pilha já está outra função.
+    const to = citable(k - 1 < common ? (b(k - 1) ?? a(k - 1)) : a(k - 1));
     const value = f ? returnedValue(prev, next, f.name, k === lengthA - 1, k === common) : undefined;
     const pause = f && k === lengthA - 1 && value === undefined && !f.program ? PAUSE.exec(prev.code ?? '')?.[1] : undefined;
     changes.push({
@@ -263,7 +264,7 @@ export function describeCalls(changes: readonly CallChange[], classes: Record<st
 }
 
 /** Valores vazios que toda função sem return devolve: dizer isso só faz barulho. */
-const EMPTY_RETURNS = new Set(['None', 'undefined', 'null', 'void']);
+const EMPTY_RETURNS = new Set(['None', 'undefined', 'null', 'void', 'nil']);
 
 /**
  * Frase sobre o valor devolvido num passo que não trocou de função: a função
@@ -277,6 +278,7 @@ export function returnNote(snapshot: Snapshot, prev: Snapshot | undefined, langu
   if (prev?.returned && prev.returned.function === r.function && prev.returned.value === r.value) return undefined;
   const m = MESSAGES[language];
   const top = snapshot.calls?.at(-1);
+  if (r.pending && top && !top.program && !top.kind && /\.rb$/i.test(snapshot.file) && !/^return(?![\p{L}\p{N}_])/u.test(snapshot.code ?? '')) return m.callEnding(top.name, r.value);
   if (r.pending) return top && !top.program ? m.callReturning(top.kind ? undefined : top.name, r.value) : undefined;
   return r.function ? m.callGaveBack(r.function, r.value) : undefined;
 }

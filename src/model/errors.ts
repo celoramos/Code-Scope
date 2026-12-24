@@ -23,14 +23,22 @@ export interface ErrorView {
 }
 
 const RULES: [ErrorKind, RegExp][] = [
-  ['index', /IndexOutOfBounds|IndexError|index out of range|out of bounds/i],
-  ['recursion', /StackOverflow|RecursionError|Maximum call stack/i],
-  ['zero', /ArithmeticException|by zero|ZeroDivision/i],
-  ['null', /NullPointer|Cannot read propert|Cannot set propert|of undefined|of null|NoneType|undefined is not|null is not/i],
-  ['key', /KeyError/],
-  ['format', /NumberFormat|invalid literal for int|could not convert string/i],
-  ['name', /NameError|ReferenceError|is not defined/i],
-  ['type', /ClassCast|TypeError/],
+  ['index', /IndexOutOfBounds|IndexError|index out of range|out of bounds|Not in (?:inclusive )?range|Undefined array key -?\d/i],
+  ['recursion', /StackOverflow|RecursionError|Maximum call stack|stack level too deep|stack overflow|overflowed its stack/i],
+  ['zero', /ArithmeticException|by ?zero|ZeroDivision|'n(?:\/\/|%%)0'/i],
+  ['null', /NullPointer|Cannot read propert|Cannot set propert|of undefined|of null|NoneType|undefined is not|null is not|\bnil value\b|for nil\b|null value|(?:on|for) null\b|`None` value/i],
+  ['key', /KeyError|Undefined array key ["']/],
+  ['format', /NumberFormat|invalid literal for int|could not convert string|invalid value for (?:Integer|Float)|FormatException|ParseIntError|ParseFloatError/i],
+  ['name', /NameError|ReferenceError|is not defined|Undefined variable/i],
+  ['type', /ClassCast|TypeError|attempt to (?:compare|call|concatenate|perform arithmetic)/],
+];
+
+/** Linguagens em que ler uma posição que não existe devolve um vazio, sem erro. */
+const QUIET: [RegExp, string, string][] = [
+  [/\.[cm]?[jt]sx?$/i, 'JavaScript', 'undefined'],
+  [/\.lua$/i, 'Lua', 'nil'],
+  [/\.rb$/i, 'Ruby', 'nil'],
+  [/\.php$/i, 'PHP', 'null'],
 ];
 
 export function classifyError(ex: ExceptionInfo): ErrorKind {
@@ -56,7 +64,7 @@ export function explainHandled(prev: Snapshot | undefined, next: Snapshot, langu
     title: m.handledTitle(c.type),
     handled: true,
     // "other" diz que o programa parou, e aqui ele continua.
-    sentences: [m.handledJump(prev.line, c.name, /\.pyw?$/i.test(next.file) ? 'except' : 'catch'), ...(kind === 'other' ? [] : [m.errorKind(kind, c.message ?? '')])],
+    sentences: [m.handledJump(prev.line, c.name, /\.pyw?$/i.test(next.file) ? 'except' : /\.rb$/i.test(next.file) ? 'rescue' : 'catch'), ...(kind === 'other' ? [] : [m.errorKind(kind, c.message ?? '')])],
   };
 }
 
@@ -76,14 +84,19 @@ export function explainError(snapshot: Snapshot, language: Language): ErrorView 
   });
   if (outside && outside.index !== undefined && (kind === 'index' || kind === 'null' || kind === 'other')) {
     const length = lengths.get(outside.array) ?? 0;
-    view.missing = { array: outside.array, index: outside.index };
+    // O número que está no código: no Lua, a primeira posição é a 1.
+    const start = snapshot.arrays.find((a) => a.name === outside.array)?.first ?? 0;
+    const asked = outside.index + start;
+    view.missing = { array: outside.array, index: asked };
     view.sentences.push(
       length === 0
-        ? m.errorIndexEmpty(outside.array, outside.expr, outside.index)
-        : m.errorIndex(outside.array, outside.expr, outside.index, length - 1),
+        ? m.errorIndexEmpty(outside.array, outside.expr, asked)
+        : m.errorIndex(outside.array, outside.expr, asked, length - 1 + start, start),
     );
-    if (kind === 'null') view.sentences.push(m.errorUndefinedFromIndex(outside.array, outside.index));
-    if (outside.index >= 0) view.sentences.push(m.errorIndexTip(length));
+    const [, quiet, empty] = QUIET.find(([ext]) => ext.test(snapshot.file)) ?? [];
+    if (kind === 'null' && quiet && empty) view.sentences.push(m.errorUndefinedFromIndex(outside.array, asked, quiet, empty));
+    // Trocar <= por < só conserta o laço que começa em 0.
+    if (outside.index >= 0 && start === 0) view.sentences.push(m.errorIndexTip(length));
     return view;
   }
 

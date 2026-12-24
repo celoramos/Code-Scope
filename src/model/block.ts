@@ -31,8 +31,14 @@ export interface HeaderPlace {
   where: 'header' | 'body' | 'after';
 }
 
-const HEADER = /^\s*(?:\}\s*)?(?:else\s+)?(?:if|for|foreach|while)\s*\(/;
-const GO_HEADER = /^\s*(?:\}\s*)?(?:else\s+)?(?:if|for)\b/;
+/**
+ * Marca que o texto com chaves (braced.ts) põe no until e no unless do Ruby e do Lua: until(x) em outra
+ * linguagem é uma função qualquer.
+ */
+export const NEGATED = '\uE001';
+
+const HEADER = /^\s*(?:\}\s*)?(?:else\s*)?(?:if|for|foreach|while|(?:until|unless)\uE001)\s*\(/;
+const GO_HEADER = /^\s*(?:\}\s*)?(?:else\s+)?(?:if|for|while|loop)\b/;
 const PY_HEADER = /^\s*(?:async\s+)?(?:(?:if|elif|for|while)\b|case\s+[^=\s])/;
 /** Linhas lidas à procura do fim da condição ou do corpo. */
 const MAX_LINES = 400;
@@ -96,7 +102,7 @@ const rowsFrom = (lines: readonly string[], line: number, syntax: Syntax) =>
   lines.slice(line - 1, line - 1 + MAX_LINES).map((l) => code(l, syntax === 'python'));
 
 /** Cabeçalhos no meio da linha: for (...) for (...) if (...), e o while dentro de uma arrow. */
-const ANY_HEADER = new RegExp(`(?<![\\p{L}\\p{N}_$.])(?:if|for|foreach|while)\\s*\\(`, 'gu');
+const ANY_HEADER = new RegExp(`(?<![\\p{L}\\p{N}_$.])(?:if|for|foreach|while|(?:until|unless)\\uE001)\\s*\\(`, 'gu');
 
 /**
  * Em qual if ou laço da linha o programa parou. Sem a coluna (ou com a do começo da linha, que é o que
@@ -158,8 +164,24 @@ export function blockOf(lines: readonly string[], line: number, syntax: Syntax, 
   };
 }
 
+const LOOP_LINE = /^\s*(?:for|foreach|while|loop|until\uE001)(?![\p{L}\p{N}_$])/u;
+
+/**
+ * As duas linhas estão no corpo do mesmo laço? O while (true), o for (;;) e o loop não têm teste em que
+ * parar: a volta cai direto na primeira linha do corpo.
+ */
+export function inSameLoop(lines: readonly string[], a: number, b: number, syntax: Syntax): boolean {
+  const [low, high] = [Math.min(a, b), Math.max(a, b)];
+  for (let line = low - 1, first = Math.max(1, low - MAX_LINES); line >= first; line--) {
+    if (!LOOP_LINE.test(code(lines[line - 1], syntax === 'python'))) continue;
+    const body = blockOf(lines, line, syntax);
+    if (body && low >= body.from && high <= body.to) return true;
+  }
+  return false;
+}
+
 const SWITCH = /(?<![\p{L}\p{N}_$.])(?:switch|select)(?![\p{L}\p{N}_$])/u;
-const LOOP = /(?<![\p{L}\p{N}_$.])(?:for|foreach|while|do)(?![\p{L}\p{N}_$])/u;
+const LOOP = /(?<![\p{L}\p{N}_$.])(?:for|foreach|while|do|until\uE001)(?![\p{L}\p{N}_$])/u;
 
 /**
  * De onde sai o break em que o programa parou: do switch ou do laço mais perto. undefined quando a parada
@@ -204,7 +226,7 @@ function doBefore(text: string): boolean {
 
 /** A linha fecha um do { ... } while (x);? O corpo está para cima. */
 function doWhile(lines: readonly string[], line: number, rows: string[]): Block | undefined {
-  if (!/^\s*(?:\}\s*)?while\s*\(.*\)\s*;?\s*$/.test(rows[0])) return undefined;
+  if (!/^\s*(?:\}\s*)?(?:while|until\uE001)\s*\(.*\)\s*;?\s*$/.test(rows[0])) return undefined;
   // A chave que fecha o corpo está na própria linha, ou sozinha na de cima.
   let row = line - 1;
   if (!/^\s*\}/.test(rows[0])) {
@@ -264,11 +286,26 @@ function pythonBlock(rows: string[]): { body: Place; to: number } | undefined {
   return { body, to };
 }
 
+/**
+ * A chave do corpo de um if sem parênteses (Go e Rust), de 0. No fim da linha é a última: if v := (T{1}); v.ok {.
+ * Com o corpo na mesma linha, é a primeira fora de parênteses: if total == 2 { break; }.
+ */
+export function openBrace(line: string): number {
+  const text = code(line, false).trimEnd();
+  if (text.endsWith('{')) return text.length - 1;
+  let depth = 0;
+  for (let col = 0; col < text.length; col++) {
+    if ('(['.includes(text[col])) depth++;
+    else if (')]'.includes(text[col])) depth--;
+    else if (text[col] === '{' && depth === 0) return col;
+  }
+  return -1;
+}
+
 function braceBlock(rows: string[], go: boolean): { body: Place; to: number } | undefined {
   let start: Place | undefined;
   if (go && GO_HEADER.test(rows[0])) {
-    // Go não tem parênteses, e a chave do corpo é a última da linha: if v := (T{1}); v.ok {
-    const col = rows[0].lastIndexOf('{');
+    const col = openBrace(rows[0]);
     start = col < 0 ? undefined : { row: 0, col };
   } else if (HEADER.test(rows[0])) {
     const paren = closing(rows, { row: 0, col: rows[0].indexOf('(') }, '(', ')');

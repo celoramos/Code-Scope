@@ -31,8 +31,8 @@ describe('pickAdapter', () => {
   });
 
   it('cai no modo genérico para o resto', () => {
-    assert.equal(pickAdapter('rust', '/x/main.rs'), genericAdapter);
-    assert.equal(pickAdapter('lua', '/x/main.lua'), genericAdapter);
+    assert.equal(pickAdapter('kotlin', '/x/main.kt'), genericAdapter);
+    assert.equal(pickAdapter('perl', '/x/main.pl'), genericAdapter);
   });
 });
 

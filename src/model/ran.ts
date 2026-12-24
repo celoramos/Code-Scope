@@ -13,16 +13,18 @@ import type { Snapshot } from './snapshot';
 
 const PATH = `${IDENT}(?:(?:\\.|->|::)#?${IDENT})*`;
 const SCRIPT = /\.[cm]?[jt]sx?$/i;
-const PRINT = /^(?:print|console\.(?:log|info|warn|error|debug|table|dir)|System\.out\.print(?:ln|f)?|(?:std::)?(?:print|println|printf|puts|putchar)|fmt\.Print(?:ln|f)?|(?:System\.)?Console\.Write(?:Line)?|sys\.stdout\.write|process\.stdout\.write)\s*\(|^(?:std::)?cout\s*<</;
+const PRINT = /^(?:e?print(?:ln)?!|print_r|var_dump|io\.write|\$?stdout\.(?:write(?:ln)?|puts|print)|print|console\.(?:log|info|warn|error|debug|table|dir)|System\.out\.print(?:ln|f)?|(?:std::)?(?:print|println|printf|puts|putchar)|fmt\.Print(?:ln|f)?|(?:System\.)?Console\.Write(?:Line)?|sys\.stdout\.write|process\.stdout\.write)\s*[([]|^(?:std::)?cout\s*<<|^echo\b/;
+/** No Ruby os parênteses são opcionais: puts total. */
+const RUBY_PRINT = /^(?:puts|pp?|print)(?![\p{L}\p{N}_?!.])(?!\s*(?:[-+*/%|&]{0,2}=(?!=)))/u;
 const FUNCTION = {
   python: /^lambda\b/,
-  other: new RegExp(`^(?:async\\s+)?(?:function\\b|func\\s*\\(|(?:\\([^()]*\\)|${IDENT})\\s*(?:=>|->)|\\[[^\\]]*\\]\\s*[({])`, 'u'),
+  other: new RegExp(`^(?:async\\s+)?(?:function\\b|(?:func|fn)\\s*\\(|->|(?:lambda|proc)\\b|(?:move\\s+)?\\|[^|]*\\||(?:\\([^()]*\\)|${IDENT})\\s*(?:=>|->)|\\[[^\\]]*\\]\\s*[({])`, 'u'),
 };
 /** Do mais longo para o mais curto: "==" não é um "=". */
 const OPERATORS = ['>>>=', '===', '!==', '**=', '//=', '<<=', '>>=', '&&=', '||=', '??=', '==', '!=', '<=', '>=', '=>', '->', ':=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '='];
 /** Comparações, setas e os que só guardam em certos casos: x ||= 6 com x já valendo não faz nada. */
 const NOT_STORING = new Set(['===', '!==', '==', '!=', '<=', '>=', '=>', '->', '||=', '&&=', '??=']);
-const KEYWORD = /^(?:if|for|while|switch|return|yield|await|throw|raise|new|else|elif|with|assert|del|do|catch|except|case|match|not|lambda|foreach|using|lock|synchronized|defer|go|select)$/;
+const KEYWORD = /^(?:if|for|while|elseif|elsif|unless|until|loop|repeat|switch|return|yield|await|throw|raise|new|else|elif|with|assert|del|do|catch|except|case|match|not|lambda|foreach|using|lock|synchronized|defer|go|select)$/;
 
 /** Uma expressão maior que isto não cabe na frase. */
 const MAX_ITEMS_TEXT = 40;
@@ -36,7 +38,8 @@ interface Assignment {
 export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefined, language: Language): string | undefined {
   const m = MESSAGES[language];
   const python = /\.pyw?$/i.test(next.file);
-  const code = commandOf(prev, python);
+  const code = commandOf(prev, next.file);
+  const ruby = /\.rb$/i.test(next.file);
   const here = prev.here;
   if (here && next.line === prev.line && next.here?.from === here.from && !/^while\b/.test(here.code)) {
     const [, word, items] = /^(?:for|foreach)\b.*?\b(of|in)\s+(.+)\)$/.exec(here.code) ?? [];
@@ -52,12 +55,12 @@ export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefi
   }
   const assigned = assignmentOf(code, next.file, python);
   return (
-    definition(code, assigned, python, m, prev.calls?.at(-1)?.name) ??
-    keyword(code, python, m) ??
+    definition(code, assigned, next.file, m, prev.calls?.at(-1)?.name) ??
+    keyword(code, next.file, m) ??
     (python || !SCRIPT.test(next.file) ? undefined : scriptOnly(code, m)) ??
     (assigned && (swapped(assigned, next, m) ?? sameValue(assigned, next, m))) ??
     back ??
-    (PRINT.test(code) ? printed(next, m) : undefined) ??
+    (PRINT.test(code) || (ruby && RUBY_PRINT.test(code)) ? printed(next, m) : undefined) ??
     called(code, m)
   );
 }
@@ -69,11 +72,14 @@ function printed(next: Snapshot, m: Messages): string {
 }
 
 /** O comando que rodou. undefined quando a linha tem mais de um e não se sabe qual. */
-function commandOf(prev: Snapshot, python: boolean): string | undefined {
+function commandOf(prev: Snapshot, file: string): string | undefined {
+  const python = /\.pyw?$/i.test(file);
   if (prev.here) return prev.here.code;
   let text = prev.code ?? '';
   if (python) text = splitTop(text, ['#']).parts[0].replace(/^(?:try|else|finally|except\b[^:]*)\s*:\s*(?=\S)/, '');
-  else text = splitTop(text, ['//', '/*']).parts[0];
+  else text = splitTop(text, /\.lua$/i.test(file) ? ['--'] : /\.rb$/i.test(file) ? ['#'] : ['//', '/*']).parts[0];
+  // return 1 if n <= 1: sem saber o que o teste deu, não dá para dizer que o return rodou.
+  if (/\.rb$/i.test(file) && splitTop(text, [' if ', ' unless ', ' while ', ' until ']).ops.length > 0) return undefined;
   const commands = splitTop(text, [';']).parts.map((p) => p.trim()).filter(Boolean);
   return commands.length > 1 ? undefined : commands[0];
 }
@@ -92,7 +98,9 @@ function assignmentOf(code: string, file: string, python: boolean): Assignment |
 }
 
 /** Função, classe, decorador ou módulo que passou a existir. */
-function definition(code: string, assigned: Assignment | undefined, python: boolean, m: Messages, inBody?: string): string | undefined {
+function definition(code: string, assigned: Assignment | undefined, file: string, m: Messages, inBody?: string): string | undefined {
+  const python = /\.pyw?$/i.test(file);
+  const ruby = /\.rb$/i.test(file);
   if (python) {
     const def = new RegExp(`^(?:async\\s+)?def\\s+(${IDENT})`, 'u').exec(code)?.[1];
     if (def) return m.ranFunction(def);
@@ -101,10 +109,20 @@ function definition(code: string, assigned: Assignment | undefined, python: bool
     const imported = importedBy(code, m);
     if (imported) return imported;
   }
+  if (ruby) {
+    const def = new RegExp(`^def\\s+((?:self\\.)?${IDENT}[?!]?)`, 'u').exec(code)?.[1];
+    if (def) return m.ranFunction(def);
+    const library = /^require(?:_relative)?\s*\(?\s*(['"])(.+?)\1/.exec(code)?.[2];
+    if (library) return m.ranImport([library]);
+  }
+  if (/\.lua$/i.test(file)) {
+    const def = new RegExp(`^(?:local\\s+)?function\\s+(${IDENT}(?:[.:]${IDENT})*)`, 'u').exec(code)?.[1];
+    if (def) return m.ranFunction(def);
+  }
   const className = new RegExp(`^(?:export\\s+)?(?:default\\s+)?class\\s+(${IDENT})`, 'u').exec(code)?.[1];
   if (className && python && inBody === className) return m.ranClassBody(className);
   if (className && python && /\(.*\b(?:\w*Enum|\w*Flag|ABC|ABCMeta|Protocol)\b/.test(code)) return m.ranClass(className);
-  if (className) return m.ranClass(className, python ? `${className}(...)` : `new ${className}(...)`);
+  if (className) return m.ranClass(className, python ? `${className}(...)` : ruby ? `${className}.new(...)` : `new ${className}(...)`);
   if (!assigned) return undefined;
   const required = /^(?:await\s+)?(?:require|import)\s*\(\s*(['"`])(.+?)\1\s*\)/.exec(assigned.value)?.[2];
   if (required && !python) return m.ranImport([required]);
@@ -127,9 +145,11 @@ function importedBy(code: string, m: Messages): string | undefined {
   return modules && m.ranImport(named(modules).map((p) => p.split(/\s+as\s+/)[0]));
 }
 
-function keyword(code: string, python: boolean, m: Messages): string | undefined {
+function keyword(code: string, file: string, m: Messages): string | undefined {
+  const python = /\.pyw?$/i.test(file);
   if (/^return\b/.test(code)) return m.ranReturn;
-  if (/^yield\b/.test(code)) return m.ranYield;
+  // No Ruby, yield chama o bloco de quem chamou: não é um gerador.
+  if (/^yield\b/.test(code)) return /\.rb$/i.test(file) ? undefined : m.ranYield;
   if (!python) return undefined;
   if (code === 'pass' || code === '...') return m.ranPass(code);
   if (/^try\s*:$/.test(code)) return m.ranTry;
@@ -161,8 +181,10 @@ function placeOf(target: string, s: Snapshot): { label: string; value: string } 
   }
   const indexes = [...rest.matchAll(/\[([^\]]+)\]/g)].map((i) => indexValue(i[1], s));
   if (indexes.some((i) => i === undefined)) return undefined;
-  const [row, col] = indexes as number[];
   const array = s.arrays.find((a) => a.name === name);
+  // As caixas do desenho contam a partir de 0; o rótulo fica com o número do código.
+  const row = (indexes[0] as number) - (array?.first ?? 0);
+  const col = (indexes[1] ?? 0) - (array?.rows?.[row]?.first ?? 0);
   const value = indexes.length === 1 ? (array?.rows ? undefined : array?.values[row]) : indexes.length === 2 ? array?.rows?.[row]?.values[col] : undefined;
   return value === undefined ? undefined : { label: `${name}${indexes.map((i) => `[${i}]`).join('')}`, value };
 }

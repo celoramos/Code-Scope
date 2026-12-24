@@ -9,19 +9,20 @@ import type { Snapshot } from './snapshot';
  */
 
 function detail(c: Change): string | undefined {
+  const first = 'first' in c ? (c.first ?? 0) : 0;
   switch (c.kind) {
     case 'set':
-      return `${c.array}[${c.index}]: ${c.from} → ${c.to}`;
+      return `${c.array}[${c.index + first}]: ${c.from} → ${c.to}`;
     case 'swap':
-      return `${c.array}[${c.a}] ↔ ${c.array}[${c.b}]`;
+      return `${c.array}[${c.a + first}] ↔ ${c.array}[${c.b + first}]`;
     case 'insert':
-      return `${c.array}[${c.index}] + ${c.value}`;
+      return `${c.array}[${c.index + first}] + ${c.value}`;
     case 'remove':
-      return `${c.array}[${c.index}] − ${c.value}`;
+      return `${c.array}[${c.index + first}] − ${c.value}`;
     case 'insert-many':
-      return `${c.array}[${c.index}] + ${c.values.join(', ')}`;
+      return `${c.array}[${c.index + first}] + ${c.values.join(', ')}`;
     case 'remove-many':
-      return `${c.array}[${c.index}] − ${c.values.join(', ')}`;
+      return `${c.array}[${c.index + first}] − ${c.values.join(', ')}`;
     case 'set-add':
       return `${c.array} + ${c.value}`;
     case 'set-remove':

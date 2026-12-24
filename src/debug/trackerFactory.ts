@@ -31,6 +31,8 @@ export function registerDebugTracker(listener: DebugListener): vscode.Disposable
         },
         onDidSendMessage(m: DapMessage) {
           if (m.type !== 'event' || !m.event) return;
+          // O debugger do Dart avisa que parou para sair e fecha em seguida: o programa já acabou, e não há o que ler.
+          if (m.event === 'stopped' && m.body?.reason === 'exit') return;
           if (m.event === 'output') listener.output(m.body?.category, m.body?.output);
           listener.event(m.event, m.body?.exitCode);
           if (m.event === 'stopped') listener.stopped(session, m.body?.threadId, m.body?.reason);

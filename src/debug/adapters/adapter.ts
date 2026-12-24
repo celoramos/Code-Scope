@@ -1,4 +1,5 @@
-import type { DapScope, DapVariable } from '../dap';
+import type { DapScope, DapStackFrame, DapVariable } from '../dap';
+import type { Session } from '../dapCollector';
 import { IDENT, NAME_START } from '../../model/names';
 
 /*
@@ -15,8 +16,9 @@ export type VariableShape =
    * Coleção indexada a ser expandida. "list" cresce e encolhe; "array" tem tamanho
    * fixo. Sem length, o tamanho é contado pelas posições que o debugger devolver.
    * grid: matriz guardada numa fileira só, como o int[,] do C#.
+   * first: no Lua, a primeira posição é a 1.
    */
-  | { kind: 'sequence'; length?: number; collection: 'array' | 'list' | 'set'; id?: string; role?: CollectionRole; grid?: { rows: number; cols: number } }
+  | { kind: 'sequence'; length?: number; collection: 'array' | 'list' | 'set'; id?: string; role?: CollectionRole; grid?: { rows: number; cols: number }; first?: 1 }
   /**
    * Instância de uma classe. id é a identidade na memória quando o debugger
    * mostra uma ("@12" no Java, "0x..." no Python); sem ela, o coletor compara
@@ -79,6 +81,17 @@ export interface LanguageAdapter {
    * C#, global do C, var de pacote do Go): os nomes declarados no código, lidos com evaluate.
    */
   outerNames?(source: string): string[];
+  /**
+   * Variável criada sem dizer onde é global (Lua): no topo do programa, as que ele escreve moram num
+   * escopo de fora, e não no das locais.
+   */
+  looseGlobals?: boolean;
+  /** O texto do programa com chaves, linha por linha, para linguagens que fecham os blocos com "end" (braced.ts). */
+  braced?(source: string): string;
+  /** Avaliar esta parte da condição só lê, sem mudar o programa? names: as variáveis do passo. Sem isto, vale isSafe. */
+  readsOnly?(part: string, names: ReadonlySet<string>): boolean;
+  /** Valor que toda variável da função já tem antes de a linha que a cria rodar: nil no Ruby. */
+  unborn?: string;
   shape(v: DapVariable): VariableShape;
   /** Posição de um filho de coleção ("0", "[0]"...), ou undefined se não é posição. */
   elementIndex(name: string): number | undefined;
@@ -86,6 +99,12 @@ export interface LanguageAdapter {
   truth?(result: string): boolean | undefined;
   /** Pergunta "este valor conta como verdadeiro?" na linguagem: bool(fila), !!(atual). */
   truthy?(expression: string): string;
+  /** O debugger erra as contas da linguagem: a condição é calculada com os valores do passo, sem perguntar. */
+  computes?: true;
+  /** O debugger para mais de uma vez na mesma linha (nestas linhas) sem nada mudar: o painel junta as paradas num passo só. */
+  repeatsStops?: true | RegExp;
+  /** Os nomes que o bloco em que a linha está recebe (do |k| do Ruby): as outras variáveis dele são de fora. */
+  blockParams?(lines: readonly string[], line: number): string[];
   /** Nomes que o debugger não conhece, com o que perguntar no lugar (NULL e as constantes do #define). */
   constants?(source: string): Map<string, string>;
   /** Valor de um elemento de coleção, já como o aluno escreveria no código. */
@@ -170,6 +189,21 @@ export interface LanguageAdapter {
    */
   normalize?(vars: DapVariable[]): DapVariable[];
   /**
+   * Sessão que responde as mesmas requisições com as variáveis já traduzidas, para as linguagens em
+   * que o texto do valor não basta (translated.ts). lines: o texto do arquivo parado.
+   */
+  translate?(session: Session, lines: readonly string[]): Session;
+  /** Quadros da pilha com o nome que as outras linguagens usam: "{main}" do PHP vira "<module>". */
+  frames?(frames: DapStackFrame[]): DapStackFrame[];
+  /** O que separa o enum da constante no código: Cor.AZUL (o padrão) ou Cor::Azul. */
+  enumSeparator?: string;
+  /** Atribuir um array copia os itens: dois arrays iguais nunca são o mesmo (PHP). */
+  arraysAreValues?: boolean;
+  /** Lista e dicionário nascem iguais ([] no PHP, {} no Lua): o código usa este vazio com chave de texto? */
+  emptyIsMap?(source: string, name: string): boolean;
+  /** A variável que o painel não sabe desenhar entra no aviso do passo, em vez de sumir sem dizer nada. */
+  saysUnread?: boolean;
+  /**
    * Filho de um conjunto que é item (o resto é "len()", "[[Prototype]]"...),
    * para debuggers que não numeram os itens: a ordem em que vêm vira a posição.
    */
@@ -235,9 +269,13 @@ export function declaredClasses(source: string): Set<string> {
   const assigned = [...source.matchAll(new RegExp(`(${IDENT})\\s*[=:]\\s*class\\b`, 'gu'))].map((m) => m[1]);
   const built = new Set([...source.matchAll(new RegExp(`\\bnew\\s+(${IDENT})`, 'gu'))].map((m) => m[1]));
   const functions = [...source.matchAll(new RegExp(`\\bfunction\\s+(${IDENT})|(${IDENT})\\s*=\\s*function\\b`, 'gu'))].map((m) => m[1] ?? m[2]).filter((name) => built.has(name));
+  // Lua: a tabela que ganha métodos ("function Conta:depositar(v)") é a classe.
+  const lua = [...source.matchAll(new RegExp(`\\bfunction\\s+(${IDENT})[.:]${IDENT}\\s*\\(`, 'gu'))].map((m) => m[1]);
+  // Ruby: Ponto = Struct.new(:x, :y), Ponto = Data.define(:x) e Erro = Class.new(StandardError).
+  const ruby = [...source.matchAll(new RegExp(`^[ \\t]*(${IDENT})\\s*=\\s*(?:Struct|Class)\\.new\\b|^[ \\t]*(${IDENT})\\s*=\\s*Data\\.define\\b`, 'gmu'))].map((m) => m[1] ?? m[2]);
   // Python: Aluno = namedtuple("Aluno", ...) e Aluno = NamedTuple("Aluno", ...) também são classes do aluno.
   const named = [...source.matchAll(new RegExp(`^[ \\t]*(${IDENT})\\s*=\\s*(?:collections\\.|typing\\.)?(?:namedtuple|NamedTuple)\\s*\\(`, 'gmu'))].map((m) => m[1]);
-  return new Set([...declared, ...go, ...typedefBody, ...typedefTag, ...assigned, ...functions, ...named]);
+  return new Set([...declared, ...go, ...typedefBody, ...typedefTag, ...assigned, ...functions, ...lua, ...ruby, ...named]);
 }
 
 /** Enums declarados no arquivo (Java: enum Cor): o valor é a constante, não um objeto. */

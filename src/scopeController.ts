@@ -3,11 +3,13 @@ import * as vscode from 'vscode';
 import { readSettings, uiLanguage } from './config';
 import { missingDebugger } from './debuggers';
 import { collectStep, toSource, type Source, type Step } from './core/collectStep';
-import { onDisk } from './core/programPhase';
+import { MOVES, onDisk } from './core/programPhase';
+import type { Collected } from './debug/dapCollector';
 import { registerPauseOnErrors } from './debug/pauseOnErrors';
 import { registerDebugTracker } from './debug/trackerFactory';
 import { makeFrame } from './model/frame';
 import { History } from './model/history';
+import { stopsAgain } from './model/sameStop';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
 import { ProgramRunner } from './programRunner';
 import type { LessonTrail } from './core/lessonTrail';
@@ -19,6 +21,9 @@ import { viewerHtml } from './webview/viewerPage';
 import { FEEDBACK_URL, invalidSession, pickSession, readError } from './webview/strings';
 
 type SessionState = 'idle' | 'running' | 'ended';
+
+/** Quantas paradas iguais seguidas o painel passa por conta própria: um laço vazio não pode andar sem fim. */
+const MAX_REPEATED = 8;
 
 /** Liga o debug ao painel: cada "stopped" vira um passo no histórico. */
 export class ScopeController implements vscode.Disposable {
@@ -34,6 +39,9 @@ export class ScopeController implements vscode.Disposable {
   /** O último erro ao montar um passo, com a pilha, para os testes de integração mostrarem. */
   lastError: string | undefined;
   private state: SessionState = 'idle';
+  /** O último passo pedido, para repetir quando o debugger para de novo no mesmo ponto. */
+  private lastStep?: 'next' | 'stepIn';
+  private repeated = 0;
   /** Cada parada ganha um número; uma coleta só publica se ainda for a mais recente. */
   private readonly stops = new StopSequence();
   /** Abrir o painel na próxima parada (configuração codeScope.revealOnDebug). */
@@ -74,7 +82,10 @@ export class ScopeController implements vscode.Disposable {
       this.runner,
       registerDebugTracker({
         stopped: (session, threadId, reason) => void this.onStopped(session, threadId, reason),
-        request: (command) => this.runner.panel.request(command),
+        request: (command) => {
+          if (MOVES.has(command)) this.lastStep = command === 'next' || command === 'stepIn' ? command : undefined;
+          this.runner.panel.request(command);
+        },
         event: (name, exitCode) => this.runner.panel.event(name, exitCode),
         output: (category, text) => this.runner.panel.printed(category, text),
         terminal: (pid) => this.runner.openedTerminal(pid),
@@ -154,6 +165,7 @@ export class ScopeController implements vscode.Disposable {
           previous: this.history.last(),
           missed: this.stops.missed,
           reason,
+          stepped: this.lastStep !== undefined,
         });
       } finally {
         // Sem await daqui até o push: quem olha vê o contador e o passo novo juntos, nunca um sem o outro.
@@ -166,6 +178,7 @@ export class ScopeController implements vscode.Disposable {
       }
       const collected = step.collected;
       if (!this.stops.isCurrent(gen)) return;
+      if ((reason === 'step' || reason === 'breakpoint') && this.walksOn(session, threadId, collected, gen)) return;
       if (await this.runner.openedTwin(session, collected.snapshot.file)) return;
       const lost = this.stops.takeLost();
       if (lost > 0) collected.snapshot.skipped = lost;
@@ -187,6 +200,21 @@ export class ScopeController implements vscode.Disposable {
       if (this.stops.isCurrent(gen)) this.runner.panel.readDone();
       this.stops.finish(gen);
     }
+  }
+
+  /** Parou de novo na mesma linha sem nada mudar: pede o mesmo passo outra vez, em vez de mostrar dois iguais. */
+  private walksOn(session: vscode.DebugSession, threadId: number | undefined, { adapter, snapshot }: Collected, gen: number): boolean {
+    const same = threadId !== undefined && !this.stops.missed && stopsAgain(adapter.repeatsStops, this.history.last(), snapshot);
+    if (!same || !this.lastStep || this.repeated >= MAX_REPEATED) {
+      this.repeated = 0;
+      return false;
+    }
+    this.repeated++;
+    this.stopsRead--;
+    // A leitura acabou: a parada que vem agora não pode contar esta como perdida.
+    this.stops.finish(gen);
+    session.customRequest(this.lastStep, { threadId }).then(undefined, (err) => this.log.warn('não repetiu o passo', String(err)));
+    return true;
   }
 
   private onMessage(msg: FromWebview) {

@@ -31,14 +31,14 @@ const FRONTIER = /^(fila|pilha|queue|stack|frontier|fronteira|abertos?|pendentes
  * Montar o grafo (g[a].append(b), g[a] = g[a] || []) também usa chaves, mas não é busca nenhuma.
  */
 export function walkedBy(code: string, map: string): string[] {
-  const access = `${NAME_START}${map}\\s*(?:(?:\\?\\.)?\\[\\s*(${IDENT})\\s*\\]|\\??\\.\\s*(?:get|getOrDefault|at)\\(\\s*(${IDENT})\\s*[,)])`;
-  const wrappers = '(?:[\\p{L}_$][\\p{L}\\p{N}_$.]*\\(\\s*|this\\.|self\\.)*';
+  const access = `${NAME_START}${map.replace(/\$/g, '\\$')}\\s*(?:(?:\\?\\.)?\\[\\s*(${IDENT})\\s*\\]|\\??\\.\\s*(?:get|getOrDefault|at)\\(\\s*(${IDENT})\\s*[,)])`;
+  const wrappers = '&?(?:[\\p{L}_$][\\p{L}\\p{N}_$.]*\\(\\s*|this\\.|self\\.)*';
   const walked = [
-    // for v in g[u], for (const v of g.get(u)), for (String v : g.get(u)), range g[u], ...g[u]
-    `(?:\\b(?:in|of|range)\\s+|(?<!:):\\s*|\\.\\.\\.)${wrappers}${access}`,
+    // for v in g[u], for (const v of g.get(u)), for (String v : g.get(u)), range g[u], ...g[u], foreach ($g[$u] as $v)
+    `(?:\\b(?:in|of|range)\\s+|\\bforeach\\s*\\(\\s*|(?<!:):\\s*|\\.\\.\\.)${wrappers}${access}`,
     // vizinhos = g[u], mas não g[a] = g[a] || []
     `[\\p{L}\\p{N}_$]\\s*:?=\\s*${wrappers}${access}`,
-    `${access}\\s*\\??\\.\\s*forEach\\b`,
+    `${access}\\s*\\??\\.\\s*(?:forEach|each)\\b`,
   ];
   return [...new Set(walked.flatMap((re) => [...code.matchAll(new RegExp(re, 'gu'))].map((m) => m[1] ?? m[2])))];
 }

@@ -172,13 +172,17 @@ export function updateBlock(block, arr) {
   const list = /** @type {HTMLElement} */ (block.querySelector('.cells'));
   for (const ghost of Array.from(list.querySelectorAll('.ghost, .is-missing'))) ghost.remove();
   while (list.children.length > arr.values.length) list.lastElementChild?.remove();
-  while (list.children.length < arr.values.length) list.append(createCell(list.children.length));
+  while (list.children.length < arr.values.length) list.append(createCell());
+  // No Lua a primeira posição é a 1: o número em cima da caixa é o que o código usa.
+  const first = arr.first ?? 0;
   arr.values.forEach((value, i) => {
     const cell = /** @type {HTMLElement} */ (list.children[i]);
+    const idx = /** @type {HTMLElement} */ (cell.querySelector('.cell-index'));
+    idx.textContent = String(i + first);
     const v = /** @type {HTMLElement} */ (cell.querySelector('.cell-value'));
     setCellValue(v, value);
     v.title = value;
-    cell.dataset.label = arr.kind === 'set' ? t('setItemLabel', arr.name, value) : `${arr.name}[${i}] = ${value}`;
+    cell.dataset.label = arr.kind === 'set' ? t('setItemLabel', arr.name, value) : `${arr.name}[${i + first}] = ${value}`;
     cell.setAttribute('aria-label', cell.dataset.label);
   });
 }
@@ -216,11 +220,9 @@ function updateLevels(block, arr) {
   box.replaceChildren(...rows);
 }
 
-/** @param {number} index */
-function createCell(index) {
+function createCell() {
   const cell = el('li', 'cell');
   const idx = el('span', 'cell-index');
-  idx.textContent = String(index);
   idx.setAttribute('aria-hidden', 'true');
   cell.append(idx, el('span', 'cell-value'));
   return cell;
@@ -466,7 +468,7 @@ export function updateMatrix(block, arr, axes, changes, isNew) {
     head.setAttribute('role', 'columnheader');
     if (axes.col?.index === c) head.append(axisPointer(axes.col.name, 'col'));
     const idx = el('span', 'cell-index');
-    idx.textContent = String(c);
+    idx.textContent = String(c + (rows.find((row) => row.first)?.first ?? 0));
     head.append(idx);
     headRow.append(head);
   }
@@ -477,7 +479,7 @@ export function updateMatrix(block, arr, axes, changes, isNew) {
     head.setAttribute('role', 'rowheader');
     if (axes.row?.index === r) head.append(axisPointer(axes.row.name, 'row'));
     const idx = el('span', 'cell-index');
-    idx.textContent = String(r);
+    idx.textContent = String(r + (arr.first ?? 0));
     head.append(idx);
     const line = matrixRow();
     line.append(head);
@@ -492,7 +494,7 @@ export function updateMatrix(block, arr, axes, changes, isNew) {
       setCellValue(v, value);
       v.title = value;
       cell.append(v);
-      cell.setAttribute('aria-label', `${row.name}[${c}] = ${value}`);
+      cell.setAttribute('aria-label', `${row.name}[${c + (row.first ?? 0)}] = ${value}`);
       if (c >= row.values.length) cell.classList.add('is-empty');
       if (axes.row?.index === r && axes.col?.index === c) cell.classList.add('is-cursor');
       cells.push(cell);

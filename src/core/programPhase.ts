@@ -3,7 +3,7 @@
  * tanto para o botão do painel quanto para o F10 e o F5 do editor.
  */
 
-const MOVES = new Set(['next', 'stepIn', 'stepOut', 'continue', 'goto', 'reverseContinue', 'stepBack']);
+export const MOVES = new Set<string>(['next', 'stepIn', 'stepOut', 'continue', 'goto', 'reverseContinue', 'stepBack']);
 
 /** Caminho no disco. O código do JDK vem como "jdt://...", ou sem caminho nenhum. */
 export const onDisk = (file: string | undefined): boolean => file !== undefined && /^(?:[a-z]:)?[\\/]/i.test(file);

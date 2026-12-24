@@ -70,20 +70,20 @@ export interface ObjectView {
 }
 
 /** Como null aparece em cada linguagem. */
-const NULLS = new Set(['null', 'None', 'undefined']);
+const NULLS = new Set(['null', 'None', 'undefined', 'nil', 'NULL']);
 
 /** Variáveis que apontaram para objeto em algum dos dois passos: o que muda nelas é referência, não valor. */
 export function referenceNames(prev: Snapshot | undefined, next: Snapshot): Set<string> {
   return new Set([...(prev?.refs ?? []), ...(next.refs ?? [])].map((r) => r.name));
 }
 
-/** Campos que guardam o valor de um nó, em ordem de preferência. */
-const VALUE_FIELDS = /^(valor|value|val|dado|data|info|chave|key|item|elemento|element|conteudo|content)$/i;
+/** Campos que guardam o valor de um nó, em ordem de preferência; @valor no Ruby e _valor no Dart são o mesmo campo. */
+const VALUE_FIELDS = /^[@_]?(valor|value|val|dado|data|info|chave|key|item|elemento|element|conteudo|content)$/i;
 /** Campos de árvore que vão à esquerda e à direita. */
-const LEFT = /^(esq|esquerda|left|l|menor|filhoEsquerdo|filho_esquerdo)$/i;
-const RIGHT = /^(dir|direita|right|r|maior|filhoDireito|filho_direito)$/i;
+const LEFT = /^[@_]?(esq|esquerda|left|l|menor|filhoEsquerdo|filho_esquerdo)$/i;
+const RIGHT = /^[@_]?(dir|direita|right|r|maior|filhoDireito|filho_direito)$/i;
 /** Ligação para trás numa lista dupla: não conta como galho de árvore. */
-const BACK = /^(ant|anterior|prev|previous|pai|parent)$/i;
+const BACK = /^[@_]?(ant|anterior|prev|previous|pai|parent)$/i;
 
 export function heapView(s: Snapshot): HeapView {
   const heap = s.heap ?? [];
@@ -190,7 +190,8 @@ function orderBranches(links: string[]): string[] {
 
 /** O que o nó guarda: o campo de nome conhecido, senão o primeiro campo simples. */
 export function nodeValue(o: HeapObject): string {
-  const simple = o.fields.filter((f) => f.ref === undefined);
+  // A lista que o objeto guarda não diz qual objeto é.
+  const simple = o.fields.filter((f) => f.ref === undefined && !/^[[{]/.test(f.value));
   return (simple.find((f) => VALUE_FIELDS.test(f.name)) ?? simple[0])?.value ?? o.type;
 }
 

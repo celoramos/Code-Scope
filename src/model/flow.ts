@@ -1,13 +1,14 @@
 /**
  * Explica o caminho que o programa tomou entre duas paradas, olhando só para
  * o texto das linhas: "if", "for" e "while" no começo da linha. Vale para a
- * família de C (Java, JavaScript, C#, C, Go), para Python ("elif") e para
- * Rust e Kotlin, que escrevem os laços do mesmo jeito. Linguagens com outra
+ * família de C (Java, JavaScript, C#, C, Go), para Python ("elif"), para
+ * Ruby ("elsif"), PHP e Lua ("elseif") e para Rust e Kotlin, que escrevem os laços do mesmo jeito. Linguagens com outra
  * forma de laço ("loop", "repeat") só não ganham a frase de fluxo.
  */
 
 import type { Block } from './block';
 import type { Command } from './command';
+import { isLoop, runsBody, type ConditionInfo } from './condition';
 import { MESSAGES, type Language, type Messages } from './messages';
 
 export interface LineRef {
@@ -19,37 +20,46 @@ export interface LineRef {
   here?: Command;
   /** De onde sai o break em que o programa parou. */
   breaks?: 'switch' | 'loop';
+  /** O que a linha testa. No Ruby, o if pode vir no fim: return 1 if n <= 1. */
+  condition?: Pick<ConditionInfo, 'keyword' | 'result'>;
 }
 
-const CONDITION = /^(?:\}\s*)?(?:else\s+if|elif|if)\b/;
+const CONDITION = /^(?:\}\s*)?(?:else\s*if|elif|elsif|if)\b/;
 const LOOP = /^(?:\}\s*)?(?:async\s+)?(?:for|foreach|while)\b/;
+const NEGATED = /^(?:\}\s*)?(until|unless)(?![\p{L}\p{N}_])/u;
 /** Sair de um laço de uma linha por aqui não é a condição ter ficado falsa. */
 const EARLY_EXIT = /\b(?:break|return|throw|raise|goto)\b/;
 
-/** result: o que a condição da linha que rodou deu, quando o painel pôde perguntar antes. */
-export function explainFlow(executed: LineRef | undefined, next: LineRef, language: Language = 'pt', result?: boolean): string | undefined {
+/** until(x) só é um laço onde há o corpo dele: em outra linguagem, é uma função. */
+const negatedIn = (at: LineRef, code = at.code ?? '') => (at.block ? (NEGATED.exec(code)?.[1] as 'until' | 'unless' | undefined) : undefined);
+const startsLoop = (at: LineRef) => LOOP.test(at.code ?? '') || negatedIn(at) === 'until';
+
+export function explainFlow(executed: LineRef | undefined, next: LineRef, language: Language = 'pt'): string | undefined {
   const m = MESSAGES[language];
   // O laço de dentro, em for (...) for (...), começa no meio da linha.
   const code = executed?.code?.slice(executed.block?.at ?? 0);
   if (!executed || code === undefined) return undefined;
 
-  if (/^break\b/.test(executed.here?.code ?? code)) return executed.breaks === 'switch' ? m.flowBreakSwitch : m.flowBreak;
+  const keyword = executed.condition?.keyword ?? negatedIn(executed, code);
+  // O break if x do Ruby pode não ter rodado.
+  if (/^break\b/.test(executed.here?.code ?? code) && !keyword) return executed.breaks === 'switch' ? m.flowBreakSwitch : m.flowBreak;
 
   const choice = explainChoice(executed.line, code, next, executed.block, m);
   if (choice) return choice;
 
-  if (LOOP.test(next.code ?? '') && next.line < executed.line && !executed.block?.tail) {
+  if (startsLoop(next) && next.line < executed.line && !executed.block?.tail) {
     return m.flowLoopEnd(next.line);
   }
 
-  if (CONDITION.test(code)) {
-    const entered = wentIn({ ...executed, code }, next, result, false);
-    if (entered !== undefined) return entered ? m.flowIfTrue(executed.line) : m.flowIfFalse(executed.line);
-  } else if (LOOP.test(code)) {
-    const entered = wentIn({ ...executed, code }, next, result, true);
-    if (entered !== undefined) return entered ? m.flowLoopEnter(executed.line) : m.flowLoopExit(executed.line);
-  }
-  return undefined;
+  const loop = LOOP.test(code) || (keyword !== undefined && !CONDITION.test(code) && isLoop(keyword));
+  if (!loop && !keyword && !CONDITION.test(code)) return undefined;
+  const result = executed.condition?.result;
+  const entered = wentIn({ ...executed, code }, next, keyword && result !== undefined ? runsBody(keyword, result) : undefined, loop);
+  if (entered === undefined) return undefined;
+  if (keyword === 'until') return m.flowUntil(executed.line, entered);
+  if (keyword === 'unless') return m.flowUnless(executed.line, entered);
+  if (loop) return entered ? m.flowLoopEnter(executed.line) : m.flowLoopExit(executed.line);
+  return entered ? m.flowIfTrue(executed.line) : m.flowIfFalse(executed.line);
 }
 
 /** switch (x) {, com ou sem os parênteses do Go. */
@@ -70,7 +80,7 @@ function explainChoice(line: number, code: string, next: LineRef, block: Block |
   return m.flowCase(line, next.line >= block.from && next.line <= block.to ? 'in' : 'out');
 }
 
-/** O programa entrou no corpo? undefined quando as linhas não bastam para dizer. */
+/** O programa entrou no corpo? result diz se o corpo ia rodar; undefined quando as linhas não bastam para dizer. */
 function wentIn(executed: LineRef & { code: string }, next: LineRef, result: boolean | undefined, loop: boolean): boolean | undefined {
   const { block } = executed;
   if (!block) {

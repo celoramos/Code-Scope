@@ -97,7 +97,7 @@ export async function linkSameArrays(
   frameId: number,
 ): Promise<void> {
   const sameExpr = adapter.sameArrayExpr ?? adapter.identityExpr;
-  if (!sameExpr) return;
+  if (!sameExpr || adapter.arraysAreValues) return;
   const pending = arrays.filter((a) => !a.array.id && !a.array.rows);
   let evals = 0;
   for (let i = 0; i < pending.length; i++) {
@@ -136,7 +136,7 @@ class HeapContext {
     const fields = await variables(this.session, v.variablesReference);
     const lazy = fields.length === 1 ? /^\S+@\d+\s+"(.*)"$/.exec(fields[0].value)?.[1] : undefined;
     const name = lazy ?? fields.find((f) => f.name === 'name')?.value.replace(/^"(.*)"$/, '$1');
-    return name ? `${shape.type}.${name}` : undefined;
+    return name ? `${shape.type}${this.adapter.enumSeparator ?? '.'}${name}` : undefined;
   }
 
   /** Lê o objeto (uma vez por id) e devolve o id, ou undefined se não é de uma classe do aluno. */
