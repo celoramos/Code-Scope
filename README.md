@@ -4,7 +4,7 @@
 
 Code Scope shows your code running, for people learning to program. While you debug, a side panel draws your program and, on every F10, animates what changed and explains it in plain words. Think of it as someone drawing your program on a whiteboard.
 
-It works with Java, JavaScript, TypeScript, Python, C#, C and Go, and in a generic mode with any other language that has a debugger in VS Code. It runs in VS Code, Cursor, Windsurf, VSCodium and Antigravity, and in IntelliJ IDEA and Android Studio (beta, Java only). The panel sits next to your code and uses your theme's colors. It opens no browser, needs no account and sends nothing to the internet. Free and open source ([MIT](LICENSE)).
+It works with Java, JavaScript, TypeScript, Python, C#, C, C++, Go, PHP, Ruby, Rust, Dart and Lua. It runs in VS Code, Cursor, Windsurf, VSCodium and Antigravity, and in IntelliJ IDEA and Android Studio (beta, Java only). The panel sits next to your code and uses your theme's colors. It opens no browser, needs no account and sends nothing to the internet. Free and open source ([MIT](LICENSE)).
 
 > **Beta.** Code Scope is on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=code-scope.code-scope) and is still a beta for people to try and help shape. If something looks wrong or confusing, [open an issue](https://github.com/celoramos/Code-Scope/issues/new/choose): that is the most useful help right now.
 
@@ -128,7 +128,7 @@ The panel speaks English and Portuguese and follows the language of your editor.
 
 ## Languages
 
-Each language has an adapter that translates its debugger's values for the panel. Languages without one use the generic mode, which shows what the Debug Adapter Protocol guarantees and leaves out what it does not understand.
+Each language has an adapter that translates its debugger's values for the panel. In PHP, Ruby, Rust, Dart, Lua and debuggers with no adapter, the panel names the variable it cannot draw.
 
 | Language | What you need | Structures | Status |
 |---|---|---|---|
@@ -138,9 +138,17 @@ Each language has an adapter that translates its debugger's values for the panel
 | C# | [C# extension](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csharp) and the .NET SDK | arrays, `List`, `Stack`, `Queue`, `Dictionary`, objects, linked lists | validated with the real debugger |
 | C and C++ | [C/C++ extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools), a compiler and gdb | arrays, pointers to `struct`, linked lists, `std::vector`, `std::string`, `std::map`, `std::set`, `std::stack`, `std::queue` | C validated with gdb on Windows and Linux; lldb on macOS is not tested yet. `std::vector` and `std::string` work with or without pretty-printers; `std::map`, `std::set`, `std::stack` and `std::queue` need them (`-enable-pretty-printing`) |
 | Go | [Go extension](https://marketplace.visualstudio.com/items?itemName=golang.go) and Go | arrays, slices, matrices, maps, stack, queue, structs, pointers, linked lists | validated with the real debugger |
-| Others (Rust, PHP...) | any VS Code debugger | collections the debugger marks as indexed, integers and simple values | generic mode |
+| PHP | [PHP Debug](https://marketplace.visualstudio.com/items?itemName=xdebug.php-debug), PHP and Xdebug | lists and dictionaries (`array`), matrices, stack, queue, objects, linked lists, trees | tested with the real debugger |
+| Ruby | [VSCode rdbg](https://marketplace.visualstudio.com/items?itemName=KoichiSasada.vscode-rdbg) and Ruby | `Array`, `Hash`, `Set`, matrices, stack, queue, objects, linked lists, trees | tested with the real debugger. After a breakpoint inside a function, rdbg skips lines on F10: use F11. In a folder with a space in its name, put only the file name in the `script` of `launch.json` |
+| Rust | [CodeLLDB](https://marketplace.visualstudio.com/items?itemName=vadimcn.vscode-lldb) and Rust | arrays, `Vec`, `VecDeque`, `HashMap`, `HashSet`, `String`, `struct`, `enum`, `Option`, linked lists with `Box` | tested with the real debugger. `BTreeMap` is not drawn yet |
+| Dart | [Dart extension](https://marketplace.visualstudio.com/items?itemName=Dart-Code.dart-code) and Dart or Flutter | `List`, `Map`, `Set`, matrices, stack, queue, objects, linked lists, trees | tested with the real debugger |
+| Lua | [Lua Debug](https://marketplace.visualstudio.com/items?itemName=actboy168.lua-debug) | tables as a list, a dictionary or an object, matrices, stack, queue, linked lists, trees | tested with the real debugger (Lua 5.4) |
 
-The flow explanations (if, loops, break) understand the C family (Java, JavaScript, C#, C, Go) and Python.
+PHP, Ruby, Rust, Dart and Lua do not have the **Watch it run** button yet: set a breakpoint and press F5. There is a ready program for each, with its `launch.json`, in [`samples/`](samples).
+
+With any other VS Code debugger the panel still opens and shows numbers, text and simple lists, with no guarantee: nobody has tested it.
+
+The flow explanations (if, loops, break) work for every language in the table.
 
 ## Install
 

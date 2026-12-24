@@ -1,5 +1,5 @@
 {
-  "description": "Mostra o código rodando de forma visual durante o debug, para ensinar programação. Java, JavaScript, TypeScript, Python e qualquer linguagem com debugger no VS Code.",
+  "description": "Mostra o código rodando de forma visual durante o debug, para ensinar programação. Java, JavaScript, TypeScript, Python, C#, C, C++, Go, PHP, Ruby, Rust, Dart e Lua.",
   "view.name": "Visualização",
   "command.show": "Mostrar painel",
   "command.run": "Ver rodando (para na primeira linha)",

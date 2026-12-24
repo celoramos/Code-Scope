@@ -52,7 +52,7 @@ Se mudou algo visual, teste no VS Code com um tema claro e um escuro, e com anim
 
 | Pasta | O que tem |
 |---|---|
-| `src/debug` | Conversa com o debugger pelo Debug Adapter Protocol. Em `adapters/` fica um arquivo por linguagem (`java.ts`, `javascript.ts`, `python.ts`), o modo genérico (`generic.ts`), a interface comum (`adapter.ts`) e o registro que escolhe o adaptador (`index.ts`). `dapCollector.ts` monta o passo; `heapCollector.ts` lê os objetos; `conditionEval.ts` pergunta ao programa o valor de cada parte de uma condição; `pauseOnErrors.ts` liga a pausa nas exceções não tratadas. |
+| `src/debug` | Conversa com o debugger pelo Debug Adapter Protocol. Em `adapters/` fica um arquivo por linguagem (`java.ts`, `python.ts`, `rust.ts`...), o modo genérico (`generic.ts`), a interface comum (`adapter.ts`) e o registro que escolhe o adaptador (`index.ts`). `dapCollector.ts` monta o passo; `heapCollector.ts` lê os objetos; `conditionEval.ts` pergunta ao programa o valor de cada parte de uma condição; `pauseOnErrors.ts` liga a pausa nas exceções não tratadas. |
 | `src/model` | O modelo neutro de linguagem: `Snapshot`, diff entre passos, histórico, setas, textos explicativos, e um módulo por conceito: `calls.ts` e `callTree.ts` (pilha e árvore de chamadas), `heap.ts` e `heapIdentity.ts` (objetos, listas ligadas, árvores), `graph.ts`, `classes.ts` (herança), `errors.ts` (erros e try/catch), `condition.ts`, `focus.ts` (comparações e intervalo de busca), `scope.ts`, `text.ts`, `numbers.ts`, `predict.ts` (modo de adivinhar), `trace.ts` (teste de mesa). Não importa nada do VS Code. |
 | `src/model` (novidades) | `annotations.ts` lê os comentários `@exercise`, `@expect` e `@note`; `details.ts` é a visão técnica de um passo; `session.ts` salva, reabre, compara e busca execuções; `priority.ts` explica as filas de prioridade. |
 | `src/core` | `collectStep.ts`: uma parada do debugger virando `Snapshot`, usado pela extensão do VS Code e pelo plugin JetBrains. |
@@ -89,13 +89,14 @@ As frases ficam em `src/model/messages.ts`, em português e em inglês lado a la
 
 ### Suportar outra linguagem
 
-Sem fazer nada, a linguagem já usa o modo genérico. Para ela ganhar um adaptador próprio:
+Sem fazer nada, a linguagem já usa o modo genérico, que mostra pouco e não entra no README. Para ela ganhar um adaptador próprio:
 
 1. Debugue um programa curto na linguagem com o painel aberto e o canal **Output > Code Scope** no nível *Debug*: as linhas `scopes` e `locals` mostram o formato que o debugger usa.
 2. Crie `src/debug/adapters/<linguagem>.ts` implementando `LanguageAdapter` (veja `adapter.ts`). O comentário no topo deve listar os formatos observados, como em `java.ts` e `javascript.ts`.
 3. Registre o adaptador em `ADAPTERS`, no `src/debug/adapters/index.ts`, com os tipos de sessão (`session.type`) e as extensões de arquivo.
 4. Se a linguagem tiver pilha e fila próprias, implemente `collectionRole` olhando os métodos usados no código (`methodsCalledOn` ajuda).
-5. Cubra o adaptador em `test/adapters.test.ts` com valores reais do debugger e, se der, crie exemplos em `samples/` e um teste de integração.
+   Quando o debugger escreve os valores de um jeito muito diferente, como em PHP, Ruby, Rust, Dart e Lua, traduza-os antes: `translated.ts` tem a parte comum.
+5. Cubra o adaptador num teste próprio (`test/php.test.ts` é um exemplo) com valores reais do debugger, e acrescente a linguagem em `test/integration/linguagens.itest.ts`, com o mesmo programa em `samples/<linguagem>`. Só então ela entra na tabela do README.
 
 O modelo, o histórico e o painel não mudam. A explicação de fluxo (`flow.ts`) entende `if`, `for` e `while` no começo da linha, então serve para a maioria das linguagens.
 

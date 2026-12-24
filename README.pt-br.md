@@ -4,7 +4,7 @@
 
 O Code Scope mostra o código rodando, para quem está aprendendo a programar. Enquanto você debuga, um painel lateral desenha o seu programa e, a cada F10, anima o que mudou e explica em palavras simples. É o "quer que eu desenhe?" da programação.
 
-Funciona com Java, JavaScript, TypeScript, Python, C#, C e Go, e num modo genérico com qualquer outra linguagem que tenha debugger no VS Code. Roda no VS Code, no Cursor, no Windsurf, no VSCodium e no Antigravity, e no IntelliJ IDEA e no Android Studio (beta, só Java). O painel fica ao lado do seu código e usa as cores do seu tema. Não abre navegador, não precisa de conta e não envia nada para a internet. Gratuito e de código aberto ([MIT](LICENSE)).
+Funciona com Java, JavaScript, TypeScript, Python, C#, C, C++, Go, PHP, Ruby, Rust, Dart e Lua. Roda no VS Code, no Cursor, no Windsurf, no VSCodium e no Antigravity, e no IntelliJ IDEA e no Android Studio (beta, só Java). O painel fica ao lado do seu código e usa as cores do seu tema. Não abre navegador, não precisa de conta e não envia nada para a internet. Gratuito e de código aberto ([MIT](LICENSE)).
 
 > **Beta.** O Code Scope está no [Marketplace do VS Code](https://marketplace.visualstudio.com/items?itemName=code-scope.code-scope) e ainda é uma beta para as pessoas testarem e ajudarem a melhorar. Se algo parecer errado ou confuso, [abra uma issue](https://github.com/celoramos/Code-Scope/issues/new/choose): é a ajuda mais útil agora.
 
@@ -128,7 +128,7 @@ O painel fala português e inglês e segue o idioma do seu editor.
 
 ## Linguagens
 
-Cada linguagem tem um adaptador que traduz os valores do debugger para o painel. As que não têm usam o modo genérico, que mostra o que o Debug Adapter Protocol garante e deixa de fora o que não entende.
+Cada linguagem tem um adaptador que traduz os valores do debugger para o painel. Em PHP, Ruby, Rust, Dart, Lua e nos debuggers sem adaptador, o painel diz o nome da variável que não sabe desenhar.
 
 | Linguagem | O que você precisa | Estruturas | Situação |
 |---|---|---|---|
@@ -138,9 +138,17 @@ Cada linguagem tem um adaptador que traduz os valores do debugger para o painel.
 | C# | [Extensão C#](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csharp) e o .NET SDK | arrays, `List`, `Stack`, `Queue`, `Dictionary`, objetos, listas ligadas | validada com o debugger real |
 | C e C++ | [Extensão C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools), um compilador e o gdb | arrays, ponteiros para `struct`, listas ligadas, `std::vector`, `std::string`, `std::map`, `std::set`, `std::stack`, `std::queue` | C validado com gdb no Windows e no Linux; lldb no macOS ainda não tem teste. `std::vector` e `std::string` funcionam com ou sem pretty-printers; `std::map`, `std::set`, `std::stack` e `std::queue` precisam deles (`-enable-pretty-printing`) |
 | Go | [Extensão Go](https://marketplace.visualstudio.com/items?itemName=golang.go) e o Go | arrays, slices, matrizes, mapas, pilha, fila, structs, ponteiros, listas ligadas | validada com o debugger real |
-| Outras (Rust, PHP...) | qualquer debugger do VS Code | coleções que o debugger marca como indexadas, inteiros e valores simples | modo genérico |
+| PHP | [PHP Debug](https://marketplace.visualstudio.com/items?itemName=xdebug.php-debug), o PHP e o Xdebug | listas e dicionários (`array`), matrizes, pilha, fila, objetos, listas ligadas, árvores | testada com o debugger real |
+| Ruby | [VSCode rdbg](https://marketplace.visualstudio.com/items?itemName=KoichiSasada.vscode-rdbg) e o Ruby | `Array`, `Hash`, `Set`, matrizes, pilha, fila, objetos, listas ligadas, árvores | testada com o debugger real. Depois de um breakpoint dentro de uma função, o rdbg pula linhas no F10: use o F11. Numa pasta com espaço no nome, ponha só o nome do arquivo no `script` do `launch.json` |
+| Rust | [CodeLLDB](https://marketplace.visualstudio.com/items?itemName=vadimcn.vscode-lldb) e o Rust | arrays, `Vec`, `VecDeque`, `HashMap`, `HashSet`, `String`, `struct`, `enum`, `Option`, listas ligadas com `Box` | testada com o debugger real. `BTreeMap` ainda não é desenhado |
+| Dart | [Extensão Dart](https://marketplace.visualstudio.com/items?itemName=Dart-Code.dart-code) e o Dart ou o Flutter | `List`, `Map`, `Set`, matrizes, pilha, fila, objetos, listas ligadas, árvores | testada com o debugger real |
+| Lua | [Lua Debug](https://marketplace.visualstudio.com/items?itemName=actboy168.lua-debug) | tabelas como lista, dicionário ou objeto, matrizes, pilha, fila, listas ligadas, árvores | testada com o debugger real (Lua 5.4) |
 
-As explicações de fluxo (if, laços, break) entendem a família de C (Java, JavaScript, C#, C, Go) e Python.
+PHP, Ruby, Rust, Dart e Lua ainda não têm o botão **Ver rodando**: ponha um breakpoint e aperte F5. Há um programa pronto de cada uma, com o `launch.json`, em [`samples/`](samples).
+
+Com outro debugger do VS Code, o painel ainda abre e mostra números, textos e listas simples, sem garantia: ninguém testou.
+
+As explicações de fluxo (if, laços, break) valem para todas as linguagens da tabela.
 
 ## Instalar
 
