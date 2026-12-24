@@ -21,6 +21,7 @@
 - Função com a chave `{` sozinha na linha de baixo (o jeito de muito livro de C, e o padrão do C#) é reconhecida, para as regras de pilha, fila e variáveis de fora.
 - JavaScript no navegador: a configuração "Navegador (Chrome)" do exemplo dá 30 s para o Chrome abrir. Com os 10 s padrão do debugger, num computador lento, a primeira abertura falhava com "Could not attach to main target".
 - IntelliJ: o plugin deixa de usar APIs que a plataforma marcou para remoção (`SimpleListCellRenderer.create`, `ReadAction.compute`), para continuar abrindo nas próximas versões da IDE.
+- C no Linux: o F11 numa linha com `malloc` entra na glibc, e os blocos de memória dela, ligados em círculo por `fd`, `bk`, `fd_nextsize` e `bk_nextsize`, viravam uma árvore com cada caminho possível. O VS Code travava e a extensão caía. Agora, num grafo que não é árvore, cada nó se abre uma vez só.
 
 ## 0.9.2
 
