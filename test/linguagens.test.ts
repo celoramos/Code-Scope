@@ -12,7 +12,8 @@ import { VALUE_NAMES } from '../src/model/pointers';
 import type { HeapObject, Snapshot } from '../src/model/snapshot';
 import { sameStop, stopsAgain } from '../src/model/sameStop';
 import { rubyAdapter } from '../src/debug/adapters';
-import { seen, stepOf, type FakeProgram, type Raw } from './debuggerFalso';
+import { collectStep, toSource } from '../src/core/collectStep';
+import { fakeDebugger, seen, stepOf, type FakeProgram, type Raw } from './debuggerFalso';
 
 /*
  * Defeitos que só apareceram rodando programas inteiros em PHP, Ruby, Rust, Dart e Lua no VS Code. Cada
@@ -155,6 +156,51 @@ describe('Rust no Windows com o MSVC: o CodeLLDB lista a variável e não dá o 
     const { snapshot } = await stepOf({ ...p, scopes: { Local: [int('i', semValor), ...p.scopes.Local] } });
     assert.equal(seen(snapshot).i, 0);
     assert.equal(snapshot.missing, undefined);
+  });
+});
+
+describe('Lua: o debugger joga fora as referências quando o VS Code pede a pilha', () => {
+  const program: FakeProgram = { type: 'lua', file: '/x/a.lua', source: 'local n = 1\nprint(n)\n', line: 2, frame: '(main)', scopes: { Local: [{ name: 'n', value: '1', type: 'integer' }] } };
+  /** A primeira leitura das variáveis cai depois de a pilha ter sido pedida. */
+  const read = (answer: () => unknown, renews = true) => {
+    const real = fakeDebugger(program);
+    let renewed = 0;
+    let first = true;
+    const customRequest = async (command: string, args?: unknown) => {
+      if (command !== 'variables' || !first) return real.customRequest(command, args);
+      first = false;
+      if (renews) renewed++;
+      return answer();
+    };
+    return collectStep({ customRequest }, 1, { debugType: 'lua', limits: { maxElements: 50, maxArrays: 20 }, readSource: async () => toSource(program.source), renewed: () => renewed });
+  };
+  const refused = () => {
+    throw new Error('Error variablesReference');
+  };
+
+  it('lê o passo de novo, em vez de perder a parada', async () => {
+    assert.deepEqual(seen((await read(refused))!.snapshot), { n: 1 });
+  });
+
+  it('não acredita no que veio de uma referência que já é de outra variável', async () => {
+    const outra = () => ({ variables: [{ name: 'de_outra', value: '99', type: 'integer', variablesReference: 0 }] });
+    assert.deepEqual(seen((await read(outra))!.snapshot), { n: 1 });
+  });
+
+  it('não lê duas vezes quando a pilha foi pedida antes das variáveis', async () => {
+    const real = fakeDebugger(program);
+    let renewed = 0;
+    const customRequest = async (command: string, args?: unknown) => {
+      if (command === 'stackTrace') renewed++;
+      return real.customRequest(command, args);
+    };
+    const step = await collectStep({ customRequest }, 1, { debugType: 'lua', limits: { maxElements: 50, maxArrays: 20 }, readSource: async () => toSource(program.source), renewed: () => renewed });
+    assert.deepEqual(seen(step!.snapshot), { n: 1 });
+    assert.equal(real.asked.filter((a) => a === 'stackTrace').length, 1);
+  });
+
+  it('um erro sem a pilha ter sido pedida continua sendo erro', async () => {
+    await assert.rejects(read(refused, false), /Error variablesReference/);
   });
 });
 

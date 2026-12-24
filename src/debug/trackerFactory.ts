@@ -6,6 +6,8 @@ export interface DebugListener {
   stopped(session: vscode.DebugSession, threadId: number | undefined, reason: string | undefined): void;
   /** Pedido do editor: "next", "continue", "disconnect"... */
   request(command: string): void;
+  /** O editor pediu a pilha, e o debugger jogou fora as referências que já tinha dado. */
+  renewed(): void;
   event(name: string, exitCode: number | undefined): void;
   output(category: string | undefined, text: string | undefined): void;
   /** O programa foi aberto num terminal do editor; pid é o do shell desse terminal. */
@@ -16,6 +18,7 @@ interface DapMessage {
   type?: string;
   event?: string;
   command?: string;
+  arguments?: { startFrame?: number; levels?: number };
   body?: { threadId?: number; reason?: string; exitCode?: number; category?: string; output?: string; shellProcessId?: number };
 }
 
@@ -26,6 +29,8 @@ export function registerDebugTracker(listener: DebugListener): vscode.Disposable
       return {
         onWillReceiveMessage(m: DapMessage) {
           if (m.type === 'request' && m.command) listener.request(m.command);
+          // O debugger do Lua trata o pedido do quadro do topo como começo de parada (worker.lua, CMD.stackTrace).
+          if (session.type === 'lua' && m.command === 'stackTrace' && !m.arguments?.startFrame && m.arguments?.levels === 1) listener.renewed();
           // Quem abre o terminal é o editor, a pedido do debugger: esta é a resposta dele.
           if (m.type === 'response' && m.command === 'runInTerminal') listener.terminal(m.body?.shellProcessId);
         },

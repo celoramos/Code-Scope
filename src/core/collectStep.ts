@@ -58,6 +58,11 @@ export interface StepOptions {
   stepped?: boolean;
   /** Houve paradas que o painel não leu entre previous e esta. */
   missed?: boolean;
+  /**
+   * Quantas vezes o debugger já jogou fora as referências que tinha dado. Se o número mudar no meio da
+   * leitura, ela é refeita. Sem isto, as referências valem enquanto o programa estiver parado.
+   */
+  renewed?: () => number;
 }
 
 export interface Step {
@@ -65,7 +70,30 @@ export interface Step {
   collected: Collected;
 }
 
+const MAX_REREADS = 3;
+
 export async function collectStep(session: Session, threadId: number | undefined, opts: StepOptions): Promise<Step | undefined> {
+  for (let left = MAX_REREADS; ; left--) {
+    // As referências que a leitura usa começam no primeiro pedido de escopos: antes dele não há o que perder.
+    let before: number | undefined;
+    const watched: Session = {
+      customRequest(command, args) {
+        if (command === 'scopes') before ??= opts.renewed?.();
+        return session.customRequest(command, args);
+      },
+    };
+    // A referência velha pode dar erro ou ser já a de outra variável: nos dois casos a leitura não vale.
+    const stale = () => left > 0 && before !== undefined && opts.renewed?.() !== before;
+    try {
+      const step = await readStep(watched, threadId, opts);
+      if (!stale()) return step;
+    } catch (err) {
+      if (!stale()) throw err;
+    }
+  }
+}
+
+async function readStep(session: Session, threadId: number | undefined, opts: StepOptions): Promise<Step | undefined> {
   const thread = threadId ?? (await firstThread(session));
   if (thread === undefined) return undefined;
   // O mesmo arquivo serve para achar as classes do aluno e o texto da linha.

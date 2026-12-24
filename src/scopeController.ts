@@ -42,6 +42,8 @@ export class ScopeController implements vscode.Disposable {
   /** O último passo pedido, para repetir quando o debugger para de novo no mesmo ponto. */
   private lastStep?: 'next' | 'stepIn';
   private repeated = 0;
+  /** Quantas vezes o debugger jogou fora as referências das variáveis. */
+  private renewals = 0;
   /** Cada parada ganha um número; uma coleta só publica se ainda for a mais recente. */
   private readonly stops = new StopSequence();
   /** Abrir o painel na próxima parada (configuração codeScope.revealOnDebug). */
@@ -86,6 +88,7 @@ export class ScopeController implements vscode.Disposable {
           if (MOVES.has(command)) this.lastStep = command === 'next' || command === 'stepIn' ? command : undefined;
           this.runner.panel.request(command);
         },
+        renewed: () => void this.renewals++,
         event: (name, exitCode) => this.runner.panel.event(name, exitCode),
         output: (category, text) => this.runner.panel.printed(category, text),
         terminal: (pid) => this.runner.openedTerminal(pid),
@@ -166,6 +169,7 @@ export class ScopeController implements vscode.Disposable {
           missed: this.stops.missed,
           reason,
           stepped: this.lastStep !== undefined,
+          renewed: () => this.renewals,
         });
       } finally {
         // Sem await daqui até o push: quem olha vê o contador e o passo novo juntos, nunca um sem o outro.
