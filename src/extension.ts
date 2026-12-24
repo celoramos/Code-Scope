@@ -18,6 +18,8 @@ export interface CodeScopeApi {
   openLesson(language: LessonLanguage, index: number): Promise<void>;
   /** O que "Salvar página" grava, sem perguntar onde. */
   page(): Promise<string>;
+  /** O último erro ao montar um passo, com a pilha: o log não aparece no CI. */
+  lastError(): string | undefined;
 }
 
 export function activate(context: vscode.ExtensionContext): CodeScopeApi {
@@ -41,6 +43,7 @@ export function activate(context: vscode.ExtensionContext): CodeScopeApi {
     onPost: provider.onPost,
     openLesson: (language, index) => controller.trail.open(language, index),
     page: () => controller.page(),
+    lastError: () => controller.lastError,
   };
 }
 

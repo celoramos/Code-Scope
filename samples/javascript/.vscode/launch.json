@@ -15,7 +15,8 @@
       "type": "chrome",
       "name": "Navegador (Chrome)",
       "request": "launch",
-      "file": "${workspaceFolder}/navegador/index.html"
+      "file": "${workspaceFolder}/navegador/index.html",
+      "timeout": 30000
     }
   ]
 }
