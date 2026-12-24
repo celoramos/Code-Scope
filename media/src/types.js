@@ -1,5 +1,8 @@
 // @ts-check
 // Formas dos dados que a extensão manda ao painel (ver src/model/frame.ts).
+/** @typedef {{ kind: 'value', target: string } | { kind: 'enter', keyword: string, text: string, answer: boolean } | { kind: 'again', line: number, text: string, answer: boolean } | { kind: 'rounds', line: number }} Question */
+/** @typedef {{ file: string, line: number, code?: string, title: string, sentences: string[], raw: string, fix?: string }} BrokenView */
+/** @typedef {{ total: number, done: number, marks?: boolean[], lesson?: { n: number, title: string, text: string, done: boolean }, next?: { n: number, title: string } }} TrailView */
 /**
  * @typedef {{ name: string, values: string[], length: number, kind?: 'array' | 'list' | 'stack' | 'queue' | 'text' | 'set' | 'deque' | 'heap', rows?: ArrayVar[], id?: string }} ArrayVar
  * @typedef {{ name: string, value: number }} Pointer
@@ -8,15 +11,16 @@
  * @typedef {{ row?: Arrow, col?: Arrow }} Axes
  * @typedef {{ kind: string, array?: string, map?: string, key?: string, from?: string | number, to?: string | number, index?: number, a?: number, b?: number, name?: string, value?: string, values?: string[], shifted?: boolean }} Change
  * @typedef {{ line: number, code?: string }} LineRef
- * @typedef {{ snapshot: { file: string, line: number, code?: string, arrays: ArrayVar[], pointers: Pointer[], scalars?: Scalar[], calls?: CallFrame[], maps?: MapVar[], condition?: Condition, refs?: { name: string, ref: string | null }[] },
- *             executed?: LineRef, changes: Change[], arrows: Record<string, Arrow[]>, axes: Record<string, Axes>,
+ * @typedef {{ snapshot: { file: string, line: number, code?: string, arrays: ArrayVar[], pointers: Pointer[], scalars?: Scalar[], calls?: CallFrame[], callsBelow?: { total: number, functions: number }, maps?: MapVar[], condition?: Condition, refs?: { name: string, ref: string | null }[] },
+ *             kinds?: Record<string, string>, output?: Output, enters?: string, finished?: boolean, executed?: LineRef, changes: Change[], arrows: Record<string, Arrow[]>, axes: Record<string, Axes>,
  *             explanation: string[], notes: string[], details: string[], exercise?: ExerciseViewT, compare?: { current: SessionSummaryT, saved: SessionSummaryT }, trace: Trace, error?: ErrorView, calls?: CallChange[], heap?: HeapView, heapDelta?: HeapDelta,
- *             focus?: Record<string, ArrayFocus>, prediction?: { target: string }, answers?: Record<string, string>, graphs?: GraphViewT[], callTree?: CallTreeT, shadows?: Record<string, string>, stats?: { comparisons: number, swaps: number },
+ *             focus?: Record<string, ArrayFocus>, prediction?: Question, loopsEnded: { line: number, rounds: number }[], conditionNotes: string[], answers?: Record<string, string>, graphs?: GraphViewT[], callTree?: CallTreeT, shadows?: Record<string, string>, stats?: { comparisons: number, swaps: number },
  *             step: number, total: number }} Frame
+ * @typedef {{ before: string, fresh: string, hidden: number }} Output
  * @typedef {{ goal: string, checks: { name: string, value: string, actual?: string, ok: boolean }[], doneAt?: number }} ExerciseViewT
  * @typedef {{ file: string, steps: number, comparisons: number, swaps: number }} SessionSummaryT
- * @typedef {{ name: string, line: number, program?: boolean, owner?: string, vars: Scalar[] }} CallFrame
- * @typedef {{ kind: 'call' | 'return', name: string, depth: number, value?: string }} CallChange
+ * @typedef {{ name: string, line: number, program?: boolean, owner?: string, fn?: string, kind?: string, vars: Scalar[] }} CallFrame
+ * @typedef {{ kind: 'call' | 'return', name: string, depth: number, value?: string, what?: string, paused?: string }} CallChange
  * @typedef {{ id: string, value: string, names: string[] }} NodeViewT
  * @typedef {NodeViewT & { children: (TreeNodeViewT | null)[] }} TreeNodeViewT
  * @typedef {{ type: string, link: string, nodes: NodeViewT[], cycle: boolean }} ListViewT

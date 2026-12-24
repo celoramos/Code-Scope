@@ -82,10 +82,22 @@ describe('collectSnapshot', () => {
     };
     const got = await collectSnapshot(session, 1, javaAdapter);
     assert.deepEqual(got?.snapshot.calls, [
-      { name: 'main', line: 12, owner: 'Fatorial', vars: [] },
-      { name: 'fatorial', line: 6, owner: 'Fatorial', vars: [{ name: 'n', value: '4' }] },
-      { name: 'fatorial', line: 3, owner: 'Fatorial', vars: [{ name: 'n', value: '3' }] },
+      { name: 'main', fn: 'Fatorial.main(String[])', line: 12, owner: 'Fatorial', vars: [] },
+      { name: 'fatorial', fn: 'Fatorial.fatorial(int)', line: 6, owner: 'Fatorial', vars: [{ name: 'n', value: '4' }] },
+      { name: 'fatorial', fn: 'Fatorial.fatorial(int)', line: 3, owner: 'Fatorial', vars: [{ name: 'n', value: '3' }] },
     ]);
+  });
+
+  it('parada com a pilha inteira dentro do Node não vira passo', async () => {
+    // Um erro de sintaxe com "parar em erros" ligado: o programa do aluno nem começou.
+    const internal = { path: '<node_internals>/internal/modules/cjs/loader', presentationHint: 'deemphasize' };
+    const session: Session = {
+      customRequest(command: string) {
+        assert.equal(command, 'stackTrace', 'não há o que ler');
+        return Promise.resolve({ stackFrames: [{ id: 0, name: 'wrapSafe', line: 1861, source: internal }, { id: 1, name: '<anonymous>', line: 1903, source: internal }] });
+      },
+    };
+    assert.equal(await collectSnapshot(session, 1, javaAdapter), undefined);
   });
 
   it('para no primeiro quadro que não é do aluno e tira o valor devolvido das variáveis', async () => {
@@ -106,7 +118,8 @@ describe('collectSnapshot', () => {
                     { name: 'valor', value: '24', type: 'number', variablesReference: 0 },
                     { name: 'Return value', value: '24', type: 'number', variablesReference: 0 },
                   ]
-                : [],
+                : // O Node põe estas em todo arquivo; é por elas que o quadro é o arquivo, e não uma arrow.
+                  ['exports', 'require', 'module'].map((name) => ({ name, value: 'ƒ', type: 'Function', variablesReference: 0 })),
           };
         }
         throw new Error(command);

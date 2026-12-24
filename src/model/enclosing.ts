@@ -5,8 +5,7 @@
  * a contagem, e quem chama volta ao arquivo inteiro quando não acha nada.
  */
 
-const CONTROL = /^\s*(?:\}\s*)?(?:else\s+)?(?:if|for|while|switch|catch|try|do|else|synchronized|foreach|using|lock)\b/;
-const FUNCTION_HEADER = /(?:\)\s*(?:throws\s+[\w.,\s]+)?\s*$|=>\s*$|^\s*func\b)/;
+import { braceFunctions } from './functionAt';
 
 function pythonFunction(lines: string[], line: number): string | undefined {
   const indent = (s: string) => /^\s*/.exec(s)?.[0].length ?? 0;
@@ -21,38 +20,14 @@ function pythonFunction(lines: string[], line: number): string | undefined {
   return undefined;
 }
 
-function braceFunction(lines: string[], line: number): string | undefined {
-  /** Blocos abertos: linha onde abriu e se o cabeçalho é de função. */
-  const open: { start: number; isFunction: boolean }[] = [];
-  const clean = lines.map((l) => l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/.*$/g, ''));
-  for (let i = 0; i < lines.length; i++) {
-    const text = clean[i];
-    for (let c = 0; c < text.length; c++) {
-      if (text[c] === '{') {
-        let header = text.slice(0, c);
-        let start = i;
-        // Chave sozinha na linha de baixo ("void ordena(int v[], int n)\n{"), o jeito de muito livro de C.
-        if (!header.trim()) {
-          let prev = i - 1;
-          while (prev >= 0 && !clean[prev].trim()) prev--;
-          if (prev >= 0) {
-            header = clean[prev];
-            start = prev;
-          }
-        }
-        open.push({ start, isFunction: FUNCTION_HEADER.test(header) && !CONTROL.test(header) });
-      } else if (text[c] === '}') {
-        const block = open.pop();
-        if (block?.isFunction && block.start < line && i + 1 >= line && !open.some((b) => b.isFunction)) {
-          return lines.slice(block.start, i + 1).join('\n');
-        }
-      }
-    }
-  }
-  return undefined;
+/** A função mais de fora que contém a linha: um callback dela usa as mesmas variáveis. */
+function braceFunction(source: string, lines: string[], line: number): string | undefined {
+  // A lista vem na ordem em que as funções fecham: a última é a de fora.
+  const f = braceFunctions(source).filter((f) => f.start <= line && f.end >= line).pop();
+  return f && lines.slice(f.start - 1, f.end).join('\n');
 }
 
 export function enclosingFunction(source: string, line: number, indentBlocks: boolean): string | undefined {
   const lines = source.split(/\r?\n/);
-  return indentBlocks ? pythonFunction(lines, line) : braceFunction(lines, line);
+  return indentBlocks ? pythonFunction(lines, line) : braceFunction(source, lines, line);
 }

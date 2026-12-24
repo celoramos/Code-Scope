@@ -149,6 +149,9 @@ export function heapView(s: Snapshot): HeapView {
       const build = (id: string | null | undefined, path: Set<string>): TreeNodeView | null => {
         const o = id ? byId.get(id) : undefined;
         if (!o || path.has(o.id)) return null;
+        // Já aberto em outro galho: num grafo que não é árvore (os chunks do malloc, por exemplo), abrir de
+        // novo percorreria cada caminho possível. Aparece como folha; numa árvore, isso nunca acontece.
+        if (used.has(o.id)) return { ...nodeOf(o), children: ordered.map(() => null) };
         used.add(o.id);
         const inner = new Set(path).add(o.id);
         return { ...nodeOf(o), children: ordered.map((f) => build(o.fields.find((x) => x.name === f)?.ref, inner)) };
@@ -252,8 +255,13 @@ export function explainHeap(prev: Snapshot | undefined, next: Snapshot, language
     const old = new Map(p.fields.map((f) => [f.name, f]));
     for (const f of o.fields) {
       const was = old.get(f.name);
-      if (!was) continue;
-      const where = `${path}.${f.name}`;
+      const where = fieldPath(path, f.name);
+      if (!was) {
+        // Em JavaScript e Python o campo nasce na linha que o usa pela primeira vez, quase sempre no construtor.
+        if (!p.truncated) out.push(m.fieldCreated(where, f.ref ? { label: label(f.ref) } : f.ref === null && f.value !== 'undefined' ? null : { value: f.value }));
+        if (f.ref) announced.add(f.ref);
+        continue;
+      }
       if (f.ref !== undefined || was.ref !== undefined) {
         if (f.ref === was.ref) continue;
         if (f.ref === null || f.ref === undefined) out.push(m.fieldNull(where));
@@ -265,6 +273,8 @@ export function explainHeap(prev: Snapshot | undefined, next: Snapshot, language
         out.push(m.fieldChanged(where, was.value, f.value));
       }
     }
+    const kept = new Set(o.fields.map((f) => f.name));
+    if (!o.truncated) for (const f of p.fields) if (!kept.has(f.name)) out.push(m.fieldRemoved(fieldPath(path, f.name)));
   }
 
   // Array com dois nomes: b = a não copia nada.
@@ -296,7 +306,7 @@ export function heapDelta(prev: Snapshot | undefined, next: Snapshot): HeapDelta
     const old = new Map(p.fields.map((f) => [f.name, f]));
     const changed = o.fields.filter((f) => {
       const was = old.get(f.name);
-      return was && (was.value !== f.value || was.ref !== f.ref);
+      return was ? was.value !== f.value || was.ref !== f.ref : !p.truncated;
     });
     if (changed.length > 0) delta.fields[o.id] = changed.map((f) => f.name);
   }
@@ -307,6 +317,9 @@ function isNode(o: HeapObject, s: Snapshot): boolean {
   const types = new Map((s.heap ?? []).map((x) => [x.id, x.type]));
   return o.fields.some((f) => f.ref && types.get(f.ref) === o.type) || (s.heap ?? []).some((x) => x.type === o.type && x.fields.some((f) => f.ref === o.id));
 }
+
+/** "self.valor"; a chave de um dict com classe própria fica entre colchetes: self['z']. */
+const fieldPath = (path: string, name: string) => (/^["'\d]/.test(name) ? `${path}[${name}]` : `${path}.${name}`);
 
 function describeObject(o: HeapObject | undefined, existed: boolean, m: (typeof MESSAGES)[Language], s: Snapshot): string {
   if (!o) return '?';

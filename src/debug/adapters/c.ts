@@ -1,5 +1,6 @@
 import type { DapScope, DapVariable } from '../dap';
 import { asInteger, bigIntegerText, numericIndex, type LanguageAdapter, type VariableShape } from './adapter';
+import { cConstants } from '../../model/constants';
 import { cGlobals } from '../../model/outer';
 
 /*
@@ -79,6 +80,8 @@ export const cAdapter: LanguageAdapter = {
   },
   // O gdb não lista as globais: o int v[100] declarado fora das funções vem por evaluate.
   outerNames: cGlobals,
+  // O que o compilador cria para o for (x : v), e os nomes de classe que o gdb lista sem saber mostrar.
+  normalize: (vars) => vars.filter((v) => !/^__for_(?:range|begin|end)\d*$/.test(v.name) && !v.value.startsWith('-var-create:')),
 
   shape(v): VariableShape {
     const type = (v.type ?? '').trim();
@@ -194,6 +197,12 @@ export const cAdapter: LanguageAdapter = {
     return m ? { key: m[1], value: formatValue(child) } : undefined;
   },
   elementIndex: numericIndex,
+  // Comparação em C dá 0 ou 1; número, caractere e ponteiro diferentes de zero valem como verdadeiro.
+  truth(result) {
+    const value = /^(?:\(.*\)\s*)?(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|0x[0-9a-f]+)(?=$|\s)/i.exec(result)?.[1];
+    return value === undefined ? undefined : Number(value) !== 0;
+  },
+  constants: cConstants,
   formatElement: formatValue,
   isNull: (v) => /^0x0+$/i.test(v.value),
 };

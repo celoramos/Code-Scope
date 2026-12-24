@@ -15,6 +15,7 @@
       "request": "launch",
       "program": "${file}",
       "console": "integratedTerminal",
+      "redirectOutput": true,
       "stopOnEntry": true
     },
     {

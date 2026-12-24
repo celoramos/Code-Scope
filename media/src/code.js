@@ -1,6 +1,7 @@
 // @ts-check
 // Linhas de código, condição e cartão de erro.
-import { codeEl, conditionEl, el, errorEl, errorRawEl, errorTextEl, errorTitleEl, t } from './dom.js';
+import { codeEl, conditionEl, el, errorEl, errorRawEl, errorTextEl, errorTitleEl, painted, t } from './dom.js';
+import { withTerms } from './terms.js';
 import { current } from './state.js';
 /** @typedef {import('./types.js').LineRef} LineRef */
 /** @typedef {import('./types.js').Condition} Condition */
@@ -11,12 +12,13 @@ import { current } from './state.js';
  * a linha marcada no editor, e é a linha anterior que causou as mudanças.
  * @param {LineRef | undefined} executed
  * @param {LineRef} next
+ * @param {boolean} [finished] o programa seguiu até o fim: não há próxima linha
  */
-export function renderCode(executed, next) {
+export function renderCode(executed, next, finished = false) {
   /** @type {HTMLElement[]} */
   const rows = [];
   if (executed) rows.push(...codeRow(t('executed'), executed, 'is-executed'));
-  rows.push(...codeRow(t('nextLine'), next, 'is-next'));
+  rows.push(...codeRow(finished ? t('lastLine') : t('nextLine'), next, finished ? 'is-executed' : 'is-next'));
   codeEl.replaceChildren(...rows);
 }
 
@@ -42,7 +44,7 @@ export function renderCondition(c) {
     }
     const li = el('li', `condition-part${part.skipped ? ' is-skipped' : ''}`);
     const code = el('code', 'code');
-    code.textContent = part.text;
+    code.append(...painted(part.text, current?.snapshot.file ?? ''));
     li.append(code);
     if (part.values) {
       const values = el('span', 'condition-values');
@@ -82,7 +84,7 @@ function codeRow(label, ref, modifier) {
   const num = el('span', 'code-num');
   num.textContent = String(ref.line);
   const text = el('code', 'code-text');
-  text.textContent = ref.code ?? '';
+  text.append(...painted(ref.code ?? '', current?.snapshot.file ?? ''));
   text.title = ref.code ?? '';
   dd.append(num, text);
   return [dt, dd];
@@ -112,13 +114,13 @@ export function highlightCode(text) {
   for (const m of text.matchAll(/[\p{L}_$][\p{L}\p{N}_$]*((?:\[\d+\])+)?((?:\.[\p{L}_$][\p{L}\p{N}_$]*)+)?/gu)) {
     const root = m[0].split(/[.[]/)[0];
     if (!m[1] && !known.has(root)) continue;
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) out.push(...withTerms(text.slice(last, m.index)));
     const code = el('code', 'code');
     code.textContent = m[0];
     out.push(code);
     last = m.index + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(...withTerms(text.slice(last)));
   return out;
 }
 

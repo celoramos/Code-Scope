@@ -8,6 +8,42 @@
   gap: var(--cs-space-2);
 }
 
+/* A pergunta ocupa a linha dela; as duas respostas ficam lado a lado, do mesmo tamanho. */
+.predict-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cs-space-1);
+}
+
+.predict-choice .predict-question {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+.predict-form button {
+  white-space: nowrap;
+}
+
+.predict-choice .run-button {
+  min-width: 64px;
+}
+
+/* Salvar, comparar e buscar: fechado até alguém precisar. */
+.more-title {
+  padding: var(--cs-space-1) 0;
+  color: var(--cs-muted);
+  font-size: var(--cs-small);
+  cursor: pointer;
+}
+
+.more-title:hover {
+  color: var(--cs-fg);
+}
+
+.more > .find {
+  margin-top: var(--cs-space-2);
+}
+
 /* Botão liga e desliga, com a mesma altura dos controles do VS Code. */
 .toggle-button {
   min-height: 24px;
@@ -80,7 +116,7 @@
 }
 
 .predict {
-  margin: var(--cs-space-2) 0 0;
+  margin: var(--cs-space-2);
   padding: var(--cs-space-2);
   border: 1px dashed var(--cs-active);
   border-radius: var(--cs-radius-sm);
@@ -131,4 +167,12 @@
 
 .predict-status:empty {
   display: none;
+}
+
+.more .toolbar-actions {
+  justify-content: flex-start;
+}
+
+.more .toggle-button {
+  margin-left: 0;
 }

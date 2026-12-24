@@ -1,0 +1,192 @@
+import { callChanges } from './calls';
+import { splitTop } from './condition';
+import { MESSAGES, type Language, type Messages } from './messages';
+import { IDENT } from './names';
+import { shortOutput } from './output';
+import type { Snapshot } from './snapshot';
+
+/*
+ * O que a linha que rodou fez, para o passo em que nenhuma variável do painel mudou. "Nada mudou" é
+ * verdade em def, import, pass e print, mas não ensina. É leitura de texto: na dúvida devolve undefined,
+ * e o painel diz só que nada mudou.
+ */
+
+const PATH = `${IDENT}(?:(?:\\.|->|::)#?${IDENT})*`;
+const SCRIPT = /\.[cm]?[jt]sx?$/i;
+const PRINT = /^(?:print|console\.(?:log|info|warn|error|debug|table|dir)|System\.out\.print(?:ln|f)?|(?:std::)?(?:print|println|printf|puts|putchar)|fmt\.Print(?:ln|f)?|(?:System\.)?Console\.Write(?:Line)?|sys\.stdout\.write|process\.stdout\.write)\s*\(|^(?:std::)?cout\s*<</;
+const FUNCTION = {
+  python: /^lambda\b/,
+  other: new RegExp(`^(?:async\\s+)?(?:function\\b|func\\s*\\(|(?:\\([^()]*\\)|${IDENT})\\s*(?:=>|->)|\\[[^\\]]*\\]\\s*[({])`, 'u'),
+};
+/** Do mais longo para o mais curto: "==" não é um "=". */
+const OPERATORS = ['>>>=', '===', '!==', '**=', '//=', '<<=', '>>=', '&&=', '||=', '??=', '==', '!=', '<=', '>=', '=>', '->', ':=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '='];
+/** Comparações, setas e os que só guardam em certos casos: x ||= 6 com x já valendo não faz nada. */
+const NOT_STORING = new Set(['===', '!==', '==', '!=', '<=', '>=', '=>', '->', '||=', '&&=', '??=']);
+const KEYWORD = /^(?:if|for|while|switch|return|yield|await|throw|raise|new|else|elif|with|assert|del|do|catch|except|case|match|not|lambda|foreach|using|lock|synchronized|defer|go|select)$/;
+
+/** Uma expressão maior que isto não cabe na frase. */
+const MAX_ITEMS_TEXT = 40;
+
+interface Assignment {
+  target: string;
+  value: string;
+}
+
+/** older é a parada antes de prev: a linha pode ter terminado uma chamada que o aluno acompanhou por dentro. */
+export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefined, language: Language): string | undefined {
+  const m = MESSAGES[language];
+  const python = /\.pyw?$/i.test(next.file);
+  const code = commandOf(prev, python);
+  const here = prev.here;
+  if (here && next.line === prev.line && next.here?.from === here.from && !/^while\b/.test(here.code)) {
+    const [, word, items] = /^(?:for|foreach)\b.*?\b(of|in)\s+(.+)\)$/.exec(here.code) ?? [];
+    // No JavaScript, for (k in obj) passa pelas chaves; no C#, foreach (x in v) passa pelos itens.
+    return items ? m.ranForEach(items.length > MAX_ITEMS_TEXT ? undefined : items, word === 'in' && SCRIPT.test(next.file)) : m.ranPart(prev.line);
+  }
+  const back = older !== undefined && callChanges(older, prev).some((c) => c.kind === 'return') ? m.ranRest(prev.line) : undefined;
+  if (!code) return back;
+  // O Python volta para a mesma linha a cada item da lista e a cada volta do laço de uma linha.
+  if (python && next.line === prev.line) {
+    if (/^(?:async\s+)?(?:for|while)\b/.test(code)) return m.flowLoopEnd(prev.line);
+    if (/[[({].*\bfor\b.*\bin\b/.test(code)) return m.ranBuilding;
+  }
+  const assigned = assignmentOf(code, next.file, python);
+  return (
+    definition(code, assigned, python, m, prev.calls?.at(-1)?.name) ??
+    keyword(code, python, m) ??
+    (python || !SCRIPT.test(next.file) ? undefined : scriptOnly(code, m)) ??
+    (assigned && (swapped(assigned, next, m) ?? sameValue(assigned, next, m))) ??
+    back ??
+    (PRINT.test(code) ? printed(next, m) : undefined) ??
+    called(code, m)
+  );
+}
+
+/** O texto escrito cabe na frase quando é uma linha curta; o resto fica na tela do programa, no painel. */
+function printed(next: Snapshot, m: Messages): string {
+  const text = shortOutput(next.printed);
+  return text ? m.printed(text) : m.ranPrint;
+}
+
+/** O comando que rodou. undefined quando a linha tem mais de um e não se sabe qual. */
+function commandOf(prev: Snapshot, python: boolean): string | undefined {
+  if (prev.here) return prev.here.code;
+  let text = prev.code ?? '';
+  if (python) text = splitTop(text, ['#']).parts[0].replace(/^(?:try|else|finally|except\b[^:]*)\s*:\s*(?=\S)/, '');
+  else text = splitTop(text, ['//', '/*']).parts[0];
+  const commands = splitTop(text, [';']).parts.map((p) => p.trim()).filter(Boolean);
+  return commands.length > 1 ? undefined : commands[0];
+}
+
+function assignmentOf(code: string, file: string, python: boolean): Assignment | undefined {
+  const { parts, ops } = splitTop(code, OPERATORS);
+  if (ops.length === 0 || NOT_STORING.has(ops[0])) return undefined;
+  const value = code.slice(parts[0].length + ops[0].length).trim();
+  const left = parts[0].trim();
+  // "v: int = 0" e "const f: Tipo = ...": o tipo vem depois do nome.
+  if (python) return { target: splitTop(left, [':']).parts[0].trim(), value };
+  if (SCRIPT.test(file)) return { target: splitTop(left.replace(/^(?:export\s+)?(?:const|let|var)\s+/, ''), [':']).parts[0].trim(), value };
+  if (/[?()]|&&|\|\|/.test(left)) return undefined;
+  const target = new RegExp(`(?:${PATH}|\\*${IDENT})(?:\\[[^\\]]+\\])*$`, 'u').exec(left)?.[0];
+  return target ? { target, value } : undefined;
+}
+
+/** Função, classe, decorador ou módulo que passou a existir. */
+function definition(code: string, assigned: Assignment | undefined, python: boolean, m: Messages, inBody?: string): string | undefined {
+  if (python) {
+    const def = new RegExp(`^(?:async\\s+)?def\\s+(${IDENT})`, 'u').exec(code)?.[1];
+    if (def) return m.ranFunction(def);
+    const decorator = new RegExp(`^@(${PATH})`, 'u').exec(code)?.[1];
+    if (decorator) return m.ranDecorator(decorator);
+    const imported = importedBy(code, m);
+    if (imported) return imported;
+  }
+  const className = new RegExp(`^(?:export\\s+)?(?:default\\s+)?class\\s+(${IDENT})`, 'u').exec(code)?.[1];
+  if (className && python && inBody === className) return m.ranClassBody(className);
+  if (className && python && /\(.*\b(?:\w*Enum|\w*Flag|ABC|ABCMeta|Protocol)\b/.test(code)) return m.ranClass(className);
+  if (className) return m.ranClass(className, python ? `${className}(...)` : `new ${className}(...)`);
+  if (!assigned) return undefined;
+  const required = /^(?:await\s+)?(?:require|import)\s*\(\s*(['"`])(.+?)\1\s*\)/.exec(assigned.value)?.[2];
+  if (required && !python) return m.ranImport([required]);
+  return new RegExp(`^${PATH}$`, 'u').test(assigned.target) && FUNCTION[python ? 'python' : 'other'].test(assigned.value) ? m.ranFunction(assigned.target) : undefined;
+}
+
+function importedBy(code: string, m: Messages): string | undefined {
+  const named = (list: string) =>
+    list
+      .replace(/[()\\]/g, ' ')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+  const from = /^from\s+(\S+)\s+import\s+(.*)$/.exec(code);
+  if (from) {
+    const names = named(from[2]).map((p) => p.split(/\s+as\s+/).pop() ?? p);
+    return names.length === 0 || names[0] === '*' ? m.ranImport([from[1]]) : m.ranImportNames(names, from[1]);
+  }
+  const modules = /^import\s+(.+)$/.exec(code)?.[1];
+  return modules && m.ranImport(named(modules).map((p) => p.split(/\s+as\s+/)[0]));
+}
+
+function keyword(code: string, python: boolean, m: Messages): string | undefined {
+  if (/^return\b/.test(code)) return m.ranReturn;
+  if (/^yield\b/.test(code)) return m.ranYield;
+  if (!python) return undefined;
+  if (code === 'pass' || code === '...') return m.ranPass(code);
+  if (/^try\s*:$/.test(code)) return m.ranTry;
+  const note = new RegExp(`^(${PATH})\\s*:\\s*([^=]+)$`, 'u').exec(code);
+  return note && !KEYWORD.test(note[1]) && !/^(?:try|finally)$/.test(note[1]) ? m.ranAnnotation(note[1], note[2].trim()) : undefined;
+}
+
+function scriptOnly(code: string, m: Messages): string | undefined {
+  return /^(['"])use strict\1$/.test(code) ? m.ranStrict : undefined;
+}
+
+/** Quanto vale um índice: 2, i ou i + 1. */
+function indexValue(text: string, s: Snapshot): number | undefined {
+  const [, name, sign, step] = new RegExp(`^(${IDENT}|\\d+)(?:\\s*([+-])\\s*(\\d+))?$`, 'u').exec(text.trim()) ?? [];
+  if (!name) return undefined;
+  const base = /^\d/.test(name) ? Number(name) : (s.pointers.find((p) => p.name === name)?.value ?? Number(s.scalars?.find((x) => x.name === name)?.value ?? NaN));
+  const value = base + (step ? Number(`${sign}${step}`) : 0);
+  return Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+/** O lugar em que a linha guardou, com os índices já trocados pelos valores, e o que há nele. */
+function placeOf(target: string, s: Snapshot): { label: string; value: string } | undefined {
+  const [, name, rest] = new RegExp(`^(${IDENT})((?:\\[[^\\]]+\\])*)$`, 'u').exec(target.trim()) ?? [];
+  if (!name) return undefined;
+  if (!rest) {
+    const pointer = s.pointers.find((p) => p.name === name);
+    const value = pointer ? String(pointer.value) : s.scalars?.find((x) => x.name === name)?.value;
+    return value === undefined ? undefined : { label: name, value };
+  }
+  const indexes = [...rest.matchAll(/\[([^\]]+)\]/g)].map((i) => indexValue(i[1], s));
+  if (indexes.some((i) => i === undefined)) return undefined;
+  const [row, col] = indexes as number[];
+  const array = s.arrays.find((a) => a.name === name);
+  const value = indexes.length === 1 ? (array?.rows ? undefined : array?.values[row]) : indexes.length === 2 ? array?.rows?.[row]?.values[col] : undefined;
+  return value === undefined ? undefined : { label: `${name}${indexes.map((i) => `[${i}]`).join('')}`, value };
+}
+
+function sameValue({ target }: Assignment, s: Snapshot, m: Messages): string | undefined {
+  const place = placeOf(target, s);
+  if (place) return m.ranSame(place.label, place.value);
+  return s.arrays.some((a) => a.name === target) || s.maps?.some((d) => d.name === target) ? m.ranSameItems(target) : undefined;
+}
+
+/** v[i], v[j] = v[j], v[i], com ou sem os colchetes do JavaScript. */
+function swapped({ target, value }: Assignment, s: Snapshot, m: Messages): string | undefined {
+  const sides = [target, value].map((side) => splitTop(side.replace(/^\[(.*)\]$/, '$1'), [',']).parts.map((p) => p.trim()));
+  if (sides[0].length !== 2 || sides[1].length !== 2 || sides[0][0] !== sides[1][1] || sides[0][1] !== sides[1][0]) return undefined;
+  const [a, b] = sides[0].map((p) => placeOf(p, s));
+  if (!a || !b || a.value !== b.value) return undefined;
+  return a.label === b.label ? m.ranSwapSelf(a.label) : m.ranSwapEqual(a.label, b.label, a.value);
+}
+
+/** Uma chamada sozinha na linha: random.seed(1). */
+function called(code: string, m: Messages): string | undefined {
+  const name = new RegExp(`^(?:await\\s+)?(${PATH})\\s*\\(`, 'u').exec(code);
+  if (!name || KEYWORD.test(name[1])) return undefined;
+  const closes = splitTop(code.slice(name[0].length - 1), ['.', '=', '+', '-', '*', '/', ',', '?', '{', '&', '|', '<', '>', ' ']);
+  if (closes.ops.length > 0 || !code.endsWith(')')) return undefined;
+  return code.startsWith('await') ? m.ranAwait(name[1]) : m.ranCall(name[1]);
+}

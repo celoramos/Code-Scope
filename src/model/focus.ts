@@ -1,5 +1,6 @@
 import { diff } from './diff';
-import { indexAccesses } from './indexExpr';
+import { afterAhead } from './forHeader';
+import { indexAccesses, type IndexAccess } from './indexExpr';
 import { MESSAGES, type Language } from './messages';
 import type { Snapshot } from './snapshot';
 
@@ -31,7 +32,7 @@ export function arrayFocus(s: Snapshot): Record<string, ArrayFocus> {
 
   // Comparação: a condição que vai rodar lê posições de um array.
   if (s.condition) {
-    for (const a of indexAccesses(s.condition.text, s)) {
+    for (const a of tested(s)) {
       const arr = s.arrays.find((x) => x.name === a.array);
       if (!arr || a.index === undefined || a.index < 0 || a.index >= arr.length) continue;
       const f = get(a.array);
@@ -75,13 +76,18 @@ export interface AlgorithmStats {
 /** O n grande da comparação: com 1000 posições, n² já é um milhão. */
 const BIG_N = 1000;
 
+/** Posições que a condição lê. No for, com os valores que o começo ou o passo ainda vão deixar. */
+function tested(s: Snapshot): IndexAccess[] {
+  return s.condition ? indexAccesses(s.condition.text, s.condition.ahead ? afterAhead(s, s.condition.ahead) : s) : [];
+}
+
 /** Contas do começo até o passo atual. */
 export function algorithmStats(past: readonly Snapshot[]): AlgorithmStats {
   let comparisons = 0;
   let swaps = 0;
   let size = 0;
   past.forEach((s, k) => {
-    const accesses = s.condition ? indexAccesses(s.condition.text, s) : [];
+    const accesses = s.condition?.ahead?.again ? [] : tested(s);
     if (accesses.length > 0) {
       comparisons++;
       for (const a of accesses) size = Math.max(size, s.arrays.find((x) => x.name === a.array)?.length ?? 0);

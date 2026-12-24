@@ -48,7 +48,6 @@ class JavaDap(
         return nodes.size
     }
 
-    /** A parada foi um erro (breakpoint de exceção)? */
     /** "step" quando não há breakpoint na linha: o painel avisa quando o F9 pulou várias linhas. */
     fun reason(): String = jdi { if (exceptionEvent() != null) "exception" else if (atBreakpoint()) "breakpoint" else "step" }
 
@@ -62,7 +61,7 @@ class JavaDap(
 
     fun handle(command: String, args: JsonObject?): JsonElement = when (command) {
         "threads" -> obj("threads" to JsonArray().apply { add(obj("id" to 1, "name" to "main")) })
-        "stackTrace" -> jdi { stackTrace() }
+        "stackTrace" -> jdi { stackTrace(args?.get("startFrame")?.asInt ?: 0, args?.get("levels")?.asInt ?: 20) }
         "scopes" -> {
             val frameId = args?.get("frameId")?.asInt ?: 1
             obj("scopes" to JsonArray().apply { add(obj("name" to "Local", "variablesReference" to ref(Locals(frameId - 1)), "expensive" to false)) })
@@ -79,9 +78,12 @@ class JavaDap(
 
     private fun frames(): List<StackFrameProxyImpl> = context.thread?.frames().orEmpty()
 
-    private fun stackTrace(): JsonObject {
+    /** Os quadros pedidos, com o total: a recursão funda passa dos primeiros, e o painel precisa contar todos. */
+    private fun stackTrace(start: Int, levels: Int): JsonObject {
         val list = JsonArray()
-        frames().take(20).forEachIndexed { i, frame ->
+        val all = frames()
+        all.asSequence().drop(start).take(levels).forEachIndexed { k, frame ->
+            val i = start + k
             val location = frame.location()
             val method = location.method()
             val args = method.argumentTypeNames().joinToString(",") { simpleName(it) }
@@ -89,7 +91,9 @@ class JavaDap(
             val file = ReadAction.computeBlocking<com.intellij.openapi.vfs.VirtualFile?, Throwable> {
                 process.positionManager.getSourcePosition(location)?.file?.virtualFile
             }
-            val inProject = file != null && ReadAction.computeBlocking<Boolean, Throwable> { ProjectFileIndex.getInstance(project).isInContent(file) }
+            val inProject = file != null && ReadAction.computeBlocking<Boolean, Throwable> {
+                ProjectFileIndex.getInstance(project).isInContent(file) || process.processHandler?.getUserData(PROGRAM)?.contains(file) == true
+            }
             val source = JsonObject().apply {
                 file?.let {
                     addProperty("name", it.name)
@@ -101,7 +105,7 @@ class JavaDap(
             if (!inProject) f.addProperty("presentationHint", "subtle")
             list.add(f)
         }
-        return obj("stackFrames" to list, "totalFrames" to list.size())
+        return obj("stackFrames" to list, "totalFrames" to all.size)
     }
 
     private fun variables(reference: Int, start: Int, count: Int): JsonArray {

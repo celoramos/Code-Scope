@@ -10,14 +10,10 @@
   gap: var(--cs-space-2);
 }
 
-.step {
-  flex: 1;
-  display: grid;
-  gap: var(--cs-space-1);
-}
-
 .counter {
-  font-weight: 600;
+  flex: 0 0 auto;
+  color: var(--cs-muted);
+  font-size: var(--cs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -28,7 +24,8 @@
  */
 .timeline {
   --fill: var(--vscode-progressBar-background, var(--cs-ptr-0));
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 60px;
   height: 14px;
   margin: 0;
   background: transparent;
@@ -45,8 +42,8 @@
   border-radius: 2px;
   background: linear-gradient(
     to right,
-    var(--fill) calc(var(--progress, 1) * 100%),
-    var(--cs-line) calc(var(--progress, 1) * 100%)
+    var(--fill) calc(var(--progress, 0) * 100%),
+    var(--cs-line) calc(var(--progress, 0) * 100%)
   );
 }
 
@@ -64,6 +61,11 @@
   background: var(--cs-line);
 }
 
+#live {
+  display: block;
+  margin: 0 0 0 auto;
+}
+
 .link-button {
   margin-top: var(--cs-space-2);
   padding: 0;
@@ -79,18 +81,34 @@
   text-decoration: underline;
 }
 
+/* O código e a condição num cartão só, com o fundo do editor: é o mesmo arquivo que está ao lado. */
+.program {
+  margin-top: var(--cs-space-2);
+  overflow: hidden;
+  border: 1px solid var(--cs-line);
+  border-radius: var(--cs-radius);
+  background: var(--vscode-editor-background, var(--cs-surface));
+}
+
 /* Executou / Próxima: duas linhas de código como no editor, número à esquerda. */
 .code-lines {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 2px var(--cs-space-2);
-  margin: var(--cs-space-2) 0 0;
+  margin: 0;
+  padding: var(--cs-space-1) 0;
+}
+
+.code-label,
+.code-lines .code-line {
+  padding-block: 3px;
 }
 
 .code-label {
+  padding-inline: var(--cs-space-3) var(--cs-space-2);
   color: var(--cs-muted);
   font-size: var(--cs-small);
+  /* A mesma altura de linha do código ao lado, para as duas bases coincidirem. */
+  line-height: calc(1.45 / 0.88);
 }
 
 .code-line {
@@ -99,19 +117,31 @@
   gap: var(--cs-space-2);
   min-width: 0;
   margin: 0;
-  padding: 2px var(--cs-space-2);
-  border-radius: var(--cs-radius-sm);
+  padding-right: var(--cs-space-3);
   font-family: var(--cs-mono);
 }
 
-.code-line.is-executed {
-  background: var(--cs-surface);
-}
-
-/* A próxima linha usa a mesma cor que o editor dá à linha parada no debug. */
+/* A próxima linha vai de ponta a ponta, como a linha parada no editor, com a mesma setinha. */
+.code-label.is-next,
 .code-line.is-next {
   --cs-muted: var(--cs-fg);
-  background: var(--vscode-editor-stackFrameHighlightBackground, var(--cs-change-bg));
+  background: var(--cs-next-bg);
+}
+
+.code-label.is-next {
+  position: relative;
+}
+
+.code-label.is-next::before {
+  content: '';
+  position: absolute;
+  /* No meio da primeira linha, mesmo quando o código quebra em duas. */
+  top: calc(3px + (1lh - 10px) / 2);
+  left: 3px;
+  width: 6px;
+  height: 10px;
+  background: var(--cs-change);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
 
 /* No alto contraste o fundo da linha parada pode não existir: a borda ativa do tema marca a próxima. */
@@ -129,12 +159,21 @@ body.vscode-high-contrast-light .code-line.is-next {
   font-variant-numeric: tabular-nums;
 }
 
+/* A linha inteira, mesmo comprida: quem está começando precisa ler o que rodou. Três linhas é o limite. */
 .code-text {
+  display: -webkit-box;
   padding: 0;
+  overflow: hidden;
   background: none;
   color: inherit;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.keep {
   white-space: nowrap;
 }
 
@@ -145,11 +184,17 @@ body.vscode-high-contrast-light .code-line.is-next {
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 1px solid var(--cs-line);
+  border: 1px solid transparent;
   border-radius: var(--cs-radius-sm);
-  background: var(--cs-surface);
+  background: none;
   color: var(--cs-fg);
   cursor: pointer;
+}
+
+/* Sem fundo para separar, no alto contraste a borda do tema desenha o botão. */
+body.vscode-high-contrast .icon-button,
+body.vscode-high-contrast-light .icon-button {
+  border-color: var(--cs-line);
 }
 
 .icon-button svg {
@@ -176,7 +221,10 @@ body.vscode-high-contrast-light .code-line.is-next {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--cs-space-1) var(--cs-space-2);
-  margin: var(--cs-space-2) 0 0;
+  min-height: 24px;
+  margin: 0;
+  padding: var(--cs-space-1) var(--cs-space-1) var(--cs-space-1) var(--cs-space-3);
+  border-bottom: 1px solid var(--cs-line);
 }
 
 .location-file {
@@ -190,4 +238,21 @@ body.vscode-high-contrast-light .code-line.is-next {
   background: var(--cs-cell-bg);
   color: var(--cs-muted);
   font-size: var(--cs-small);
+}
+
+/* Embaixo de tudo: o que se usa de vez em quando não fica entre o botão e o código. */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--cs-space-1) var(--cs-space-3);
+  margin-top: var(--cs-space-4);
+}
+
+.tools > .toggle-button {
+  margin-left: 0;
+}
+
+.more[open] {
+  flex: 1 0 100%;
 }

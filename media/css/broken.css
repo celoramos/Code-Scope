@@ -1,0 +1,32 @@
+/* ---------- O programa que não começou ---------- */
+
+/* Sem isto, o número da linha sobra sozinho embaixo. */
+#broken-title {
+  text-wrap: balance;
+}
+
+/* A linha com o erro, como no editor; o cartão é o mesmo dos erros de quando o programa roda. */
+.broken-code {
+  margin: 0 0 var(--cs-space-2);
+  padding: 3px var(--cs-space-2);
+  border-radius: var(--cs-radius-sm);
+  background: var(--vscode-editor-background, var(--cs-surface));
+}
+
+.broken-fix {
+  margin: var(--cs-space-1) 0 0;
+}
+
+/* Com um erro na tela, o que importa é a linha e o botão de rodar de novo. */
+.empty.is-broken {
+  padding-top: 0;
+}
+
+.empty.is-broken .empty-art,
+.empty.is-broken .empty-title,
+.empty.is-broken .empty-steps,
+.empty.is-broken .run-or,
+.empty.is-broken .trail-start,
+.empty.is-broken #open-session {
+  display: none;
+}

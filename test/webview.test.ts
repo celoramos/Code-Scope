@@ -1,81 +1,9 @@
 import * as assert from 'node:assert/strict';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import * as esbuild from 'esbuild';
-import { JSDOM, VirtualConsole } from 'jsdom';
 import { makeFrame } from '../src/model/frame';
 import { History } from '../src/model/history';
-import type { Language } from '../src/model/messages';
 import { VALUE_NAMES } from '../src/model/pointers';
 import type { Snapshot } from '../src/model/snapshot';
-import { panelHtml } from '../src/webview/html';
-import type { FromWebview, ToWebview } from '../src/webview/scopeViewProvider';
-
-const root = path.join(__dirname, '..');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { webview } = require('../esbuild.js') as { webview: esbuild.BuildOptions };
-// O script do painel empacotado na hora, com as opções do build: o teste nunca roda um dist velho.
-const mainJs = esbuild.buildSync({ ...webview, absWorkingDir: root, write: false }).outputFiles[0].text;
-const axeJs = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-
-/** Snapshots coletados dos exemplos em Java com o debugger real (só os snapshots, sem o caminho local). */
-function fixture(name: string): Snapshot[] {
-  return JSON.parse(fs.readFileSync(path.join(root, 'test', 'fixtures', 'panel', `${name}.json`), 'utf8'));
-}
-
-/** O painel de verdade (HTML e main.js) num DOM, com um VS Code falso do outro lado. */
-function openPanel(language: Language = 'pt') {
-  const errors: string[] = [];
-  const virtualConsole = new VirtualConsole();
-  virtualConsole.on('jsdomError', (e) => errors.push(e.message));
-  const html = panelHtml({ cspSource: '', cssUri: 'main.css', jsUri: 'main.js', nonce: 'n', present: false, language });
-  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole });
-  const win = dom.window as unknown as Window & { eval(code: string): unknown; CSS: unknown; acquireVsCodeApi: unknown };
-  const sent: FromWebview[] = [];
-  win.acquireVsCodeApi = () => ({ postMessage: (m: FromWebview) => sent.push(m), getState: () => undefined, setState: () => {} });
-  // O jsdom não tem CSS.escape (os nomes dos exemplos são simples) nem rolagem.
-  win.CSS = { escape: (s: string) => s };
-  dom.window.Element.prototype.scrollIntoView = () => {};
-  win.eval(mainJs);
-
-  const post = (msg: ToWebview) => win.dispatchEvent(new dom.window.MessageEvent('message', { data: msg }));
-  const history = new History();
-  const options = { valueNames: VALUE_NAMES, beginnerMode: true, language };
-  const show = () => {
-    const step = history.current();
-    if (step) post({ type: 'render', frame: makeFrame(step, options) });
-  };
-  post({ type: 'session', state: 'running' });
-  return {
-    doc: dom.window.document,
-    errors,
-    sent,
-    /** Uma parada do debugger: entra no histórico e é desenhada, como no F10. */
-    stop(snapshot: Snapshot) {
-      history.push(snapshot);
-      show();
-    },
-    goto(step: number) {
-      history.goto(step);
-      show();
-    },
-    post,
-  };
-}
-
-/** Roda o exemplo inteiro, passo a passo, e devolve o painel no último passo. */
-function replay(name: string, language: Language = 'pt', each?: (panel: ReturnType<typeof openPanel>, i: number) => void) {
-  const panel = openPanel(language);
-  fixture(name).forEach((s, i) => {
-    panel.stop(s);
-    each?.(panel, i);
-  });
-  assert.deepEqual(panel.errors, [], `erros no painel em ${name}`);
-  return panel;
-}
-
-const visible = (doc: Document, id: string) => !(doc.getElementById(id) as HTMLElement).hidden;
-const texts = (doc: Document, selector: string) => [...doc.querySelectorAll(selector)].map((e) => e.textContent ?? '');
+import { axeJs, fixture, openPanel, replay, texts, visible } from './panel';
 
 describe('painel (main.js num DOM)', () => {
   for (const name of ['BubbleSort', 'Pilha', 'Fila', 'Matriz', 'ListaLigada', 'Fibonacci', 'Grafo', 'Dicionario', 'TrataErro', 'Texto', 'BuscaBinaria']) {
@@ -144,6 +72,19 @@ describe('painel (main.js num DOM)', () => {
     assert.deepEqual(inserted, ['"b"', '"c"']);
     assert.ok(texts(panel.doc, '#explanation li').some((t) => t.includes('ganhou "b" e "c" no fim')), texts(panel.doc, '#explanation li').join(' | '));
     assert.deepEqual(panel.errors, []);
+  });
+
+  it('nome que passa a ser outra lista: o bloco entra como novo, sem animar troca de posição', () => {
+    const panel = openPanel();
+    const step = (code: string, values: string[]): Snapshot => ({ line: 5, file: 'A.java', code, arrays: [{ name: 'linha', values, length: values.length }], pointers: [] });
+    panel.stop(step('for (int[] linha : m) {', ['1', '2']));
+    panel.stop(step('soma(linha);', ['2', '1']));
+    assert.ok(panel.doc.querySelector('.array.is-new'));
+    assert.equal(panel.doc.querySelectorAll('.cell.swap-up, .cell.is-changed').length, 0);
+    assert.deepEqual(texts(panel.doc, '#arrays .cell-value'), ['2', '1']);
+    assert.ok(texts(panel.doc, '#explanation li').includes('linha agora é outro array: [2, 1].'), texts(panel.doc, '#explanation li').join(' | '));
+    panel.stop(step('fim();', ['2', '1']));
+    assert.equal(panel.doc.querySelector('.array.is-new'), null);
   });
 
   it('array: uma célula por posição, com os valores do programa', () => {
@@ -359,5 +300,40 @@ describe('nomes com acento no texto do painel', () => {
     assert.ok(code.includes('posição'), `${code.join(' | ')} || ${texts(panel.doc, '#explanation li').join(' | ')}`);
     assert.ok(!code.includes('posi'), code.join(' | '));
     assert.deepEqual(panel.errors, []);
+  });
+});
+
+describe('pilha de chamadas no painel', () => {
+  const at = (n: number, extra: Partial<Snapshot> = {}): Snapshot => {
+    const all = [{ name: '<module>', line: 6, program: true, vars: [] }, ...Array.from({ length: n }, (_, i) => ({ name: 'fat', line: 4, vars: [{ name: 'n', value: String(40 - i) }] }))];
+    const cut = Math.max(0, all.length - 12);
+    return { file: '/f.py', line: 2, arrays: [], pointers: [], calls: all.slice(cut), ...(cut ? { callsBelow: { total: cut, functions: cut - 1, same: { fat: cut - 1 } } } : {}), ...extra };
+  };
+  const text = (doc: Document, sel: string) => [...doc.querySelectorAll(sel)].map((e) => e.textContent);
+
+  it('conta a pilha inteira e avisa das chamadas que não cabem', () => {
+    const p = openPanel();
+    p.stop(at(20));
+    p.stop(at(21));
+    assert.deepEqual(text(p.doc, '#calls-count'), ['21 chamadas']);
+    assert.deepEqual(text(p.doc, '.call-frame.is-more'), ['mais 9 chamadas esperando embaixo']);
+    // Só a chamada nova desce no topo.
+    assert.equal(p.doc.querySelectorAll('.call-frame.is-entering').length, 1);
+    assert.ok(p.doc.querySelector('.call-frame.is-current.is-entering'));
+    assert.deepEqual(p.errors, []);
+  });
+
+  it('trinta chamadas que acabam juntas não viram trinta cartões saindo', () => {
+    const p = openPanel();
+    p.stop(at(30));
+    p.stop(at(1));
+    assert.ok(p.doc.querySelectorAll('.call-frame.is-leaving').length <= 3);
+  });
+
+  it('função sem nome, corpo de classe e arquivo importado têm rótulo', () => {
+    const p = openPanel();
+    const program = { name: '<module>', line: 1, program: true, fn: 'main.py', vars: [] };
+    p.stop({ file: '/f.py', line: 2, arrays: [], pointers: [], calls: [program, { name: '<lambda>', kind: 'anonymous', line: 1, vars: [] }, { name: '<genexpr>', kind: 'items', line: 1, vars: [] }, { name: 'No', kind: 'class', line: 1, vars: [] }, { ...program, fn: 'no.py' }] });
+    assert.deepEqual(text(p.doc, '.call-frame .call-name'), ['arquivo no.py', 'classe No', 'itens da linha', 'função sem nome', 'código principal']);
   });
 });

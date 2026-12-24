@@ -1,11 +1,15 @@
 /* O CSS do painel, por componente. A ordem importa: o esbuild junta tudo em dist/main.css. */
 @import './base.css';
 @import './empty.css';
+@import './controls.css';
+@import './trail.css';
 @import './toolbar.css';
 @import './predict.css';
 @import './condition.css';
 @import './explanation.css';
+@import './terms.css';
 @import './vars.css';
+@import './screen.css';
 @import './arrays.css';
 @import './stack.css';
 @import './queue.css';
@@ -13,6 +17,7 @@
 @import './matrix.css';
 @import './pointers.css';
 @import './error.css';
+@import './broken.css';
 @import './objects.css';
 @import './cell-objects.css';
 @import './focus.css';
@@ -21,4 +26,5 @@
 @import './maps.css';
 @import './calls.css';
 @import './trace.css';
+@import './export.css';
 @import './motion.css';

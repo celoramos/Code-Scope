@@ -25,6 +25,27 @@ describe('fila de prioridade e deque pelo uso no código', () => {
     assert.equal(pythonAdapter.collectionRole?.('h = []\nheapq.heappush(h, 3)', 'h')?.role, 'heap');
     assert.equal(pythonAdapter.collectionRole?.('heappop( h )', 'h')?.role, 'heap');
     assert.equal(pythonAdapter.collectionRole?.('heapq.heappush(hh, 3)', 'h'), undefined);
+    assert.equal(pythonAdapter.collectionRole?.('from heapq import heappush\nh = []\nheappush(h, 3)', 'h')?.role, 'heap');
+    assert.equal(pythonAdapter.collectionRole?.('import heapq as hq\nh = []\nhq.heappush(h, 3)', 'h')?.role, 'heap');
+  });
+
+  it('Python: heapify escrito pelo aluno mexe num array comum', () => {
+    const source = 'def heapify(v, n, i):\n    heapify(v, n, maior)\n\ndef heap_sort(v):\n    heapify(v, len(v), 0)\n';
+    assert.equal(pythonAdapter.collectionRole?.(source, 'v'), undefined);
+    assert.equal(pythonAdapter.collectionRole?.(`import heapq\n${source}heapq.heappush(h, 1)\n`, 'v'), undefined);
+    assert.equal(pythonAdapter.collectionRole?.(`import heapq\n${source}heapq.heappush(h, 1)\n`, 'h')?.role, 'heap');
+  });
+
+  it('heap que mudou sem ganhar nem perder ninguém: as mudanças aparecem como num array', () => {
+    const step = (values: string[], code: string, line: number): Snapshot => ({ file: 'a.py', line, code, arrays: [{ name: 'h', values, length: values.length, kind: 'heap' }], pointers: [] });
+    const said = (before: string[], after: string[], code: string) => {
+      const history = new History();
+      history.push(step(before, code, 1));
+      history.push(step(after, 'fim()', 2));
+      return makeFrame(history.current()!).explanation;
+    };
+    assert.deepEqual(said(['5', '1', '3'], ['1', '5', '3'], 'heapq.heapify(h)'), ['h[0] e h[1] trocaram de lugar.']);
+    assert.deepEqual(said(['1', '5', '3'], ['3', '5', '9'], 'heapq.heapreplace(h, 9)'), ['1 saiu de h. A nova raiz é 3.', '9 entrou em h. Quem sai primeiro agora é 3, na raiz.']);
   });
 
   it('Python: deque usado pelas duas pontas, e fila continua fila', () => {
@@ -36,6 +57,11 @@ describe('fila de prioridade e deque pelo uso no código', () => {
 describe('frases do heap', () => {
   it('conta quem entrou e quem ficou na raiz', () => {
     assert.deepEqual(priorityNotes(heapSnap(['3', '5']), heapSnap(['1', '5', '3']), 'pt'), ['1 entrou em h. Quem sai primeiro agora é 1, na raiz.']);
+  });
+
+  it('dois que entram na mesma linha não foram para o fim: o heap se arrumou', () => {
+    assert.deepEqual(priorityNotes(heapSnap([]), heapSnap(['1', '2']), 'pt'), ['1 e 2 entraram em h. Quem sai primeiro agora é 1, na raiz.']);
+    assert.deepEqual(priorityNotes(heapSnap(['3']), heapSnap(['1', '3', '2']), 'en'), ['1 and 2 entered h. The next one out is now 1, at the root.']);
   });
 
   it('conta quem saiu', () => {

@@ -1,5 +1,6 @@
 // @ts-check
 // API do VS Code, textos traduzidos, elementos do painel e utilidades de DOM.
+import { paint, valueInk } from '../../src/model/paint';
 
 // @ts-expect-error acquireVsCodeApi é injetado pelo VS Code
 export const vscode = acquireVsCodeApi();
@@ -72,6 +73,45 @@ export function el(tag, className) {
   const e = document.createElement(tag);
   e.className = className;
   return e;
+}
+
+/**
+ * Uma linha de código com as cores do tema. Só texto: nada do programa passa por innerHTML.
+ * @param {string} line
+ * @param {string} file
+ */
+export function painted(line, file) {
+  return paint(line, file).flatMap((piece) => {
+    // Onde uma linha comprida pode quebrar: depois do parêntese e antes do ponto, nunca no meio de um nome.
+    if (!piece.ink) return piece.text.split(/(?<=[([])(?![)\]])|(?=\.)/).flatMap((text, k) => (k > 0 ? [document.createElement('wbr'), ...kept(text)] : kept(text)));
+    const span = el('span', `ink-${piece.ink}`);
+    span.textContent = piece.text;
+    return span;
+  });
+}
+
+/**
+ * O "()" de um tipo genérico fica com o nome: em "new ArrayList<>();" o navegador quebraria antes dele.
+ * @param {string} text
+ */
+function kept(text) {
+  return text.split(/(>\(\)?)/).map((part, k) => {
+    if (k % 2 === 0) return document.createTextNode(part);
+    const span = el('span', 'keep');
+    span.textContent = part;
+    return span;
+  });
+}
+
+/**
+ * O valor dentro da caixa de uma posição, com a cor do tipo.
+ * @param {HTMLElement} box
+ * @param {string} value
+ */
+export function setCellValue(box, value) {
+  const ink = valueInk(value);
+  box.className = ink ? `cell-value ink-${ink}` : 'cell-value';
+  box.textContent = value;
 }
 
 /** @param {unknown} v @returns {v is string} */

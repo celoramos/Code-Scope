@@ -57,6 +57,11 @@ object Theme {
             "charts-purple" to if (dark) "#b180d7" else "#652d90",
             "charts-orange" to if (dark) "#d18616" else "#d18616",
             "charts-blue" to if (dark) "#3794ff" else "#1a85ff",
+            // As cores que o VS Code usa para cada tipo de valor no debug.
+            "debugTokenExpression-string" to if (dark) "#ce9178" else "#a31515",
+            "debugTokenExpression-number" to if (dark) "#b5cea8" else "#098658",
+            "debugTokenExpression-boolean" to if (dark) "#4e94ce" else "#0000ff",
+            "debugTokenExpression-name" to if (dark) "#c586c0" else "#9b46b0",
         )
     }
 

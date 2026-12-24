@@ -88,7 +88,7 @@ class CodeScopePanel(parent: Disposable, private val onRequest: (JsonObject) -> 
         run(js)
     }
 
-    private fun run(js: String) = browser.cefBrowser.executeJavaScript(js, browser.cefBrowser.url, 0)
+    fun run(js: String) = browser.cefBrowser.executeJavaScript(js, browser.cefBrowser.url, 0)
 
     /** Liga window.__codeScopeSend ao JBCefJSQuery, com respostas por id. Vai no <head>, antes do painel. */
     private fun bridgeScript() = """
@@ -106,10 +106,14 @@ class CodeScopePanel(parent: Disposable, private val onRequest: (JsonObject) -> 
         };
     """.trimIndent()
 
-    private fun html(): String {
+    /** Uma das páginas de jetbrains/bundle-panel.ts, no idioma do sistema. */
+    fun resource(name: String): String {
         val language = if (Locale.getDefault().language == "pt") "pt" else "en"
-        val text = javaClass.getResourceAsStream("/codescope/panel-$language.html")!!.bufferedReader().readText()
-        return text.replace("<head>", "<head>\n<script>${bridgeScript()}</script>")
+        return javaClass.getResourceAsStream("/codescope/$name-$language.html")!!.bufferedReader().readText()
+    }
+
+    private fun html(): String {
+        return resource("panel").replace("<head>", "<head>\n<script>${bridgeScript()}</script>")
             .replace("style=\"/*theme*/\"", "style=\"${Theme.inlineStyle()}\"")
             .replace("<body", "<body class=\"${Theme.bodyClass()}\"")
     }

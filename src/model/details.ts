@@ -1,4 +1,5 @@
 import type { Change } from './diff';
+import { callDepth } from './calls';
 import { MESSAGES, type Language } from './messages';
 import type { Snapshot } from './snapshot';
 
@@ -27,6 +28,10 @@ function detail(c: Change): string | undefined {
       return `${c.array} − ${c.value}`;
     case 'array-resized':
       return `${c.array}: ${c.from} → ${c.to}`;
+    case 'array-replaced':
+      return `${c.array} = ${c.text}`;
+    case 'map-replaced':
+      return `${c.map} = ${c.text}`;
     case 'pointer':
     case 'scalar':
       return `${c.name}: ${c.from ?? '∅'} → ${c.to ?? '∅'}`;
@@ -41,6 +46,6 @@ function detail(c: Change): string | undefined {
 
 export function stepDetails(changes: Change[], snapshot: Snapshot, executed: number | undefined, language: Language): string[] {
   const m = MESSAGES[language];
-  const depth = (snapshot.calls ?? []).filter((c) => !c.program).length;
+  const depth = callDepth(snapshot);
   return [m.detailLines(executed, snapshot.line), ...(depth > 1 ? [m.detailDepth(depth)] : []), ...changes.flatMap((c) => detail(c) ?? [])];
 }

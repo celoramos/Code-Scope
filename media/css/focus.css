@@ -21,10 +21,10 @@
 /* Exercício do arquivo. */
 .exercise {
   margin: 0 0 var(--cs-space-2);
-  padding: var(--cs-space-2);
+  padding: var(--cs-space-2) var(--cs-space-3);
   border: 1px solid var(--cs-line);
-  border-left: 3px solid var(--cs-active);
-  border-radius: var(--cs-radius-sm);
+  border-radius: var(--cs-radius);
+  background: var(--cs-surface);
 }
 
 .exercise.is-done {
@@ -78,10 +78,9 @@
 /* Nota do professor, em destaque sobre a explicação. */
 .notes {
   margin: 0 0 var(--cs-space-2);
-  padding: var(--cs-space-2);
-  border-left: 3px solid var(--cs-line);
+  padding: var(--cs-space-2) var(--cs-space-3);
   background: var(--cs-cell-bg);
-  border-radius: var(--cs-radius-sm);
+  border-radius: var(--cs-radius);
 }
 
 .notes-item {

@@ -19,15 +19,31 @@ function missing(a: string[], b: string[]): string[] {
   });
 }
 
-export function priorityNotes(prev: Snapshot, next: Snapshot, language: Language): string[] {
+/** Tira um e põe outro de uma vez: heapreplace e heappushpop. */
+const REPLACE = /\bheap(?:replace|pushpop)\s*\(/;
+
+/** O que dizer de cada heap. Sem entrada para um heap que mudou de outro jeito: valem as mudanças de um array. */
+function told(prev: Snapshot, next: Snapshot, language: Language): Map<string, string[]> {
   const m = MESSAGES[language];
-  return next.arrays.flatMap((a) => {
+  const out = new Map<string, string[]>();
+  for (const a of next.arrays) {
     const p = prev.arrays.find((x) => x.name === a.name);
-    if (a.kind !== 'heap' || !p) return [];
+    if (a.kind !== 'heap' || !p) continue;
     const added = missing(a.values, p.values);
     const removed = missing(p.values, a.values);
-    if (added.length === 1 && removed.length === 0) return [m.priorityIn(a.name, added[0], a.values[0])];
-    if (removed.length === 1 && added.length === 0) return [m.priorityOut(a.name, removed[0], a.values[0])];
-    return [];
-  });
+    const entered = added.map((v) => m.priorityIn(a.name, v, a.values[0]));
+    const left = removed.map((v) => m.priorityOut(a.name, v, a.values[0]));
+    if (added.length > 1 && removed.length === 0) out.set(a.name, [m.priorityManyIn(a.name, added, a.values[0])]);
+    else if (added.length + removed.length === 1 || (added.length === 1 && removed.length === 1 && REPLACE.test(prev.code ?? ''))) out.set(a.name, [...left, ...entered]);
+  }
+  return out;
+}
+
+export function priorityNotes(prev: Snapshot, next: Snapshot, language: Language): string[] {
+  return [...told(prev, next, language).values()].flat();
+}
+
+/** Heaps que já têm a própria frase: o array por dentro não precisa ser contado posição por posição. */
+export function priorityNames(prev: Snapshot | undefined, next: Snapshot): Set<string> {
+  return new Set(prev ? told(prev, next, 'pt').keys() : []);
 }

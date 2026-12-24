@@ -8,8 +8,22 @@ export interface PanelStrings {
   html: {
     lang: string;
     emptyIdle: string;
+    /** O nome da variável no desenho da tela inicial. */
+    artName: string;
     /** Passos da tela inicial; podem ter <kbd>. */
     emptySteps: [string, string, string];
+    brokenFix: string;
+    run: string;
+    /** Entre o botão de rodar e os passos com breakpoint. */
+    runOr: string;
+    lessonEnd: string;
+    lessonList: string;
+    lessonRestore: string;
+    controls: string;
+    screen: string;
+    askTitle: string;
+    askSend: string;
+    askTerminal: string;
     history: string;
     previous: string;
     previousTitle: string;
@@ -26,15 +40,20 @@ export interface PanelStrings {
     callTree: string;
     predictMode: string;
     predictSave: string;
+    yes: string;
+    no: string;
     saveImage: string;
     saveGif: string;
     feedback: string;
     installDebugger: string;
+    savePage: string;
+    savePageTitle: string;
     saveSession: string;
     openSession: string;
     compareSession: string;
     closeCompare: string;
     detailsMode: string;
+    more: string;
     find: string;
     findPrevious: string;
     findNext: string;
@@ -46,6 +65,32 @@ export interface PanelStrings {
     | 'idle'
     | 'running'
     | 'ended'
+    | 'starting'
+    | 'runFile'
+    | 'runAgain'
+    | 'trailStart'
+    | 'trailContinue'
+    | 'trailAbout'
+    | 'trailProgress'
+    | 'lessonTitle'
+    | 'lessonDone'
+    | 'lessonNext'
+    | 'nextStep'
+    | 'stepInto'
+    | 'play'
+    | 'pause'
+    | 'screenHidden'
+    | 'screenHidden1'
+    | 'askAnswer'
+    | 'kindInteger'
+    | 'kindDecimal'
+    | 'kindNumber'
+    | 'kindText'
+    | 'kindLetter'
+    | 'kindBoolean'
+    | 'kindNone'
+    | 'kindFunction'
+    | 'lastLine'
     | 'step'
     | 'noArrays'
     | 'executed'
@@ -90,11 +135,13 @@ export interface PanelStrings {
     | 'pointedBy'
     | 'traceTitle'
     | 'traceSteps'
+    | 'traceSteps1'
     | 'traceStep'
     | 'traceLine'
     | 'traceGoto'
     | 'traceCall'
     | 'traceHidden'
+    | 'traceHidden1'
     | 'missing'
     | 'missingLabel'
     | 'callsTitle'
@@ -105,6 +152,15 @@ export interface PanelStrings {
     | 'returned'
     | 'finished'
     | 'callRunning'
+    | 'callsBelow'
+    | 'callsBelowOne'
+    | 'paused'
+    | 'unnamedFunction'
+    | 'itemsFrame'
+    | 'classFrame'
+    | 'fieldsFrame'
+    | 'staticsFrame'
+    | 'moduleFrame'
     | 'sameArray'
     | 'pointsToNull'
     | 'linkedTitle'
@@ -161,6 +217,18 @@ export interface PanelStrings {
     | 'predictWrong'
     | 'predictScore'
     | 'predictOff'
+    | 'predictEnter'
+    | 'predictAgain'
+    | 'predictWasTrue'
+    | 'predictWasFalse'
+    | 'predictRightChoice'
+    | 'predictWrongChoice'
+    | 'predictRounds'
+    | 'predictRoundsSaved'
+    | 'predictRoundsRight'
+    | 'predictRoundsWrong'
+    | 'round'
+    | 'rounds'
     | 'exerciseTitle'
     | 'exerciseDone'
     | 'exercisePending'
@@ -188,11 +256,23 @@ const pt: PanelStrings = {
   html: {
     lang: 'pt-BR',
     emptyIdle: 'Pronto para visualizar',
+    artName: 'idade',
     emptySteps: [
       'Coloque um breakpoint no seu programa.',
       'Inicie o debug com <kbd>F5</kbd>.',
       'Avance linha a linha com <kbd>F10</kbd>.',
     ],
+    brokenFix: 'Corrija a linha no editor e rode de novo.',
+    run: 'Ver rodando',
+    runOr: 'Ou escolha em que linha parar:',
+    lessonEnd: 'Você terminou os primeiros passos. Agora crie um arquivo seu e clique em Ver rodando.',
+    lessonList: 'Todas as lições',
+    lessonRestore: 'Voltar o arquivo como era',
+    controls: 'Andar pelo programa',
+    screen: 'Tela do programa',
+    askTitle: 'O programa está esperando você digitar',
+    askSend: 'Enviar',
+    askTerminal: 'Clique no terminal, embaixo do código, escreva a resposta e aperte Enter.',
     history: 'Histórico de passos',
     previous: 'Passo anterior',
     previousTitle: 'Passo anterior (seta esquerda)',
@@ -202,22 +282,27 @@ const pt: PanelStrings = {
     live: 'Voltar ao passo mais recente',
     sessionEnded: 'sessão encerrada',
     explanation: 'O que mudou',
-    variables: 'Variáveis inteiras',
+    variables: 'Variáveis',
     arrays: 'Arrays',
     objects: 'Objetos',
     maps: 'Dicionários',
     callTree: 'Árvore de recursão',
     predictMode: 'Adivinhar antes',
     predictSave: 'Guardar palpite',
+    yes: 'Sim',
+    no: 'Não',
     saveImage: 'Salvar imagem',
     saveGif: 'Salvar GIF',
     feedback: 'Achou algo confuso? Conte para a gente',
     installDebugger: 'Ver a extensão',
+    savePage: 'Salvar página',
+    savePageTitle: 'Um arquivo que abre em qualquer navegador, com o código e os passos',
     saveSession: 'Salvar sessão',
     openSession: 'Abrir sessão salva',
     compareSession: 'Comparar',
     closeCompare: 'Fechar comparação',
     detailsMode: 'Detalhes',
+    more: 'Mais opções',
     find: 'Variável ou texto da linha',
     findPrevious: 'Passo anterior que combina',
     findNext: 'Próximo passo que combina',
@@ -229,6 +314,32 @@ const pt: PanelStrings = {
     idle: 'Pronto para visualizar',
     running: 'Aguardando um breakpoint',
     ended: 'O programa terminou sem parar. Coloque um breakpoint e rode de novo.',
+    starting: 'Abrindo o programa...',
+    runFile: '{0} abre já parado na primeira linha.',
+    runAgain: 'Rodar de novo',
+    trailStart: 'Começar os primeiros passos',
+    trailContinue: 'Continuar: {0}',
+    trailAbout: 'Nunca programou? São {0} lições curtas.',
+    trailProgress: '{0} de {1} desafios feitos.',
+    lessonTitle: 'Lição {0} de {1}: {2}',
+    lessonDone: '{0} (desafio feito)',
+    lessonNext: 'Próxima lição: {0}',
+    nextStep: 'Próxima linha',
+    stepInto: 'Entrar em {0}()',
+    play: 'Rodar devagar',
+    pause: 'Pausar',
+    screenHidden: 'As {0} linhas mais antigas não aparecem.',
+    screenHidden1: 'A linha mais antiga não aparece.',
+    askAnswer: 'Sua resposta',
+    kindInteger: 'inteiro',
+    kindDecimal: 'decimal',
+    kindNumber: 'número',
+    kindText: 'texto',
+    kindLetter: 'letra',
+    kindBoolean: 'verdadeiro ou falso',
+    kindNone: 'vazio',
+    kindFunction: 'função',
+    lastLine: 'Última',
     step: 'Passo {0} de {1}',
     noArrays: 'Nenhuma variável para desenhar neste ponto.',
     executed: 'Executou',
@@ -273,11 +384,13 @@ const pt: PanelStrings = {
     pointedBy: '{0}, apontada por {1}',
     traceTitle: 'Teste de mesa',
     traceSteps: '{0} passos',
+    traceSteps1: '1 passo',
     traceStep: 'Passo',
     traceLine: 'Linha',
     traceGoto: 'Ir para o passo {0}',
     traceCall: 'Chamada',
     traceHidden: 'Os {0} passos mais antigos não aparecem.',
+    traceHidden1: 'O passo mais antigo não aparece.',
     missing: 'não existe',
     missingLabel: '{0}[{1}] não existe',
     callsTitle: 'Pilha de chamadas',
@@ -288,6 +401,15 @@ const pt: PanelStrings = {
     returned: 'devolveu {0}',
     finished: 'terminou',
     callRunning: 'rodando',
+    callsBelow: 'mais {0} chamadas esperando embaixo',
+    callsBelowOne: 'mais 1 chamada esperando embaixo',
+    paused: 'pausou',
+    unnamedFunction: 'função sem nome',
+    itemsFrame: 'itens da linha',
+    classFrame: 'classe {0}',
+    fieldsFrame: 'campos {0}',
+    staticsFrame: 'static {0}',
+    moduleFrame: 'arquivo {0}',
     sameArray: 'o mesmo array',
     pointsToNull: 'não aponta para nenhum objeto (null)',
     linkedTitle: 'Lista ligada de {0}',
@@ -338,8 +460,20 @@ const pt: PanelStrings = {
     letter: 'letra',
     letters: 'letras',
     emptyText: 'texto vazio',
-    predictQuestion: 'Antes de apertar F10: quanto vai valer {0} depois desta linha?',
-    predictSaved: 'Palpite guardado: {0} = {1}. Agora aperte F10.',
+    predictQuestion: 'Antes de ir para a próxima linha: quanto vai valer {0}?',
+    predictSaved: 'Palpite guardado: {0} = {1}. Agora vá para a próxima linha.',
+    predictEnter: 'Vai entrar no {0}? {1}',
+    predictAgain: 'O laço vai dar mais uma volta? {0}',
+    predictWasTrue: 'a condição é verdadeira',
+    predictWasFalse: 'a condição é falsa',
+    predictRightChoice: 'Acertou: {0}.',
+    predictWrongChoice: 'Quase: {0}.',
+    predictRounds: 'Quantas voltas este laço vai dar?',
+    predictRoundsSaved: 'Palpite guardado: {0}. A resposta vem quando o laço acabar.',
+    predictRoundsRight: 'Acertou! O laço da linha {0} deu {1}.',
+    predictRoundsWrong: 'Quase: o laço da linha {0} deu {1}, e o seu palpite foi {2}.',
+    round: '1 volta',
+    rounds: '{0} voltas',
     predictRight: 'Acertou! {0} ficou {1}.',
     predictWrong: 'Quase: {0} ficou {1}, e o seu palpite foi {2}.',
     predictScore: '{0} de {1} palpites certos',
@@ -370,11 +504,23 @@ const en: PanelStrings = {
   html: {
     lang: 'en',
     emptyIdle: 'Ready to visualize',
+    artName: 'age',
     emptySteps: [
       'Set a breakpoint in your program.',
       'Start debugging with <kbd>F5</kbd>.',
       'Step line by line with <kbd>F10</kbd>.',
     ],
+    brokenFix: 'Fix the line in the editor and run it again.',
+    run: 'Watch it run',
+    runOr: 'Or choose which line to stop at:',
+    lessonEnd: 'You finished the first steps. Now create a file of your own and click Watch it run.',
+    lessonList: 'All lessons',
+    lessonRestore: 'Restore the original file',
+    controls: 'Move through the program',
+    screen: 'Program screen',
+    askTitle: 'The program is waiting for you to type',
+    askSend: 'Send',
+    askTerminal: 'Click the terminal below the code, type your answer and press Enter.',
     history: 'Step history',
     previous: 'Previous step',
     previousTitle: 'Previous step (left arrow)',
@@ -384,22 +530,27 @@ const en: PanelStrings = {
     live: 'Back to the latest step',
     sessionEnded: 'session ended',
     explanation: 'What changed',
-    variables: 'Integer variables',
+    variables: 'Variables',
     arrays: 'Arrays',
     objects: 'Objects',
     maps: 'Dictionaries',
     callTree: 'Recursion tree',
     predictMode: 'Guess first',
     predictSave: 'Save guess',
+    yes: 'Yes',
+    no: 'No',
     saveImage: 'Save image',
     saveGif: 'Save GIF',
     feedback: 'Something confusing? Tell us',
     installDebugger: 'See the extension',
+    savePage: 'Save page',
+    savePageTitle: 'A file that opens in any browser, with the code and the steps',
     saveSession: 'Save session',
     openSession: 'Open saved session',
     compareSession: 'Compare',
     closeCompare: 'Close comparison',
     detailsMode: 'Details',
+    more: 'More options',
     find: 'Variable or line text',
     findPrevious: 'Previous matching step',
     findNext: 'Next matching step',
@@ -411,6 +562,32 @@ const en: PanelStrings = {
     idle: 'Ready to visualize',
     running: 'Waiting for a breakpoint',
     ended: 'The program finished without stopping. Set a breakpoint and run it again.',
+    starting: 'Opening the program...',
+    runFile: '{0} opens already stopped at the first line.',
+    runAgain: 'Run again',
+    trailStart: 'Start the first steps',
+    trailContinue: 'Continue: {0}',
+    trailAbout: 'Never coded before? There are {0} short lessons.',
+    trailProgress: '{0} of {1} challenges done.',
+    lessonTitle: 'Lesson {0} of {1}: {2}',
+    lessonDone: '{0} (challenge done)',
+    lessonNext: 'Next lesson: {0}',
+    nextStep: 'Next line',
+    stepInto: 'Go into {0}()',
+    play: 'Run slowly',
+    pause: 'Pause',
+    screenHidden: 'The {0} oldest lines are not shown.',
+    screenHidden1: 'The oldest line is not shown.',
+    askAnswer: 'Your answer',
+    kindInteger: 'whole number',
+    kindDecimal: 'decimal',
+    kindNumber: 'number',
+    kindText: 'text',
+    kindLetter: 'letter',
+    kindBoolean: 'true or false',
+    kindNone: 'empty',
+    kindFunction: 'function',
+    lastLine: 'Last',
     step: 'Step {0} of {1}',
     noArrays: 'Nothing to draw at this point.',
     executed: 'Ran',
@@ -455,11 +632,13 @@ const en: PanelStrings = {
     pointedBy: '{0}, pointed to by {1}',
     traceTitle: 'Trace table',
     traceSteps: '{0} steps',
+    traceSteps1: '1 step',
     traceStep: 'Step',
     traceLine: 'Line',
     traceGoto: 'Go to step {0}',
     traceCall: 'Call',
     traceHidden: 'The {0} oldest steps are not shown.',
+    traceHidden1: 'The oldest step is not shown.',
     missing: 'missing',
     missingLabel: '{0}[{1}] does not exist',
     callsTitle: 'Call stack',
@@ -470,6 +649,15 @@ const en: PanelStrings = {
     returned: 'returned {0}',
     finished: 'finished',
     callRunning: 'running',
+    callsBelow: '{0} more calls waiting below',
+    callsBelowOne: '1 more call waiting below',
+    paused: 'paused',
+    unnamedFunction: 'unnamed function',
+    itemsFrame: 'items of the line',
+    classFrame: 'class {0}',
+    fieldsFrame: '{0} fields',
+    staticsFrame: '{0} static',
+    moduleFrame: 'file {0}',
     sameArray: 'the same array',
     pointsToNull: 'points to no object (null)',
     linkedTitle: 'Linked list of {0}',
@@ -520,8 +708,20 @@ const en: PanelStrings = {
     letter: 'letter',
     letters: 'letters',
     emptyText: 'empty text',
-    predictQuestion: 'Before pressing F10: what will {0} be after this line?',
-    predictSaved: 'Guess saved: {0} = {1}. Now press F10.',
+    predictQuestion: 'Before you go to the next line: what will {0} be?',
+    predictSaved: 'Guess saved: {0} = {1}. Now go to the next line.',
+    predictEnter: 'Will it go into the {0}? {1}',
+    predictAgain: 'Will the loop go around again? {0}',
+    predictWasTrue: 'the condition is true',
+    predictWasFalse: 'the condition is false',
+    predictRightChoice: 'Right: {0}.',
+    predictWrongChoice: 'Close: {0}.',
+    predictRounds: 'How many rounds will this loop do?',
+    predictRoundsSaved: 'Guess saved: {0}. The answer comes when the loop ends.',
+    predictRoundsRight: 'Right! The loop on line {0} did {1}.',
+    predictRoundsWrong: 'Close: the loop on line {0} did {1}, and your guess was {2}.',
+    round: '1 round',
+    rounds: '{0} rounds',
     predictRight: 'Right! {0} became {1}.',
     predictWrong: 'Close: {0} became {1}, and your guess was {2}.',
     predictScore: '{0} of {1} guesses right',
@@ -574,6 +774,66 @@ export function readError(language: Language, err: unknown): string {
   return language === 'pt'
     ? `Não consegui ler as variáveis deste passo: ${String(err)}`
     : `Could not read the variables for this step: ${String(err)}`;
+}
+
+/** Textos da trilha fora do painel. */
+export function trailStrings(language: Language) {
+  return language === 'pt'
+    ? {
+        pickLanguage: 'Em que linguagem você quer começar?',
+        lessons: 'Primeiros passos',
+        change: 'Mudar de linguagem',
+        done: 'desafio feito',
+        restore: 'Voltar esta lição como era? O que você mudou nela será perdido.',
+        restoreYes: 'Voltar como era',
+      }
+    : {
+        pickLanguage: 'Which language do you want to start with?',
+        lessons: 'First steps',
+        change: 'Change the language',
+        done: 'challenge done',
+        restore: 'Restore this lesson? What you changed in it will be lost.',
+        restoreYes: 'Restore',
+      };
+}
+
+/** A execução aberta no navegador, fora do editor. */
+export const VIEWER_STRINGS = {
+  pt: {
+    pageTitle: 'Code Scope: execução gravada',
+    title: (file: string) => `${file}, passo a passo`,
+    description: 'Uma execução gravada no Code Scope: o código rodando linha a linha, com as variáveis e a explicação de cada passo.',
+    idle: 'Abra uma execução salva',
+    note: 'O arquivo abre aqui, no seu navegador, e não é enviado para lugar nenhum.',
+    brokenLink: 'Este link chegou incompleto. Peça para enviarem de novo, ou abra o arquivo da sessão.',
+    madeWith: 'Feito com o Code Scope',
+    projectUrl: 'https://github.com/celoramos/Code-Scope/blob/main/README.pt-br.md',
+  },
+  en: {
+    pageTitle: 'Code Scope: recorded run',
+    title: (file: string) => `${file}, step by step`,
+    description: 'A run recorded in Code Scope: the code running line by line, with the variables and an explanation of each step.',
+    idle: 'Open a saved run',
+    note: 'The file opens here, in your browser, and is not sent anywhere.',
+    brokenLink: 'This link arrived incomplete. Ask for it again, or open the session file.',
+    madeWith: 'Made with Code Scope',
+    projectUrl: 'https://github.com/celoramos/Code-Scope#readme',
+  },
+} satisfies Record<Language, unknown>;
+
+/** Avisos do botão "Ver rodando". */
+export function runStrings(language: Language) {
+  return language === 'pt'
+    ? {
+        cannotRun: 'O "Ver rodando" funciona com um arquivo .py, .js ou .java aberto no editor. Nas outras linguagens, coloque um breakpoint e aperte F5.',
+        needsDebugger: (label: string) => `Para rodar este arquivo, falta instalar a extensão ${label}.`,
+        seeExtension: 'Ver a extensão',
+      }
+    : {
+        cannotRun: '"Watch it run" works with a .py, .js or .java file open in the editor. For other languages, set a breakpoint and press F5.',
+        needsDebugger: (label: string) => `To run this file, install the ${label} extension.`,
+        seeExtension: 'See the extension',
+      };
 }
 
 /** Textos do comando "Abrir um exemplo". */

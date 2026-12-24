@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as cp from 'node:child_process';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   downloadAndUnzipVSCode,
@@ -18,7 +19,7 @@ async function main() {
   // CODE_SCOPE_EXECUTABLE roda num fork já baixado (o CI testa o VSCodium, que instala do Open VSX);
   // sem ele, CODE_SCOPE_VSCODE escolhe a versão do VS Code (o CI testa a mínima do engines).
   const fork = process.env.CODE_SCOPE_EXECUTABLE;
-  const vscodePath = fork ?? (await downloadAndUnzipVSCode(process.env.CODE_SCOPE_VSCODE ?? 'stable'));
+  const vscodePath = fork ?? (await download(process.env.CODE_SCOPE_VSCODE ?? 'stable'));
   const [cli, ...cliArgs] = fork ? forkCli(fork) : resolveCliArgsFromVSCodeExecutablePath(vscodePath);
 
   // C# e C/C++ só entram quando há com o que compilar: um .NET e um gcc portáteis em
@@ -58,19 +59,54 @@ async function main() {
     missing = missing.filter((e) => !installed.has(e.toLowerCase()));
   }
 
-  await runTests({
+  // Um perfil usado antes lembra onde estava cada .java solto, e a extensão de Java abriria o da rodada anterior.
+  if (process.env.CODE_SCOPE_PROFILE) fs.rmSync(path.join(process.env.CODE_SCOPE_PROFILE, 'User', 'workspaceStorage'), { recursive: true, force: true });
+
+  const open = (folder: string, env: Record<string, string> = {}) => runTests({
     vscodeExecutablePath: vscodePath,
+    extensionTestsEnv: env,
     extensionDevelopmentPath: root,
     extensionTestsPath: path.join(root, 'out-test', 'suite.js'),
     launchArgs: [
-      path.join(root, 'samples', 'java'),
+      folder,
       '--extensions-dir',
       extensionsDir,
+      // Com outro perfil, duas rodadas não disputam a mesma janela e podem andar ao mesmo tempo.
+      ...(process.env.CODE_SCOPE_PROFILE ? ['--user-data-dir', process.env.CODE_SCOPE_PROFILE] : []),
       '--disable-workspace-trust',
       '--skip-welcome',
       '--skip-release-notes',
     ],
   });
+
+  const wanted = new RegExp(process.env.CODE_SCOPE_GREP ?? '');
+  // Estes precisam de uma pasta própria, numa cópia: a extensão de Java escreve arquivos dela ali.
+  const alone = { 'Projeto Maven': 'maven', 'Mesmo nome': 'mesmo-nome' };
+  if (!Object.keys(alone).includes(process.env.CODE_SCOPE_GREP ?? '')) await open(path.join(root, 'samples', 'java'));
+  for (const [name, fixture] of Object.entries(alone)) {
+    if (!wanted.test(name)) continue;
+    // O caminho de verdade: no CI, o temporário do Windows vem curto (RUNNER~1) e o do macOS é um atalho,
+    // e a extensão de Java responde com o caminho longo.
+    const copy = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), `code-scope-${fixture}-`)));
+    fs.cpSync(path.join(root, 'test', 'fixtures', fixture), copy, { recursive: true });
+    await open(copy, { CODE_SCOPE_GREP: name });
+  }
+}
+
+/**
+ * Baixa o VS Code, com mais 3 tentativas: no CI, a rede do runner às vezes corta a conexão
+ * ("socket hang up" ao resolver a versão), e o job inteiro caía antes de rodar qualquer teste.
+ */
+async function download(version: string): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await downloadAndUnzipVSCode(version);
+    } catch (err) {
+      if (attempt === 4) throw err;
+      console.log(`Download do VS Code falhou (${(err as Error).message}): tentativa ${attempt + 1} em ${attempt * 15} s.`);
+      await new Promise((r) => setTimeout(r, attempt * 15000));
+    }
+  }
 }
 
 /**

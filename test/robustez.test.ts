@@ -60,8 +60,9 @@ describe('Python: objetos com texto próprio', () => {
   it('enum é um valor', () => {
     assert.deepEqual(pythonAdapter.shape({ name: 'c', value: '<Cor.VERMELHO: 1>', type: 'Cor', variablesReference: 5 }), { kind: 'scalar', value: 'Cor.VERMELHO' });
   });
-  it('função e módulo seguem de fora', () => {
-    assert.equal(pythonAdapter.shape({ name: 'f', value: '<function f at 0x1>', type: 'function', variablesReference: 5 }).kind, 'skip');
+  it('a função do próprio def e o módulo seguem de fora', async () => {
+    const f = { name: 'f', value: '<function f at 0x1>', type: 'function', variablesReference: 5 };
+    assert.deepEqual((await collect({ 1: [f, { ...f, name: 'g' }] }, pythonAdapter)).scalars, [{ name: 'g', value: '<function f>', callable: true }]);
     assert.equal(pythonAdapter.shape({ name: 'm', value: "<module 'os'>", type: 'module', variablesReference: 5 }).kind, 'skip');
   });
 });
@@ -839,7 +840,7 @@ describe('Objeto de biblioteca com texto legível vira valor', () => {
     assert.deepEqual(snap.scalars, [{ name: 'melhor', value: 'Optional[Aluno[nome=Ana, nota=9.0]]' }]);
   });
 
-  it('Python: Decimal e date pelo repr; range e bytes como valor; repr padrão de fora', async () => {
+  it('Python: Decimal e date pelo repr; range e bytes como valor; do repr padrão, o nome', async () => {
     const snap = (await collectSnapshot(
       s(
         {
@@ -859,6 +860,7 @@ describe('Objeto de biblioteca com texto legível vira valor', () => {
     ))!.snapshot;
     assert.deepEqual(snap.scalars, [
       { name: 'preco', value: "Decimal('1.10')" },
+      { name: 'rnd', value: '<Random>' },
       { name: 'intervalo', value: 'range(0, 3)' },
       { name: 'dados', value: "b'abc'" },
     ]);

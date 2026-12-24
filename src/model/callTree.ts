@@ -1,4 +1,4 @@
-import { callChanges } from './calls';
+import { callChanges, ownVars } from './calls';
 import type { Snapshot } from './snapshot';
 
 /*
@@ -12,6 +12,8 @@ export interface CallNode {
   /** Ordem em que a chamada começou, a partir de 0: serve de id. */
   id: number;
   name: string;
+  /** Qual função é: duas classes podem ter um método com o mesmo nome. */
+  fn?: string;
   /** "fib(4)": o nome com o valor das variáveis no começo da chamada. */
   label: string;
   /** O que a chamada devolveu, quando já terminou e o debugger disse. */
@@ -40,17 +42,23 @@ export function buildCallTree(past: readonly Snapshot[]): CallTree | undefined {
   const first = past.find((s) => s.calls?.length);
   if (!first) return undefined;
   let next = 0;
-  const node = (name: string, vars: { name: string; value: string }[]): CallNode => ({
+  const node = (name: string, vars: { name: string; value: string }[], fn?: string): CallNode => ({
     id: next++,
     name,
-    label: `${name}(${vars.slice(0, 3).map((v) => v.value).join(', ')})`,
+    ...(fn ? { fn } : {}),
+    label: name ? `${name}(${vars.slice(0, 3).map((v) => v.value).join(', ')})` : '…',
     done: false,
     active: true,
     children: [],
   });
 
-  // A pilha do primeiro passo vira o tronco da árvore.
-  const stack: CallNode[] = (first.calls ?? []).map((c) => node(c.program ? '' : c.name, c.program ? [] : c.vars));
+  // A pilha do primeiro passo vira o tronco da árvore; as chamadas fundas, que o painel só conta, entram sem nome.
+  const stack: CallNode[] = [
+    ...Array.from({ length: first.callsBelow?.total ?? 0 }, () => node('', [])),
+    ...(first.calls ?? []).map((c) => (c.program ? node('', []) : node(c.kind ? 'ƒ' : c.name, ownVars(c), c.fn))),
+  ];
+  /** Chamadas pausadas num yield ou num await: a mesma volta para a pilha depois. */
+  const paused: CallNode[] = [];
   for (let k = 1; k < stack.length; k++) stack[k - 1].children.push(stack[k]);
   const root = stack[0];
 
@@ -59,12 +67,24 @@ export function buildCallTree(past: readonly Snapshot[]): CallTree | undefined {
       if (c.kind === 'return') {
         const done = stack.pop();
         if (!done) continue;
-        done.done = true;
         done.active = false;
+        if (c.paused) {
+          paused.push(done);
+          continue;
+        }
+        done.done = true;
         if (c.value !== undefined) done.returned = c.value;
       } else {
+        const name = c.what === 'module' ? '' : c.what ? 'ƒ' : c.name;
+        const back = c.resumed ? paused.map((n) => n.name === name && n.fn === c.fn).lastIndexOf(true) : -1;
+        if (back >= 0) {
+          const [again] = paused.splice(back, 1);
+          again.active = true;
+          stack.push(again);
+          continue;
+        }
         const parent = stack[stack.length - 1];
-        const child = node(c.name, c.vars);
+        const child = node(name, c.vars, c.fn);
         if (parent) parent.children.push(child);
         stack.push(child);
       }
@@ -76,9 +96,11 @@ export function buildCallTree(past: readonly Snapshot[]): CallTree | undefined {
   const byName: Record<string, number> = {};
   const byLabel: Record<string, number> = {};
   const walk = (n: CallNode) => {
-    if (n.children.filter((c) => c.name === n.name).length >= 2) branching = true;
-    if (n.name) {
-      byName[n.name] = (byName[n.name] ?? 0) + 1;
+    const named = n.name !== '' && n.name !== 'ƒ';
+    if (named && n.children.filter((c) => c.name === n.name && c.fn === n.fn).length >= 2) branching = true;
+    if (named) {
+      const key = n.fn ?? n.name;
+      byName[key] = (byName[key] ?? 0) + 1;
       byLabel[n.label] = (byLabel[n.label] ?? 0) + 1;
     }
     for (const c of n.children) walk(c);

@@ -11,8 +11,32 @@ import { traceValues } from './trace';
 const FORMAT = 'code-scope-session';
 const VERSION = 1;
 
-export function serializeSession(snapshots: readonly Snapshot[]): string {
-  return JSON.stringify({ format: FORMAT, version: VERSION, snapshots: snapshots.map((s) => ({ ...s, file: baseName(s.file) })) });
+/** sources: o texto de cada arquivo do programa, para mostrar o código onde não há editor. Sem as pastas, dois arquivos de mesmo nome não se distinguem: nenhum dos dois vai. */
+export function serializeSession(snapshots: readonly Snapshot[], sources: Readonly<Record<string, string>> = {}): string {
+  const names = Object.keys(sources).map(baseName);
+  const texts = Object.entries(sources)
+    .map(([file, text]) => [baseName(file), text])
+    .filter(([name]) => names.indexOf(name) === names.lastIndexOf(name));
+  return JSON.stringify({
+    format: FORMAT,
+    version: VERSION,
+    snapshots: snapshots.map((s) => ({ ...s, file: baseName(s.file) })),
+    ...(texts.length > 0 ? { sources: Object.fromEntries(texts) as Record<string, string> } : {}),
+  });
+}
+
+export interface SavedRun {
+  snapshots: Snapshot[];
+  sources: Record<string, string>;
+}
+
+/** Os passos e o código de uma sessão salva; undefined quando não é uma do Code Scope. */
+export function parseRun(text: string): SavedRun | undefined {
+  const snapshots = parseSession(text);
+  if (!snapshots) return undefined;
+  const { sources } = JSON.parse(text) as { sources?: unknown };
+  const texts = Object.entries(sources && typeof sources === 'object' ? sources : {}).filter((e): e is [string, string] => typeof e[1] === 'string');
+  return { snapshots, sources: Object.fromEntries(texts) };
 }
 
 /** Snapshots do arquivo; undefined quando ele não é uma sessão do Code Scope. */

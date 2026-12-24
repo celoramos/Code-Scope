@@ -46,6 +46,21 @@ describe('comparação e intervalo', () => {
     assert.deepEqual(stats.curves?.map((c) => c.size), [2, 1000]);
   });
 
+  it('for (...; j > 0 && v[j] < v[j - 1]; j--): compara as posições de depois do j--, uma vez só', () => {
+    const text = 'v[j] < v[j - 1]';
+    const step = (again: boolean): Snapshot => ({
+      file: 'a.js',
+      line: 3,
+      arrays: [{ name: 'v', values: ['1', '2', '3', '4'], length: 4 }],
+      pointers: [{ name: 'j', value: 3 }],
+      condition: { keyword: 'for', line: 3, text, parts: [{ text }], ops: [], ahead: { phase: 'step', code: 'j--', vars: [{ name: 'j', value: '2' }], ...(again ? { again: true as const } : {}) } },
+    });
+    assert.deepEqual(arrayFocus(step(false)).v?.compare, [2, 1]);
+    assert.equal(algorithmStats([step(false)]).comparisons, 1);
+    // O js-debug para de novo no teste: é lá que a comparação acontece.
+    assert.equal(algorithmStats([step(true)]).comparisons, 0);
+  });
+
   it('valores das curvas para um n', () => {
     assert.deepEqual(growthTable(8), { log: 3, n: 8, nlogn: 24, n2: 64 });
     assert.deepEqual(growthTable(1000), { log: 10, n: 1000, nlogn: 9966, n2: 1000000 });

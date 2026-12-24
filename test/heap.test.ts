@@ -1,7 +1,7 @@
 import { History } from '../src/model/history';
 import { makeFrame } from '../src/model/frame';
 import * as assert from 'node:assert/strict';
-import { explainHeap, heapDelta, heapView } from '../src/model/heap';
+import { explainHeap, heapDelta, heapView, type TreeNodeView } from '../src/model/heap';
 import type { HeapObject, Snapshot } from '../src/model/snapshot';
 
 const conta = (id: string, titular: string, saldo: string): HeapObject => ({
@@ -27,6 +27,23 @@ const snap = (heap: HeapObject[], refs: [string, string | null][], arrays: Snaps
 });
 
 describe('objetos e referências', () => {
+  it('campo que nasce no construtor (JavaScript e Python) e campo apagado', () => {
+    const obj = (fields: HeapObject['fields'], extra: Partial<HeapObject> = {}): Snapshot => snap([{ id: '@1', type: 'No', fields, ...extra }, no('@2', '7', {})], [['self', '@1']]);
+    const said = (before: Snapshot, after: Snapshot, language: 'pt' | 'en' = 'pt') => explainHeap(before, after, language);
+    assert.deepEqual(said(obj([]), obj([{ name: 'valor', value: '3' }])), ['O campo self.valor foi criado valendo 3.']);
+    assert.deepEqual(said(obj([]), obj([{ name: 'prox', value: 'None', ref: null }])), ['O campo self.prox foi criado sem apontar para nada.']);
+    assert.deepEqual(said(obj([]), obj([{ name: 'prox', value: 'No@', ref: '@2' }])), ['O campo self.prox foi criado e aponta para o nó 7.']);
+    assert.deepEqual(said(obj([]), obj([{ name: 'valor', value: '3' }, { name: 'prox', value: 'null', ref: null }]), 'en'), ['The field self.valor was created with the value 3.', 'The field self.prox was created pointing to nothing.']);
+    assert.deepEqual(said(obj([{ name: 'valor', value: '3' }]), obj([])), ['O campo self.valor foi apagado.']);
+    // Parâmetro que ninguém passou: não é uma ligação que acaba ali.
+    assert.deepEqual(said(obj([]), obj([{ name: 'k', value: 'undefined', ref: null }])), ['O campo self.k foi criado valendo undefined.']);
+    // Chave de um dict com classe própria: self['z'], e não self.'z'.
+    assert.deepEqual(said(obj([]), obj([{ name: "'z'", value: '2' }])), ["O campo self['z'] foi criado valendo 2."]);
+    // Objeto além do limite de leitura: os campos já existiam, só não tinham sido lidos.
+    assert.deepEqual(said(obj([], { truncated: true }), obj([{ name: 'valor', value: '3' }])), []);
+    assert.deepEqual(said(obj([{ name: 'valor', value: '3' }]), obj([], { truncated: true })), []);
+  });
+
   it('duas variáveis no mesmo objeto viram um cartão com os dois nomes', () => {
     const v = heapView(snap([conta('@12', '"Ana"', '100.0'), conta('@23', '"Bia"', '20.0')], [['minha', '@12'], ['outra', '@12'], ['nova', '@23']]));
     assert.deepEqual(
@@ -116,5 +133,31 @@ describe('listas ligadas e árvores', () => {
 
   it('variável que aponta para null aparece como tal', () => {
     assert.deepEqual(heapView(snap([], [['raiz', null]])).nulls, ['raiz']);
+  });
+
+  // Os chunks do malloc da glibc se ligam por fd, bk, fd_nextsize e bk_nextsize, em círculo: um grafo,
+  // não uma árvore. O F11 numa linha com malloc entra lá no gdb do Linux, e cada caminho do grafo virava
+  // um galho: o extension host travava e caía com o código 133.
+  const grafo = (n: number) =>
+    snap(
+      Array.from({ length: n }, (_, i) =>
+        no(`@${i}`, String(i), { fd: `@${(i + 1) % n}`, bk: `@${(i + n - 1) % n}`, fd_nextsize: `@${(i + 3) % n}`, bk_nextsize: `@${(i + n - 3) % n}` }),
+      ),
+      [['p', '@0']],
+    );
+  const tamanho = (t: TreeNodeView | null): number => (t ? 1 + t.children.reduce((s, c) => s + tamanho(c), 0) : 0);
+  const abertos = (t: TreeNodeView | null): string[] => (t && t.children.some(Boolean) ? [t.id, ...t.children.flatMap(abertos)] : []);
+
+  it('grafo que não é árvore: cada nó se abre uma vez só', () => {
+    const v = heapView(grafo(8));
+    const ids = v.trees.flatMap((t) => abertos(t.root));
+    assert.equal(new Set(ids).size, ids.length, `nós abertos mais de uma vez: ${ids.join(' ')}`);
+    assert.ok(v.trees.reduce((s, t) => s + tamanho(t.root), 0) <= 8 * 5);
+    assert.equal(v.objects.length, 0);
+  });
+
+  it('grafo grande que não é árvore termina com tamanho proporcional aos nós', () => {
+    const v = heapView(grafo(200));
+    assert.ok(v.trees.reduce((s, t) => s + tamanho(t.root), 0) <= 200 * 5);
   });
 });

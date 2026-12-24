@@ -1,4 +1,6 @@
 import type { Exercise } from './annotations';
+import type { Block } from './block';
+import type { Command } from './command';
 import type { ClassInfo } from './classes';
 import type { ConditionInfo } from './condition';
 
@@ -74,6 +76,8 @@ export interface MapVar {
   /** Tamanho real; pode ser maior que entries.length se foi truncado. */
   length: number;
   id?: string;
+  /** Variáveis que o código usa como chave para percorrer a lista guardada ali: o nó atual de um grafo. */
+  walked?: string[];
 }
 
 /** Inteiro que pode apontar para uma posição: i, j, inicio, fim... */
@@ -86,6 +90,8 @@ export interface Pointer {
 export interface Scalar {
   name: string;
   value: string;
+  /** Uma função ou uma classe guardada na variável. */
+  callable?: true;
 }
 
 export interface Snapshot {
@@ -122,12 +128,28 @@ export interface Snapshot {
   returned?: { function?: string; value: string; pending?: boolean };
   /** A condição que a linha parada vai testar, já avaliada parte por parte. */
   condition?: ConditionInfo;
+  /** Onde fica o corpo do if ou do laço da linha parada. */
+  block?: Block;
+  /** O comando em que o programa parou, quando o debugger para em cada um da linha. */
+  here?: Command;
+  /** O programa parou na chave que fecha a função: dali ele só pode voltar para quem chamou. */
+  ends?: true;
+  /** De onde sai o break em que o programa parou. */
+  breaks?: 'switch' | 'loop';
+  /** O que há na pilha embaixo de calls, quando ela não coube. */
+  callsBelow?: CallsBelow;
   /** Erro que um catch capturou e guardou numa variável (o "e"). */
   caught?: { name: string; type: string; message?: string };
   /** Classes do arquivo: de quem herdam e que métodos escrevem. */
   classes?: Record<string, ClassInfo>;
   /** O programa parou por um erro que ninguém tratou. */
   exception?: ExceptionInfo;
+  /** O que o programa escreveu na tela desde a parada anterior. */
+  printed?: string;
+  /** O programa seguiu daqui até o fim, sem parar de novo: o que ele ainda escreveu. */
+  finished?: { printed?: string };
+  /** Função do próprio arquivo que a linha parada chama: dá para entrar nela. */
+  enters?: string;
   /** O programa parou num breakpoint: pode ter rodado muitas linhas desde o passo anterior. */
   jumped?: boolean;
   /** Paradas que o painel não leu: o F10 veio antes de a leitura terminar. */
@@ -147,8 +169,34 @@ export interface CallFrame {
   owner?: string;
   /** Código de fora de qualquer função (o "<module>" do Python). */
   program?: boolean;
+  /**
+   * Qual função é, quando o nome não basta: duas classes têm __init__, e o Java tem busca(v, x)
+   * e busca(v, x, i). No código de fora das funções, o nome do arquivo.
+   */
+  fn?: string;
+  /** O que está rodando, quando não é uma função com nome. */
+  kind?: CallKind;
+  /** Nomes de vars que são desta chamada, na ordem dos parâmetros: sem as variáveis de fora e, no começo dela, sem as que ainda não existem. */
+  args?: string[];
+  /** A função já tinha rodado um pedaço e pausado (yield, await) antes desta parada. */
+  resumed?: true;
   /** Variáveis simples da chamada, já como texto. */
   vars: Scalar[];
+}
+
+/**
+ * anonymous: arrow, lambda; class: o corpo de uma class do Python; fields e statics: os campos e
+ * a parte static que a linguagem prepara sozinha; items: a conta (x for x in v) do Python.
+ */
+export type CallKind = 'anonymous' | 'class' | 'fields' | 'statics' | 'items';
+
+/** Chamadas que esperam embaixo das que o painel leu: a recursão funda tem centenas. */
+export interface CallsBelow {
+  total: number;
+  /** Sem o código de fora das funções. */
+  functions: number;
+  /** Quantas de cada função (pela fn, ou pelo nome). */
+  same: Record<string, number>;
 }
 
 export interface ExceptionInfo {

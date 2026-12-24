@@ -27,6 +27,11 @@ export class StopSequence {
     if (this.reading === gen) this.reading = undefined;
   }
 
+  /** Alguma parada ficou de fora desde o último passo publicado. */
+  get missed(): boolean {
+    return this.lost > 0;
+  }
+
   /** Quantas paradas ficaram de fora desde o último passo publicado; volta a zero. */
   takeLost(): number {
     const n = this.lost;

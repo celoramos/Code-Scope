@@ -37,6 +37,27 @@ describe('Tamanho de um ponteiro que é array, pelo código', () => {
     assert.equal(lengths.get('w'), 'k');
     assert.ok(!lengths.has('um'), 'um nó só não é array');
   });
+  it('tamanho que muda o programa ao ser calculado fica de fora: a pergunta se repete a cada passo', () => {
+    const c = [
+      'int main(void) {',
+      '  int *a = malloc(leTamanho() * sizeof(int));',
+      '  int *b = calloc(lê(), sizeof(int));',
+      '  int *c = malloc(sizeof(int) * n++);',
+      '  int *d = new int[(k >>= 1)];',
+      '  int *e = malloc(n * sizeof(int));',
+      '  return 0;',
+      '}',
+    ].join('\n');
+    assert.deepEqual([...pointerLengths(c, 7)], [['e', 'n']]);
+  });
+  it('realloc com tamanho que não dá para perguntar apaga o tamanho antigo, que não vale mais', () => {
+    const c = 'int main(void) {\n  int *v = malloc(n * sizeof(int));\n  v = realloc(v, leTamanho() * sizeof(int));\n  return 0;\n}\n';
+    assert.deepEqual([...pointerLengths(c, 4)], []);
+  });
+  it('tamanho escrito com #define vai para o gdb como número', () => {
+    const c = '#define N 5\n#define BYTES (N * sizeof(int))\nint f(int v[N], double *w, int n) {\n  int *a = malloc(N * sizeof(int));\n  int *b = calloc(N + 1, sizeof(int));\n  return 0;\n}\n';
+    assert.deepEqual([...pointerLengths(c, 5)].sort(), [['a', '5'], ['b', '5 + 1'], ['v', '5'], ['w', 'n']]);
+  });
   it('troca(int *a, int *b) não é array: não tem inteiro de tamanho', () => {
     assert.deepEqual([...pointerLengths('void troca(int *a, int *b) {\n  int t = *a;\n}\n', 2)], []);
   });

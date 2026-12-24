@@ -6,6 +6,8 @@
 
 export type Language = 'pt' | 'en';
 
+import type { Structure } from './diff';
+
 export type CollectionKind = 'list' | 'stack' | 'queue' | 'deque' | 'heap';
 
 export type ErrorKindName = 'index' | 'null' | 'zero' | 'key' | 'format' | 'recursion' | 'name' | 'type' | 'other';
@@ -21,11 +23,47 @@ export interface Messages {
   detailDepth(depth: number): string;
   /** Heap de prioridade: quem entrou e quem ficou na raiz. */
   priorityIn(array: string, value: string, root: string): string;
+  priorityManyIn(array: string, values: string[], root: string): string;
   /** Heap de prioridade: quem saiu e quem ficou na raiz (undefined se esvaziou). */
   priorityOut(array: string, value: string, root: string | undefined): string;
-  firstStepNoArrays: string;
+  /** Primeira parada: a linha que ainda vai rodar e as variáveis que já existem. */
+  firstStop(line: number, names: string[]): string;
   firstStep(description: string): string;
   nothingChanged: string;
+  /* O que a linha fez, quando nenhuma variável mudou. */
+  ranFunction(name: string): string;
+  /** creates: como se cria um objeto dela, new Conta(...) ou Conta(...); sem ele, de um Enum ou de uma classe abstrata. */
+  ranClass(name: string, creates?: string): string;
+  /** O Python roda o corpo da classe ao montá-la. */
+  ranClassBody(name: string): string;
+  ranDecorator(name: string): string;
+  ranImport(modules: string[]): string;
+  ranImportNames(names: string[], module: string): string;
+  ranPass(code: string): string;
+  ranTry: string;
+  ranReturn: string;
+  ranYield: string;
+  ranStrict: string;
+  ranAnnotation(name: string, type: string): string;
+  /** O último passo: o programa não parou mais. */
+  finished(line: number): string;
+  ranPrint: string;
+  printed(text: string): string;
+  /** Número lido do teclado como texto, e o que o transforma em número. */
+  typedNumber(value: string, toNumber: string): string;
+  ranCall(name: string): string;
+  ranAwait(name: string): string;
+  ranBuilding: string;
+  ranSameItems(name: string): string;
+  /** O debugger parou de novo no mesmo comando. */
+  ranPart(line: number): string;
+  /** Sem o texto da lista, quando ele é comprido demais. */
+  ranForEach(items: string | undefined, keys: boolean): string;
+  /** A chamada da linha já tinha terminado num passo anterior. */
+  ranRest(line: number): string;
+  ranSame(name: string, value: string): string;
+  ranSwapSelf(place: string): string;
+  ranSwapEqual(a: string, b: string, value: string): string;
 
   set(array: string, index: number, from: string, to: string): string;
   swap(array: string, a: number, b: number): string;
@@ -41,9 +79,13 @@ export interface Messages {
   /** add de um valor que já estava: o conjunto não muda. */
   setAlreadyHad(array: string, value: string): string;
   matrixCreated(array: string, rows: number, cols: number): string;
+  /** Lista de listas de tamanhos diferentes: não há um número de colunas para dizer. */
+  nestedCreated(kind: 'list' | 'array', name: string, n: number): string;
   arrayCreated(array: string, length: number): string;
   arrayRemoved(array: string): string;
   arrayResized(array: string, from: number, to: number): string;
+  /** O nome aponta para outra lista: a de antes não mudou. */
+  replaced(kind: Structure | 'map', name: string, items: string): string;
 
   pushed(array: string, value: string): string;
   enqueued(array: string, value: string): string;
@@ -69,9 +111,16 @@ export interface Messages {
   /** "numeros tem 5 posições", usado no primeiro passo. */
   describeArray(array: string, length: number): string;
   describeMatrix(array: string, rows: number, cols: number): string;
+  describeNested(kind: 'list' | 'array', name: string, n: number): string;
   describeCollection(kind: CollectionKind, array: string, length: number): string;
 
   flowBreak: string;
+  flowBreakSwitch: string;
+  /** Para onde o switch foi. */
+  flowSwitch(value: string, line: number): string;
+  flowMatch(value: string): string;
+  /** O case de um match: entrou nele, foi para o próximo ou saiu do match. */
+  flowCase(line: number, went: 'in' | 'next' | 'out'): string;
   flowLoopEnd(line: number): string;
   flowIfTrue(line: number): string;
   flowIfFalse(line: number): string;
@@ -90,14 +139,35 @@ export interface Messages {
   errorUndefinedFromIndex(array: string, index: number): string;
   errorKind(kind: ErrorKindName, message: string): string;
   handledTitle(type: string): string;
-  handledJump(line: number, name: string): string;
+  handledJump(line: number, name: string, word: 'catch' | 'except'): string;
 
   /** vars já vem como "n = 3, i = 0". */
-  callEntered(name: string, vars: string): string;
+  /** name undefined, aqui e abaixo: a função não tem nome (arrow, lambda). */
+  callEntered(name: string | undefined, vars: string): string;
   callRecursive(name: string, vars: string, copies: number): string;
-  callReturned(name: string, value: string | undefined, to: string | undefined): string;
+  /** A recursão passou por outra função: by chamou name, que já estava na pilha. */
+  callRecursiveVia(name: string, by: string, vars: string, copies: number): string;
+  callReturned(name: string | undefined, value: string | undefined, to: string | undefined): string;
+  /** A chamada acabou e a mesma função foi chamada de novo, no mesmo lugar (o callback do map). */
+  callAgain(name: string | undefined, value: string | undefined, vars: string): string;
+  /** A função pausou num yield ou num await, sem terminar. */
+  callPaused(name: string | undefined, by: 'yield' | 'await'): string;
+  callSwitched(name: string | undefined, by: 'yield' | 'await', vars: string): string;
+  callResumed(name: string | undefined, vars: string): string;
+  /** Muitas chamadas entraram ou saíram num passo só. */
+  callsStarted(count: number, top: string | undefined, vars: string): string;
+  callsEnded(count: number): string;
+  classBodyEntered(name: string): string;
+  classBodyEnded(name: string): string;
+  /** Os campos ou a parte static que a classe prepara sozinha. */
+  classSetupEntered(what: 'fields' | 'statics', owner: string | undefined): string;
+  classSetupEnded(what: 'fields' | 'statics', owner: string | undefined): string;
+  itemsEntered: string;
+  itemsEnded: string;
+  moduleEntered(file: string): string;
+  moduleEnded(file: string): string;
   /** A função parada chegou ao return e já sabe o que vai devolver. */
-  callReturning(name: string, value: string): string;
+  callReturning(name: string | undefined, value: string): string;
   /** Uma chamada inteira aconteceu dentro do passo (F10 por cima dela). */
   callGaveBack(name: string, value: string): string;
   callPolymorphic(method: string, owner: string, base: string): string;
@@ -114,6 +184,9 @@ export interface Messages {
   refAlias(name: string, other: string): string;
   refNull(name: string): string;
   fieldChanged(path: string, from: string, to: string): string;
+  /** as: o valor, o objeto apontado, ou null quando nasce sem apontar para nada. */
+  fieldCreated(path: string, as: { value: string } | { label: string } | null): string;
+  fieldRemoved(path: string): string;
   fieldPointsTo(path: string, label: string): string;
   fieldNull(path: string): string;
   arrayAlias(first: string, other: string): string;
@@ -130,9 +203,14 @@ export interface Messages {
   rangeNarrowed(array: string, from: number, to: number, dropped: number): string;
   rangeEmpty(array: string): string;
   /** keyword: if, elif, while, for. */
-  conditionResult(keyword: string, line: number, result: boolean): string;
+  /** first: o laço está começando, nenhuma volta rodou. */
+  conditionResult(keyword: string, line: number, result: boolean, first?: boolean): string;
+  /** No for, o começo (int i = 0) ou o passo (i++) rodam antes de a condição ser testada. */
+  forAhead(phase: 'start' | 'step', code: string, vars: { name: string; value: string }[]): string;
   /** A parte que decidiu sozinha: as seguintes nem rodam. */
   shortCircuit(part: string, value: boolean): string;
+  /** if (x = 2): roda sem erro, mas guarda em vez de comparar. */
+  storesInCondition(name: string, value: string, equals: string): string;
   textCreated(name: string, letters: number): string;
   textAppend(name: string, letter: string, middle: boolean): string;
   textChanged(name: string, letters: number): string;
@@ -179,17 +257,61 @@ function joinList(vs: string[], and: string, more: string): string {
 }
 const ptSize = (rows: number, cols: number) => `${count(rows, 'linha', 'linhas')} e ${count(cols, 'coluna', 'colunas')}`;
 
+const ptOther: Record<Structure | 'map', string> = {
+  array: 'outro array',
+  list: 'outra lista',
+  stack: 'outra pilha',
+  queue: 'outra fila',
+  deque: 'outro deque',
+  heap: 'outra fila de prioridade',
+  matrix: 'outra matriz',
+  set: 'outro conjunto',
+  text: 'outro texto',
+  map: 'outro dicionário',
+};
+
 const pt: Messages = {
   jumped: (line) => `O programa correu até o breakpoint da linha ${line}. O que aparece abaixo é tudo que mudou desde a parada anterior, de uma vez.`,
   skipped: (steps) =>
-    `O F10 veio antes de o painel terminar de ler, e ${steps === 1 ? '1 passo ficou' : `${steps} passos ficaram`} de fora. O que aparece abaixo é tudo que mudou desde o último passo lido, de uma vez.`,
+    `O passo veio antes de o painel terminar de ler, e ${steps === 1 ? '1 passo ficou' : `${steps} passos ficaram`} de fora. O que aparece abaixo é tudo que mudou desde o último passo lido, de uma vez.`,
   detailLines: (executed, next) => (executed === undefined ? `linha ${next}` : `linha ${executed} → ${next}`),
   detailDepth: (depth) => `${depth} chamadas em andamento`,
   priorityIn: (arr, v, root) => `${v} entrou em ${arr}. Quem sai primeiro agora é ${root}, na raiz.`,
+  priorityManyIn: (arr, vs, root) => `${ptList(vs)} entraram em ${arr}. Quem sai primeiro agora é ${root}, na raiz.`,
   priorityOut: (arr, v, root) => (root === undefined ? `${v} saiu de ${arr}, que ficou vazia.` : `${v} saiu de ${arr}. A nova raiz é ${root}.`),
-  firstStepNoArrays: 'Primeiro passo. Ainda não há arrays nas variáveis locais.',
+  firstStop: (line, names) =>
+    `O programa parou antes da linha ${line}, que ainda não rodou. ${names.length === 0 ? 'Nenhuma variável foi criada até aqui.' : names.length === 1 ? `Até aqui existe a variável ${names[0]}.` : `Até aqui existem as variáveis ${ptList(names)}.`}`,
   firstStep: (d) => `Primeiro passo: ${d}.`,
   nothingChanged: 'Nada mudou neste passo.',
+  ranFunction: (name) => `A função ${name} foi criada. O código dela só roda quando alguém a chamar.`,
+  ranClass: (name, creates) => `A classe ${name} foi criada.${creates ? ` Ela é o molde: um objeto só existe quando alguém usar ${creates}.` : ''}`,
+  ranClassBody: (name) => `O corpo da classe ${name} começa agora.`,
+  ranDecorator: (name) => `O decorador @${name} recebe o que está escrito logo abaixo e devolve a versão que fica com aquele nome.`,
+  ranImport: (modules) =>
+    modules.length === 1
+      ? `O módulo ${modules[0]} foi carregado: o que ele traz já pode ser usado.`
+      : `Os módulos ${ptList(modules)} foram carregados: o que eles trazem já pode ser usado.`,
+  ranImportNames: (names, module) => (names.length === 1 ? `${names[0]} veio do módulo ${module} e já pode ser usado.` : `${ptList(names)} vieram do módulo ${module} e já podem ser usados.`),
+  ranPass: (code) => `${code} não faz nada: ele só ocupa o lugar de um bloco que não pode ficar vazio.`,
+  ranTry: 'O programa entrou no try: se uma linha dele der erro, ele pula para o except em vez de parar.',
+  ranReturn: 'O return encerra a função aqui: falta voltar para quem chamou.',
+  ranYield: 'O yield entregou um valor, e quem pediu já quis o próximo: a função continua de onde tinha pausado.',
+  ranStrict: "'use strict' liga o modo estrito: o JavaScript passa a acusar erros que deixaria passar, como usar uma variável que não foi criada.",
+  ranAnnotation: (name, type) => `${name}: ${type} só anota o tipo. Nenhum valor foi guardado.`,
+  finished: (line) => `O programa seguiu da linha ${line} até o fim e terminou.`,
+  ranPrint: 'A linha escreveu na tela. Nenhuma variável mudou.',
+  printed: (text) => `A linha escreveu na tela: ${text}`,
+  typedNumber: (value, toNumber) => `O que a pessoa digita chega como texto, mesmo quando é um número: ${value} tem aspas e não entra em conta. Para virar número, use ${toNumber}.`,
+  ranCall: (name) => `${name}(...) rodou inteira, e nenhuma variável do painel mudou.`,
+  ranAwait: (name) => `O await esperou ${name}(...) terminar, e nenhuma variável do painel mudou.`,
+  ranBuilding: 'A linha ainda está montando a lista: ela pega os itens um por vez.',
+  ranSameItems: (name) => `${name} tem os mesmos itens de antes: no painel nada muda.`,
+  ranPart: (line) => `A linha ${line} ainda não terminou: o programa parou no meio dela.`,
+  ranForEach: (items, keys) => `O laço vai pegar ${keys ? 'as chaves' : 'os itens'} ${items ? `de ${items}` : keys ? 'do objeto' : 'da lista'}, ${keys ? 'uma' : 'um'} por volta.`,
+  ranRest: (line) => `A chamada já tinha voltado, e o resto da linha ${line} não mudou nada no painel.`,
+  ranSame: (name, value) => `${name} recebeu ${value}, o mesmo valor que já tinha.`,
+  ranSwapSelf: (place) => `Os dois lados são a mesma posição, ${place}: trocar uma posição com ela mesma não muda nada.`,
+  ranSwapEqual: (a, b, value) => `${a} e ${b} guardam o mesmo valor, ${value}: a troca foi feita, mas não aparece.`,
 
   set: (arr, i, from, to) => `${arr}[${i}] mudou de ${from} para ${to}.`,
   swap: (arr, a, b) => `${arr}[${a}] e ${arr}[${b}] trocaram de lugar.`,
@@ -204,9 +326,11 @@ const pt: Messages = {
   setRemoved: (arr, v) => `${v} saiu do conjunto ${arr}.`,
   setAlreadyHad: (arr, v) => `${v} já estava em ${arr}, então nada mudou: um conjunto não guarda repetidos.`,
   matrixCreated: (arr, rows, cols) => `A matriz ${arr} foi criada com ${ptSize(rows, cols)}.`,
+  nestedCreated: (kind, name, n) => (kind === 'list' ? `A lista ${name} foi criada com ${n} listas dentro` : `O array ${name} foi criado com ${n} arrays dentro`) + ', de tamanhos diferentes.',
   arrayCreated: (arr, n) => `O array ${arr} foi criado com ${ptPositions(n)}.`,
   arrayRemoved: (arr) => `O array ${arr} saiu de escopo.`,
   arrayResized: (arr, from, to) => `${arr} agora tem ${ptPositions(to)} (antes tinha ${from}).`,
+  replaced: (kind, name, items) => `${name} agora é ${ptOther[kind]}: ${items}.`,
 
   pushed: (arr, v) => `${v} foi empilhado no topo de ${arr}.`,
   enqueued: (arr, v) => `${v} entrou no fim da fila ${arr}.`,
@@ -234,10 +358,20 @@ const pt: Messages = {
 
   describeArray: (arr, n) => `${arr} tem ${ptPositions(n)}`,
   describeMatrix: (arr, rows, cols) => `${arr} tem ${ptSize(rows, cols)}`,
+  describeNested: (kind, name, n) => `${name} tem ${n} ${kind === 'list' ? 'listas' : 'arrays'} dentro, de tamanhos diferentes`,
   describeCollection: (kind, arr, n) =>
     n === 0 ? `${arr} é uma ${ptNoun[kind]} vazia` : `${arr} é uma ${ptNoun[kind]} com ${ptItems(n)}`,
 
   flowBreak: 'O break interrompeu o laço.',
+  flowBreakSwitch: 'O break encerrou o switch: os cases de baixo não rodam.',
+  flowSwitch: (value, line) => `O switch olhou quanto vale ${value} e foi direto para a linha ${line}.`,
+  flowMatch: (value) => `O match vai comparar ${value} com cada case, de cima para baixo, e entra no primeiro que combinar.`,
+  flowCase: (line, went) =>
+    ({
+      in: `O case da linha ${line} combinou: o programa entrou nele.`,
+      next: `O case da linha ${line} não combinou: o programa tenta o próximo.`,
+      out: `O case da linha ${line} não combinou, e não há outro: o programa saiu do match.`,
+    })[went],
   flowLoopEnd: (line) => `Fim de uma volta do laço: o programa voltou para a linha ${line}.`,
   flowIfTrue: (line) => `A condição da linha ${line} foi verdadeira: o programa entrou no if.`,
   flowIfFalse: (line) => `A condição da linha ${line} foi falsa: o programa pulou o bloco do if.`,
@@ -269,15 +403,42 @@ const pt: Messages = {
     })[kind],
 
   handledTitle: (type) => `Erro tratado: ${type}`,
-  handledJump: (line, name) =>
-    `A linha ${line} deu erro, e o programa pulou direto para o catch: o resto do try não rodou. O erro ficou guardado em ${name}, e o programa continua.`,
+  handledJump: (line, name, word) =>
+    `A linha ${line} deu erro, e o programa pulou direto para o ${word}: o resto do try não rodou. O erro ficou guardado em ${name}, e o programa continua.`,
   callEntered: (name, vars) =>
-    `O programa entrou na função ${name}${vars ? `, com ${vars}` : ''}. Quem chamou fica esperando ela terminar.`,
+    `O programa entrou ${name ? `na função ${name}` : 'numa função sem nome'}${vars ? `, com ${vars}` : ''}. Quem chamou fica esperando ela terminar.`,
   callRecursive: (name, vars, copies) =>
     `${name} chamou ${name} de novo (recursão)${vars ? `, agora com ${vars}` : ''}. Há ${copies} chamadas de ${name} na pilha, cada uma com as próprias variáveis.`,
+  callRecursiveVia: (name, by, vars, copies) =>
+    `${by} chamou ${name}, que já estava na pilha (recursão)${vars ? `, agora com ${vars}` : ''}. Há ${copies} chamadas de ${name} na pilha, cada uma com as próprias variáveis.`,
   callReturned: (name, value, to) =>
-    `${name} terminou${value !== undefined ? ` e devolveu ${value}` : ''}. ${to ? `A chamada de ${to}` : 'Quem chamou'} continua de onde parou.`,
-  callReturning: (name, value) => `${name} chegou ao return: vai devolver ${value} para quem chamou.`,
+    `${name ?? 'A função sem nome'} terminou${value !== undefined ? ` e devolveu ${value}` : ''}. ${to ? `A chamada de ${to}` : 'Quem chamou'} continua de onde parou.`,
+  callAgain: (name, value, vars) =>
+    `${name ?? 'A função sem nome'} terminou${value !== undefined ? ` e devolveu ${value}` : ''}. O programa entrou nela de novo${vars ? `, agora com ${vars}` : ''}.`,
+  callPaused: (name, by) =>
+    by === 'yield'
+      ? `${name ?? 'A função sem nome'} entregou um valor com yield e pausou: ela continua dali quando pedirem o próximo.`
+      : `${name ?? 'A função sem nome'} chegou a um await e pausou: ela continua dali quando a espera acabar, e enquanto isso o resto do programa anda.`,
+  callSwitched: (name, by, vars) =>
+    `${name ?? 'A função sem nome'} ${by === 'yield' ? 'entregou um valor com yield' : 'chegou a um await'} e pausou. Agora anda outra chamada ${name ? `de ${name}` : 'dela'}${vars ? `, com ${vars}` : ''}.`,
+  callResumed: (name, vars) => `${name ?? 'A função sem nome'} voltou a rodar de onde tinha pausado${vars ? `, com ${vars}` : ''}.`,
+  callsStarted: (count, top, vars) =>
+    `${count} chamadas começaram desde a última parada. A que está rodando é ${top ?? 'uma função sem nome'}${vars ? `, com ${vars}` : ''}.`,
+  callsEnded: (count) => `${count} chamadas terminaram de uma vez. Quem chamou continua de onde parou.`,
+  classBodyEntered: (name) =>
+    `O programa está montando a classe ${name}: as linhas soltas dela rodam agora, e o código de cada método só roda quando ele for chamado.`,
+  classBodyEnded: (name) => `A classe ${name} ficou pronta.`,
+  classSetupEntered: (what, owner) =>
+    what === 'fields'
+      ? `O programa está criando os campos ${owner ? `de ${owner}` : 'do objeto'} que a classe já traz com valor.`
+      : `O programa está preparando a parte static ${owner ? `de ${owner}` : 'da classe'}: ela roda uma vez só, antes de a classe ser usada.`,
+  classSetupEnded: (what, owner) =>
+    what === 'fields' ? `Os campos ${owner ? `de ${owner}` : 'do objeto'} foram criados.` : `A parte static ${owner ? `de ${owner}` : 'da classe'} ficou pronta.`,
+  itemsEntered: 'O programa vai gerar os itens desta linha, um de cada vez.',
+  itemsEnded: 'Acabou a geração dos itens. A linha continua de onde parou.',
+  moduleEntered: (file) => `O programa começou a rodar o arquivo ${file}, que foi importado.`,
+  moduleEnded: (file) => `O arquivo ${file} terminou de rodar. Quem importou continua de onde parou.`,
+  callReturning: (name, value) => `${name ?? 'A função sem nome'} chegou ao return: vai devolver ${value} para quem chamou.`,
   callGaveBack: (name, value) => `A chamada de ${name} rodou inteira neste passo e devolveu ${value}.`,
   callPolymorphic: (method, owner, base) =>
     `O objeto é um ${owner}, então rodou o ${method} de ${owner}, e não o de ${base}: cada classe pode ter a sua versão do mesmo método (polimorfismo).`,
@@ -295,6 +456,8 @@ const pt: Messages = {
     `${name} aponta para o mesmo objeto que ${other}: não é uma cópia. Mudar o objeto por um muda para o outro.`,
   refNull: (name) => `${name} agora não aponta para nenhum objeto.`,
   fieldChanged: (path, from, to) => `${path} mudou de ${from} para ${to}.`,
+  fieldCreated: (path, as) => `O campo ${path} foi criado ${as === null ? 'sem apontar para nada' : 'label' in as ? `e aponta para ${as.label}` : `valendo ${as.value}`}.`,
+  fieldRemoved: (path) => `O campo ${path} foi apagado.`,
   fieldPointsTo: (path, label) => `${path} agora aponta para ${label}.`,
   fieldNull: (path) => `${path} agora não aponta para nada: a ligação acabou ali.`,
   arrayAlias: (first, other) => `${other} não é uma cópia: ${first} e ${other} são o mesmo array. Mudar um muda o outro.`,
@@ -320,12 +483,21 @@ const pt: Messages = {
   textAppend: (name, letter, middle) =>
     `${name} ganhou ${letter} ${middle ? 'no meio' : 'no fim'}. Na verdade o + criou um texto novo juntando os dois: um texto não muda depois de criado, a variável é que passa a guardar o novo.`,
   textChanged: (name, n) => `${name} agora guarda outro texto, com ${count(n, 'letra', 'letras')}.`,
-  conditionResult: (kw, line, result) => {
+  forAhead: (phase, code, vars) => {
+    const values = ptList(vars.map((v) => `${v.name} valendo ${v.value}`));
+    if (phase === 'start') return `O laço começa ${values ? `com ${values}` : `rodando ${code}`}; depois a condição é testada.`;
+    return `Primeiro roda o ${code}${values ? `, que deixa ${values}` : ''}; só depois a condição é testada.`;
+  },
+  conditionResult: (kw, line, result, first) => {
     const loop = kw === 'while' || kw === 'for';
     const then = loop
       ? result
-        ? 'o laço roda mais uma vez'
-        : 'o laço termina'
+        ? first
+          ? 'o laço roda'
+          : 'o laço roda mais uma vez'
+        : first
+          ? 'o laço não roda nenhuma vez'
+          : 'o laço termina'
       : result
         ? `o programa vai entrar no ${kw}`
         : `o programa vai pular o bloco do ${kw}`;
@@ -333,6 +505,7 @@ const pt: Messages = {
   },
   shortCircuit: (part, value) =>
     `Como ${part} deu ${value ? 'verdadeiro' : 'falso'}, o resto da condição nem é testado: o resultado já está decidido.`,
+  storesInCondition: (name, value, equals) => `Atenção: um = sozinho guarda ${value} em ${name}, em vez de comparar. Para comparar, escreva ${name} ${equals} ${value}.`,
   mapCreated: (name, n) => `O dicionário ${name} foi criado ${n === 0 ? 'vazio' : `com ${count(n, 'chave', 'chaves')}`}.`,
   describeMap: (name, n) => `${name} é um dicionário ${n === 0 ? 'vazio' : `com ${count(n, 'chave', 'chaves')}`}`,
   mapPutNew: (name, key, value) => `A chave ${key} entrou em ${name}, com o valor ${value}.`,
@@ -368,14 +541,45 @@ const enSize = (rows: number, cols: number) => `${count(rows, 'row', 'rows')} an
 const en: Messages = {
   jumped: (line) => `The program ran until the breakpoint on line ${line}. What follows is everything that changed since the last stop, all at once.`,
   skipped: (steps) =>
-    `F10 came before the panel finished reading, so ${steps === 1 ? '1 step was' : `${steps} steps were`} left out. What follows is everything that changed since the last step it read, all at once.`,
+    `The step came before the panel finished reading, so ${steps === 1 ? '1 step was' : `${steps} steps were`} left out. What follows is everything that changed since the last step it read, all at once.`,
   detailLines: (executed, next) => (executed === undefined ? `line ${next}` : `line ${executed} → ${next}`),
   detailDepth: (depth) => `${depth} calls running`,
   priorityIn: (arr, v, root) => `${v} entered ${arr}. The next one out is now ${root}, at the root.`,
+  priorityManyIn: (arr, vs, root) => `${enList(vs)} entered ${arr}. The next one out is now ${root}, at the root.`,
   priorityOut: (arr, v, root) => (root === undefined ? `${v} left ${arr}, which is now empty.` : `${v} left ${arr}. The new root is ${root}.`),
-  firstStepNoArrays: 'First step. There are no arrays in the local variables yet.',
+  firstStop: (line, names) =>
+    `The program stopped before line ${line}, which has not run yet. ${names.length === 0 ? 'No variable has been created so far.' : names.length === 1 ? `So far there is one variable: ${names[0]}.` : `So far these variables exist: ${enList(names)}.`}`,
   firstStep: (d) => `First step: ${d}.`,
   nothingChanged: 'Nothing changed in this step.',
+  ranFunction: (name) => `The function ${name} was created. Its code only runs when someone calls it.`,
+  ranClass: (name, creates) => `The class ${name} was created.${creates ? ` It is the mold: an object only exists when someone uses ${creates}.` : ''}`,
+  ranClassBody: (name) => `The body of the class ${name} starts now.`,
+  ranDecorator: (name) => `The decorator @${name} receives what is written right below and returns the version that keeps that name.`,
+  ranImport: (modules) =>
+    modules.length === 1
+      ? `The module ${modules[0]} was loaded: what it brings can be used now.`
+      : `The modules ${enList(modules)} were loaded: what they bring can be used now.`,
+  ranImportNames: (names, module) => `${enList(names)} came from the module ${module} and can be used now.`,
+  ranPass: (code) => `${code} does nothing: it only fills a block that cannot be empty.`,
+  ranTry: 'The program entered the try: if one of its lines raises an error, it jumps to the except instead of stopping.',
+  ranReturn: 'The return ends the function here: next it goes back to the caller.',
+  ranYield: 'The yield handed over a value, and the next one was already requested: the function continues from where it had paused.',
+  ranStrict: "'use strict' turns on strict mode: JavaScript now reports errors it would let pass, such as using a variable that was never created.",
+  ranAnnotation: (name, type) => `${name}: ${type} only notes the type. No value was stored.`,
+  finished: (line) => `The program went on from line ${line} to the end and finished.`,
+  ranPrint: 'The line wrote to the screen. No variable changed.',
+  printed: (text) => `The line wrote to the screen: ${text}`,
+  typedNumber: (value, toNumber) => `Whatever is typed arrives as text, even when it is a number: ${value} has quotes and cannot be used in math. To turn it into a number, use ${toNumber}.`,
+  ranCall: (name) => `${name}(...) ran entirely, and no variable in the panel changed.`,
+  ranAwait: (name) => `The await waited for ${name}(...) to finish, and no variable in the panel changed.`,
+  ranBuilding: 'The line is still building the list: it takes the items one at a time.',
+  ranSameItems: (name) => `${name} has the same items as before: nothing changes in the panel.`,
+  ranPart: (line) => `Line ${line} is not finished yet: the program stopped in the middle of it.`,
+  ranForEach: (items, keys) => `The loop will take the ${keys ? 'keys' : 'items'} of ${items ?? (keys ? 'the object' : 'the list')}, one per iteration.`,
+  ranRest: (line) => `The call had already returned, and the rest of line ${line} changed nothing in the panel.`,
+  ranSame: (name, value) => `${name} received ${value}, the same value it already had.`,
+  ranSwapSelf: (place) => `Both sides are the same position, ${place}: swapping a position with itself changes nothing.`,
+  ranSwapEqual: (a, b, value) => `${a} and ${b} hold the same value, ${value}: the swap was made, but it does not show.`,
 
   set: (arr, i, from, to) => `${arr}[${i}] changed from ${from} to ${to}.`,
   swap: (arr, a, b) => `${arr}[${a}] and ${arr}[${b}] swapped places.`,
@@ -389,9 +593,11 @@ const en: Messages = {
   setRemoved: (arr, v) => `${v} left the set ${arr}.`,
   setAlreadyHad: (arr, v) => `${v} was already in ${arr}, so nothing changed: a set keeps no duplicates.`,
   matrixCreated: (arr, rows, cols) => `The matrix ${arr} was created with ${enSize(rows, cols)}.`,
+  nestedCreated: (kind, name, n) => `The ${kind} ${name} was created with ${n} ${kind}s inside, of different sizes.`,
   arrayCreated: (arr, n) => `The array ${arr} was created with ${enPositions(n)}.`,
   arrayRemoved: (arr) => `The array ${arr} went out of scope.`,
   arrayResized: (arr, from, to) => `${arr} now has ${enPositions(to)} (it had ${from} before).`,
+  replaced: (kind, name, items) => `${name} is now a different ${kind === 'map' ? 'dictionary' : kind}: ${items}.`,
 
   pushed: (arr, v) => `${v} was pushed onto the top of ${arr}.`,
   enqueued: (arr, v) => `${v} joined the back of the queue ${arr}.`,
@@ -418,9 +624,19 @@ const en: Messages = {
 
   describeArray: (arr, n) => `${arr} has ${enPositions(n)}`,
   describeMatrix: (arr, rows, cols) => `${arr} has ${enSize(rows, cols)}`,
+  describeNested: (kind, name, n) => `${name} has ${n} ${kind}s inside, of different sizes`,
   describeCollection: (kind, arr, n) => (n === 0 ? `${arr} is an empty ${kind}` : `${arr} is a ${kind} with ${enItems(n)}`),
 
   flowBreak: 'The break stopped the loop.',
+  flowBreakSwitch: 'The break ended the switch: the cases below do not run.',
+  flowSwitch: (value, line) => `The switch looked at the value of ${value} and went straight to line ${line}.`,
+  flowMatch: (value) => `The match will compare ${value} with each case, from top to bottom, and enter the first one that fits.`,
+  flowCase: (line, went) =>
+    ({
+      in: `The case on line ${line} matched: the program entered it.`,
+      next: `The case on line ${line} did not match: the program tries the next one.`,
+      out: `The case on line ${line} did not match, and there is no other: the program left the match.`,
+    })[went],
   flowLoopEnd: (line) => `End of one loop iteration: the program went back to line ${line}.`,
   flowIfTrue: (line) => `The condition on line ${line} was true: the program entered the if.`,
   flowIfFalse: (line) => `The condition on line ${line} was false: the program skipped the if block.`,
@@ -452,15 +668,41 @@ const en: Messages = {
     })[kind],
 
   handledTitle: (type) => `Handled error: ${type}`,
-  handledJump: (line, name) =>
-    `Line ${line} raised an error, and the program jumped straight to the catch: the rest of the try did not run. The error is stored in ${name}, and the program goes on.`,
+  handledJump: (line, name, word) =>
+    `Line ${line} raised an error, and the program jumped straight to the ${word}: the rest of the try did not run. The error is stored in ${name}, and the program goes on.`,
   callEntered: (name, vars) =>
-    `The program entered the function ${name}${vars ? `, with ${vars}` : ''}. The caller waits for it to finish.`,
+    `The program entered ${name ? `the function ${name}` : 'an unnamed function'}${vars ? `, with ${vars}` : ''}. The caller waits for it to finish.`,
   callRecursive: (name, vars, copies) =>
     `${name} called ${name} again (recursion)${vars ? `, now with ${vars}` : ''}. There are ${copies} calls of ${name} on the stack, each with its own variables.`,
+  callRecursiveVia: (name, by, vars, copies) =>
+    `${by} called ${name}, which was already on the stack (recursion)${vars ? `, now with ${vars}` : ''}. There are ${copies} calls of ${name} on the stack, each with its own variables.`,
   callReturned: (name, value, to) =>
-    `${name} finished${value !== undefined ? ` and returned ${value}` : ''}. ${to ? `The call of ${to}` : 'The caller'} continues where it stopped.`,
-  callReturning: (name, value) => `${name} reached the return: it will give ${value} back to the caller.`,
+    `${name ?? 'The unnamed function'} finished${value !== undefined ? ` and returned ${value}` : ''}. ${to ? `The call of ${to}` : 'The caller'} continues where it stopped.`,
+  callAgain: (name, value, vars) =>
+    `${name ?? 'The unnamed function'} finished${value !== undefined ? ` and returned ${value}` : ''}. The program entered it again${vars ? `, now with ${vars}` : ''}.`,
+  callPaused: (name, by) =>
+    by === 'yield'
+      ? `${name ?? 'The unnamed function'} handed over a value with yield and paused: it continues from there when the next one is requested.`
+      : `${name ?? 'The unnamed function'} reached an await and paused: it continues from there when the wait is over, and meanwhile the rest of the program runs.`,
+  callSwitched: (name, by, vars) =>
+    `${name ?? 'The unnamed function'} ${by === 'yield' ? 'handed over a value with yield' : 'reached an await'} and paused. Now another call of ${name ?? 'it'} is running${vars ? `, with ${vars}` : ''}.`,
+  callResumed: (name, vars) => `${name ?? 'The unnamed function'} is running again from where it had paused${vars ? `, with ${vars}` : ''}.`,
+  callsStarted: (count, top, vars) =>
+    `${count} calls started since the last stop. The one running is ${top ?? 'an unnamed function'}${vars ? `, with ${vars}` : ''}.`,
+  callsEnded: (count) => `${count} calls finished at once. The caller continues where it stopped.`,
+  classBodyEntered: (name) =>
+    `The program is building the class ${name}: its loose lines run now, and the code of each method only runs when it is called.`,
+  classBodyEnded: (name) => `The class ${name} is ready.`,
+  classSetupEntered: (what, owner) =>
+    what === 'fields'
+      ? `The program is creating the fields of ${owner ?? 'the object'} that the class already gives a value to.`
+      : `The program is preparing the static part of ${owner ?? 'the class'}: it runs only once, before the class is used.`,
+  classSetupEnded: (what, owner) => (what === 'fields' ? `The fields of ${owner ?? 'the object'} were created.` : `The static part of ${owner ?? 'the class'} is ready.`),
+  itemsEntered: 'The program will generate the items of this line, one at a time.',
+  itemsEnded: 'The items are all generated. The line continues where it stopped.',
+  moduleEntered: (file) => `The program started running the file ${file}, which was imported.`,
+  moduleEnded: (file) => `The file ${file} finished running. Whoever imported it continues where it stopped.`,
+  callReturning: (name, value) => `${name ?? 'The unnamed function'} reached the return: it will give ${value} back to the caller.`,
   callGaveBack: (name, value) => `The call of ${name} ran entirely in this step and returned ${value}.`,
   callPolymorphic: (method, owner, base) =>
     `The object is a ${owner}, so ${owner}'s ${method} ran, not ${base}'s: each class can have its own version of the same method (polymorphism).`,
@@ -478,6 +720,8 @@ const en: Messages = {
     `${name} points to the same object as ${other}: it is not a copy. Changing the object through one changes it for the other.`,
   refNull: (name) => `${name} no longer points to any object.`,
   fieldChanged: (path, from, to) => `${path} changed from ${from} to ${to}.`,
+  fieldCreated: (path, as) => `The field ${path} was created ${as === null ? 'pointing to nothing' : 'label' in as ? `and points to ${as.label}` : `with the value ${as.value}`}.`,
+  fieldRemoved: (path) => `The field ${path} was removed.`,
   fieldPointsTo: (path, label) => `${path} now points to ${label}.`,
   fieldNull: (path) => `${path} now points to nothing: the chain ends there.`,
   arrayAlias: (first, other) => `${other} is not a copy: ${first} and ${other} are the same array. Changing one changes the other.`,
@@ -503,12 +747,21 @@ const en: Messages = {
   textAppend: (name, letter, middle) =>
     `${name} got ${letter} ${middle ? 'in the middle' : 'at the end'}. Actually, + created a new text joining the two: a text does not change after it is created, the variable just holds the new one.`,
   textChanged: (name, n) => `${name} now holds another text, with ${count(n, 'letter', 'letters')}.`,
-  conditionResult: (kw, line, result) => {
+  forAhead: (phase, code, vars) => {
+    const values = enList(vars.map((v) => `${v.name} at ${v.value}`));
+    if (phase === 'start') return `The loop starts ${values ? `with ${values}` : `by running ${code}`}; then the condition is tested.`;
+    return `First ${code} runs${values ? `, which leaves ${values}` : ''}; only then is the condition tested.`;
+  },
+  conditionResult: (kw, line, result, first) => {
     const loop = kw === 'while' || kw === 'for';
     const then = loop
       ? result
-        ? 'the loop runs once more'
-        : 'the loop ends'
+        ? first
+          ? 'the loop runs'
+          : 'the loop runs once more'
+        : first
+          ? 'the loop never runs'
+          : 'the loop ends'
       : result
         ? `the program will enter the ${kw}`
         : `the program will skip the ${kw} block`;
@@ -516,6 +769,7 @@ const en: Messages = {
   },
   shortCircuit: (part, value) =>
     `Since ${part} was ${value ? 'true' : 'false'}, the rest of the condition is not even tested: the result is already decided.`,
+  storesInCondition: (name, value, equals) => `Careful: a single = stores ${value} in ${name} instead of comparing. To compare, write ${name} ${equals} ${value}.`,
   mapCreated: (name, n) => `The dictionary ${name} was created ${n === 0 ? 'empty' : `with ${count(n, 'key', 'keys')}`}.`,
   describeMap: (name, n) => `${name} is a dictionary ${n === 0 ? 'that is empty' : `with ${count(n, 'key', 'keys')}`}`,
   mapPutNew: (name, key, value) => `The key ${key} was added to ${name}, with the value ${value}.`,

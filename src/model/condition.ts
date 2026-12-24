@@ -1,3 +1,5 @@
+import { pythonColon } from './block';
+import type { Ahead } from './forHeader';
 import { evalIndex } from './indexExpr';
 import { MESSAGES, type Language } from './messages';
 import { IDENT, NAME_END, NAME_START } from './names';
@@ -38,13 +40,32 @@ export interface ConditionInfo {
   parts: ConditionPart[];
   ops: ParsedCondition['ops'];
   result?: boolean;
+  /** No for, o começo ou o passo ainda vão rodar antes do teste: os valores das partes já são os de depois. */
+  ahead?: Ahead;
+  /** O laço está começando: nenhuma volta rodou ainda. */
+  first?: true;
 }
 
 /** Frases do modo iniciante sobre a condição que vai ser testada. */
+const STORES = /^(?:\}\s*)?(?:else\s+)?(?:if|while)\s*\(\s*([\p{L}_$][\p{L}\p{N}_$.]*)\s*=\s*(-?\d[\w.]*|'[^']*'|"[^"]*"|true|false|null|undefined|NULL)\s*\)/u;
+
+/**
+ * Um = no lugar do == na condição. Só com um valor escrito à direita: if (p = malloc(4)) e
+ * while ((c = getchar()) != EOF) são o jeito do C de guardar e testar.
+ */
+export function storesNote(code: string | undefined, file: string, language: Language): string | undefined {
+  const m = STORES.exec(code ?? '');
+  return m ? MESSAGES[language].storesInCondition(m[1], m[2], /\.[cm]?[jt]sx?$/i.test(file) ? '===' : '==') : undefined;
+}
+
 export function explainCondition(c: ConditionInfo | undefined, language: Language): string[] {
   if (!c || c.result === undefined) return [];
   const m = MESSAGES[language];
-  const out = [m.conditionResult(c.keyword, c.line, c.result)];
+  const out = [m.conditionResult(c.keyword, c.line, c.result, c.first === true)];
+  if (c.ahead?.code) {
+    const vars = c.ahead.vars.flatMap((v) => (v.value === undefined ? [] : [{ name: v.name, value: v.value }]));
+    out.unshift(m.forAhead(c.ahead.phase, c.ahead.code, vars.length === c.ahead.vars.length ? vars : []));
+  }
   // A última parte avaliada antes das puladas foi a que decidiu.
   const firstSkipped = c.parts.findIndex((p) => p.skipped);
   const decider = firstSkipped > 0 ? c.parts[firstSkipped - 1] : undefined;
@@ -60,10 +81,11 @@ export function parseCondition(code: string | undefined, syntax: Syntax): Parsed
   let text: string | undefined;
 
   if (syntax === 'python') {
-    const m = /^(if|elif|while)\s+(.+):\s*(#.*)?$/.exec(line);
-    if (!m) return undefined;
+    const m = /^(if|elif|while)\b/.exec(line);
+    const colon = m ? pythonColon(line) : undefined;
+    if (!m || colon === undefined) return undefined;
     keyword = m[1] as ParsedCondition['keyword'];
-    text = m[2].trim();
+    text = line.slice(m[0].length, colon).trim();
   } else if (syntax === 'go') {
     // Sem parênteses: if x > 0 {, for i < n {, for i := 0; i < n; i++ {, if v := f(); v > 0 {.
     const m = /^(?:\}\s*)?(?:else\s+)?(if|for)\s+(.+?)\s*\{\s*(\/\/.*)?$/.exec(line);
@@ -100,17 +122,43 @@ export function parseCondition(code: string | undefined, syntax: Syntax): Parsed
 const PURE_CALL =
   /^(len|abs|min|max|str|int|float|bool|ord|chr|Math\.(abs|max|min|floor|ceil|round|sqrt))$|\.(size|length|isEmpty|equals|Equals|SequenceEqual|equalsIgnoreCase|charAt|get|getOrDefault|containsKey|containsValue|contains|includes|has|startsWith|endsWith|indexOf|toLowerCase|toUpperCase|trim|compareTo|peek|isdigit|isalpha|isupper|islower|lower|upper|strip|keys|values)$/;
 
+/** Textos entre aspas: o que está dentro deles não é código. */
+const STRINGS = /(["'`])(?:\\.|(?!\1).)*\1/g;
+/** Texto que roda código dentro: `${f()}` do JavaScript, f"{f()}" do Python e $"{f()}" do C#. */
+const INTERPOLATED = /`[^`]*\$\{|(?<![\p{L}\p{N}_$])(?:[ft]r?|r[ft])["']|\$@?"|@\$"/iu;
+/** Comparações que têm "=" no nome. Em >>= e <<= o "=" é atribuição, e o sinal antes dele denuncia. */
+const COMPARISON = /[=!]==?|(?<![<>])[<>]=/g;
+/** Conversão de tipo: em "(double)(a + b)", o segundo parêntese não chama nada. */
+const CAST_WORD = '(?:unsigned|signed|const|int|long|short|char|byte|sbyte|float|double|bool|boolean|decimal|uint|ulong|ushort|Integer|Long|Double|\\w+_t)';
+const CAST = new RegExp(`(?<![\\p{L}\\p{N}_$)\\]>]\\s*)\\(\\s*${CAST_WORD}(?:\\s+${CAST_WORD})*\\s*\\)(?=\\s*\\()`, 'gu');
+/** Chamada pelo nome: "fila.pop(", "lê(". */
+const NAMED_CALL = /([\p{L}_$][\p{L}\p{N}_$.]*)\s*\(/gu;
+/** Palavras que vêm antes de um parêntese sem chamar nada. */
+const NOT_CALLED = /^(?:not|and|or|in|is|if|else|typeof|instanceof|sizeof)$/;
+/** Chamada sem nome colado no parêntese: acoes[i](), (*compara)(a, b), acao?.() e proximo<int>(x). */
+const UNNAMED_CALL = /(?:[)\]]|\?\.|[\p{L}\p{N}_$]\s*<[\p{L}\p{N}_$.,:*?[\]\s]*>+)\s*\(/u;
+/** Template com função na frente, que também é chamada: consome`x`. */
+const TAGGED = /[\p{L}\p{N}_$)\]]`/u;
+
 /**
  * A parte pode ser avaliada pelo debugger sem efeito colateral: sem
- * atribuição, sem ++/--, sem new e só com chamadas que leem.
+ * atribuição, sem ++/--, sem new e só com chamadas que leem. Ela roda dentro
+ * do programa do aluno, então na dúvida a resposta é não: o painel diz que não
+ * dá para saber antes, em vez de mudar o resultado do programa.
  */
 export function isSafe(part: string): boolean {
-  const code = part.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""');
-  if (/\+\+|--|\bnew\b|\bdel\b|\bawait\b|\byield\b|=>|:=/.test(code)) return false;
-  // "=" sozinho é atribuição; ==, !=, <=, >=, === e !== são comparações.
-  if (/(^|[^=!<>])=(?!=)/.test(code)) return false;
-  for (const m of code.matchAll(/([A-Za-z_$][\w$.]*)\s*\(/g)) {
+  const bare = part.replace(STRINGS, '$1$1');
+  if (TAGGED.test(bare)) return false;
+  // Num texto interpolado há código: ele fica inteiro para ser examinado.
+  const code = (INTERPOLATED.test(part) ? part : bare).replace(CAST, ' ');
+  if (/\+\+|--|\b(?:new|del|delete|await|yield)\b/.test(code)) return false;
+  if (code.replace(COMPARISON, ' ').includes('=')) return false;
+  if (UNNAMED_CALL.test(code)) return false;
+  // dict.get(chave) lê; get() sem argumento é o da queue.Queue do Python, que tira o item e espera por um.
+  if (/\.get\s*\(\s*\)/.test(code)) return false;
+  for (const m of code.matchAll(NAMED_CALL)) {
     const callee = m[1];
+    if (NOT_CALLED.test(callee)) continue;
     const method = callee.includes('.') ? `.${callee.split('.').pop()}` : callee;
     if (!PURE_CALL.test(method) && !PURE_CALL.test(callee)) return false;
   }
@@ -183,7 +231,7 @@ export function combine(values: (boolean | undefined)[], ops: ('&&' | '||')[]): 
 }
 
 /** Texto entre o "(" na posição open e o ")" que fecha ele. */
-function balanced(text: string, open: number): string | undefined {
+export function balanced(text: string, open: number): string | undefined {
   let depth = 0;
   let quote: string | undefined;
   for (let i = open; i < text.length; i++) {
@@ -201,7 +249,7 @@ function balanced(text: string, open: number): string | undefined {
 }
 
 /** Parte o texto nos separadores que estão fora de parênteses, colchetes e aspas. */
-function splitTop(text: string, seps: string[]): { parts: string[]; ops: string[] } {
+export function splitTop(text: string, seps: string[]): { parts: string[]; ops: string[] } {
   const parts: string[] = [];
   const ops: string[] = [];
   let depth = 0;

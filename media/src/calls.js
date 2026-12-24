@@ -106,6 +106,32 @@ function isRecursive(n) {
   return n.children.some((c) => c.name === n.name);
 }
 
+/** Cartões que saem voando num passo: um erro que sobe por 30 níveis não pode encher a tela. */
+const MAX_LEAVING = 3;
+
+/**
+ * Nome da chamada para o aluno. O que não tem nome no código ganha um rótulo.
+ * @param {{ name: string, what?: string, owner?: string }} call
+ */
+function callName({ name, what, owner }) {
+  switch (what) {
+    case 'anonymous':
+      return t('unnamedFunction');
+    case 'items':
+      return t('itemsFrame');
+    case 'class':
+      return t('classFrame', name);
+    case 'fields':
+      return t('fieldsFrame', owner ?? '');
+    case 'statics':
+      return t('staticsFrame', owner ?? '');
+    case 'module':
+      return t('moduleFrame', name);
+    default:
+      return owner ? `${owner}.${name}` : name;
+  }
+}
+
 /**
  * Pilha de chamadas: um cartão por chamada, a atual em cima. Só aparece com
  * duas funções ou mais em andamento; o código de fora das funções não conta.
@@ -113,9 +139,11 @@ function isRecursive(n) {
  * que devolveu.
  * @param {CallFrame[]} calls do mais antigo ao atual
  * @param {CallChange[]} changes
+ * @param {{ total: number, functions: number } | undefined} below as que esperam embaixo e não couberam
  */
-export function renderCalls(calls, changes) {
-  const visible = calls.filter((c) => !c.program).length;
+export function renderCalls(calls, changes, below) {
+  const base = below?.total ?? 0;
+  const visible = calls.filter((c) => !c.program).length + (below?.functions ?? 0);
   callsEl.hidden = visible < 2 && !changes.some((c) => c.kind === 'return');
   if (callsEl.hidden) {
     callStackEl.replaceChildren();
@@ -129,15 +157,14 @@ export function renderCalls(calls, changes) {
   /** @type {HTMLElement[]} */
   const items = [];
   // O topo da pilha fica em cima: a lista é desenhada da chamada atual para a mais antiga.
-  for (const c of changes) {
-    if (c.kind !== 'return') continue;
+  for (const c of changes.filter((c) => c.kind === 'return').slice(0, MAX_LEAVING)) {
     const ghost = el('li', 'call-frame is-leaving');
     ghost.setAttribute('aria-hidden', 'true');
     const head = el('div', 'call-head');
     const name = el('span', 'call-name');
-    name.textContent = c.name;
+    name.textContent = callName({ name: c.name, what: c.what });
     const note = el('span', 'call-note');
-    note.textContent = c.value !== undefined ? t('returned', c.value) : t('finished');
+    note.textContent = c.paused ? t('paused') : c.value !== undefined ? t('returned', c.value) : t('finished');
     head.append(name, note);
     ghost.append(head);
     ghost.addEventListener('animationend', () => ghost.remove());
@@ -146,10 +173,12 @@ export function renderCalls(calls, changes) {
   for (let k = calls.length - 1; k >= 0; k--) {
     const call = calls[k];
     const isTop = k === calls.length - 1;
-    const li = el('li', `call-frame${isTop ? ' is-current' : ''}${entered.has(k) ? ' is-entering' : ''}${call.program ? ' is-program' : ''}`);
+    const li = el('li', `call-frame${isTop ? ' is-current' : ''}${entered.has(base + k) ? ' is-entering' : ''}${call.program ? ' is-program' : ''}`);
     const head = el('div', 'call-head');
     const name = el('span', 'call-name');
-    name.textContent = call.program ? t('programFrame') : call.owner ? `${call.owner}.${call.name}` : call.name;
+    // O arquivo que começou tudo é o código principal; os de cima dele foram importados.
+    if (call.program) name.textContent = base + k > 0 && call.fn ? callName({ name: call.fn, what: 'module' }) : t('programFrame');
+    else name.textContent = callName({ name: call.name, what: call.kind, owner: call.owner });
     const line = el('span', 'call-line');
     line.textContent = isTop ? t('callRunning') : t('callLine', call.line);
     head.append(name, line);
@@ -161,6 +190,11 @@ export function renderCalls(calls, changes) {
       li.append(vars);
     }
     items.push(li);
+  }
+  if (below) {
+    const more = el('li', 'call-frame is-more');
+    more.textContent = below.functions === 0 ? t('programFrame') : below.functions === 1 ? t('callsBelowOne') : t('callsBelow', below.functions);
+    items.push(more);
   }
   callStackEl.replaceChildren(...items);
 }

@@ -40,7 +40,7 @@ describe('inglês', () => {
       explain(
         [
           { kind: 'pointer', name: 'i', from: 2, to: 3 },
-          { kind: 'pointer', name: 'j', from: 4, to: 0 },
+          { kind: 'pointer', name: 'j', from: 4, to: 0, restart: true },
         ],
         false,
         [],

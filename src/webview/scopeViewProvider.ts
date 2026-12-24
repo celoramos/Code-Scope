@@ -1,6 +1,9 @@
 import * as vscode from 'vscode';
 import { uiLanguage, type AnimationSpeed } from '../config';
 import type { Frame } from '../model/frame';
+import type { OutputView } from '../model/output';
+import type { BrokenView } from '../model/syntaxErrors';
+import type { TrailView } from '../model/trail';
 import { panelHtml } from './html';
 import { fileSaved } from './strings';
 
@@ -11,6 +14,16 @@ export type ToWebview =
   | { type: 'settings'; animationSpeed: AnimationSpeed }
   | { type: 'reset' }
   | { type: 'error'; text: string }
+  /** O que os botões de rodar e andar podem fazer agora. run: o arquivo que começaria; page: dá para salvar a página. */
+  | { type: 'controls'; run?: string; live: boolean; playing: boolean; starting?: boolean; page?: boolean }
+  /** O programa nem começou: um erro de digitação no código. */
+  | { type: 'broken'; problem: BrokenView }
+  /** O programa está parado esperando alguém digitar. */
+  | { type: 'waiting'; on: boolean; question?: string; canType?: boolean }
+  /** Saída que chegou depois da parada: só a tela do programa muda. */
+  | { type: 'output'; output?: OutputView }
+  /** Os "Primeiros passos": o progresso e a lição aberta no editor. */
+  | { type: 'trail'; trail: TrailView }
   /** Nenhum passo combina com a busca. */
   | { type: 'find-miss'; query: string }
   /** O arquivo aberto precisa de um debugger que não está instalado. */
@@ -22,6 +35,17 @@ export type FromWebview =
   | { type: 'back' }
   | { type: 'forward' }
   | { type: 'goto'; step: number }
+  /** Começa o arquivo aberto, já parado na primeira linha. */
+  | { type: 'run' }
+  /** Próxima linha: no histórico, enquanto houver passo à frente; depois, no programa. */
+  | { type: 'next' }
+  | { type: 'step-into' }
+  /** Liga e desliga o andar sozinho. */
+  | { type: 'play' }
+  /** A resposta para o programa que espera alguém digitar. */
+  | { type: 'type'; text: string }
+  /** Próxima lição, a lista de lições ou o arquivo da lição como era. */
+  | { type: 'trail'; go: 'next' | 'list' | 'restore' }
   /** Depois do palpite, o foco volta ao editor para o F10 funcionar. */
   | { type: 'focus-editor' }
   /** O painel quer o CSS para montar a imagem do passo. */
@@ -31,6 +55,8 @@ export type FromWebview =
   /** A execução em GIF, em base64. */
   | { type: 'save-gif'; data: string }
   | { type: 'save-session' }
+  /** A execução numa página que abre em qualquer navegador. */
+  | { type: 'save-page' }
   /** Abre uma sessão salva; com compare, ela só entra na comparação. */
   | { type: 'open-session'; compare: boolean }
   | { type: 'compare-close' }
@@ -57,6 +83,10 @@ export class ScopeViewProvider implements vscode.WebviewViewProvider {
   private readonly messages = new vscode.EventEmitter<FromWebview>();
   /** O painel avisa "ready" ao carregar; quem escuta reenvia o estado atual. */
   readonly onMessage = this.messages.event;
+
+  private readonly posted = new vscode.EventEmitter<ToWebview>();
+  /** Tudo o que vai para o painel; os testes de integração olham por aqui. */
+  readonly onPost = this.posted.event;
 
   constructor(private readonly extensionUri: vscode.Uri) {}
 
@@ -94,8 +124,19 @@ export class ScopeViewProvider implements vscode.WebviewViewProvider {
   }
 
   post(msg: ToWebview) {
+    this.posted.fire(msg);
     void this.view?.webview.postMessage(msg);
     void this.presentation?.webview.postMessage(msg);
+  }
+
+  /** O texto de um arquivo de dist/. */
+  async bundled(name: string): Promise<string> {
+    return new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(this.dist, name)));
+  }
+
+  /** Um pedido como se viesse do painel, para os testes de integração. */
+  request(msg: FromWebview) {
+    this.messages.fire(msg);
   }
 
   /** Pedidos da imagem ficam aqui; o resto vai para o controlador. */
@@ -107,8 +148,7 @@ export class ScopeViewProvider implements vscode.WebviewViewProvider {
   }
 
   private async sendCss(webview: vscode.Webview) {
-    const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(this.dist, 'main.css'));
-    const reply: Reply = { type: 'css', text: new TextDecoder().decode(bytes) };
+    const reply: Reply = { type: 'css', text: await this.bundled('main.css') };
     void webview.postMessage(reply);
   }
 

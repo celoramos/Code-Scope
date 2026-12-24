@@ -7,7 +7,9 @@
     pointers, objects, trees, graphs and recursion, step by step, with a plain-language
     explanation of what each line changed.
     <br><br>
-    Debug any Java file. The panel opens on the right when the debugger stops; step with F8 or F7.
+    Open a Java file and click <b>Watch it run</b> in the panel: the program stops at the first line of <code>main</code>,
+    with no project setup, and <b>Next line</b> runs one line at a time. Never programmed? <b>First steps</b> has ten short
+    lessons. You can also debug as usual: the panel opens when the debugger stops; step with F8 or F7.
     The panel and its explanations follow the system language (English or Portuguese).
     <br><br>
     Runs locally: no account, no browser, nothing sent to the internet.
@@ -16,6 +18,15 @@
   ]]></description>
 
   <change-notes><![CDATA[
+    <b>0.9.3</b>
+    <ul>
+      <li><b>Watch it run:</b> runs the open Java file one line at a time, stopped at the first line of <code>main</code>, with no breakpoint and no project setup. Next line, Step into and Play slowly are buttons in the panel.</li>
+      <li><b>First steps:</b> ten short lessons, from printing text to the first method, each with a challenge the panel checks.</li>
+      <li>Compile errors explained in plain words, with the line and the original message.</li>
+      <li>The program's output and a field to type its input, inside the panel.</li>
+      <li><b>Save page:</b> the run becomes one <code>.html</code> file that opens in any browser.</li>
+      <li>New look, with one color for each type of value.</li>
+    </ul>
     <b>0.9.2</b>
     <ul>
       <li>New samples in Tools &gt; Code Scope &gt; Open a Sample: selection sort, insertion sort, matrix sum and a stack calculator.</li>
@@ -51,11 +62,19 @@
     <applicationConfigurable parentId="tools" instance="io.github.celoramos.codescope.CodeScopeConfigurable"
                              id="io.github.celoramos.codescope" displayName="Code Scope"/>
     <postStartupActivity implementation="io.github.celoramos.codescope.SelfTest"/>
+    <debugger.positionManagerFactory implementation="io.github.celoramos.codescope.ProgramPositions"/>
+    <nonProjectFileWritingAccessExtension implementation="io.github.celoramos.codescope.LessonAccess"/>
   </extensions>
 
   <actions>
     <group id="CodeScope.Tools" text="Code Scope" popup="true">
       <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <action id="CodeScope.Run" class="io.github.celoramos.codescope.RunAction" icon="AllIcons.Actions.Execute"
+              text="Watch It Run" description="Compile the open Java file and run it one line at a time in the Code Scope panel">
+        <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+      </action>
+      <action id="CodeScope.Lessons" class="io.github.celoramos.codescope.LessonsAction"
+              text="First Steps" description="Ten short lessons for those who have never programmed"/>
       <action id="CodeScope.Presentation" class="io.github.celoramos.codescope.PresentationAction"
               text="Presentation Mode" description="Maximize the Code Scope panel, with larger text"/>
       <action id="CodeScope.OpenSample" class="io.github.celoramos.codescope.OpenSampleAction"

@@ -34,7 +34,7 @@ export type VariableShape =
   /** Inteiro que pode servir de índice (i, j, inicio...). */
   | { kind: 'integer'; value: number }
   /** Qualquer outro valor simples: texto, booleano, número com vírgula, caractere. */
-  | { kind: 'scalar'; value: string }
+  | { kind: 'scalar'; value: string; /** É uma função ou uma classe guardada na variável. */ callable?: true }
   /** Objetos, funções, módulos: ainda não desenhamos. */
   | { kind: 'skip' };
 
@@ -82,6 +82,12 @@ export interface LanguageAdapter {
   shape(v: DapVariable): VariableShape;
   /** Posição de um filho de coleção ("0", "[0]"...), ou undefined se não é posição. */
   elementIndex(name: string): number | undefined;
+  /** O que a resposta a uma condição quer dizer, quando não é true ou false (0 e 1 no C). */
+  truth?(result: string): boolean | undefined;
+  /** Pergunta "este valor conta como verdadeiro?" na linguagem: bool(fila), !!(atual). */
+  truthy?(expression: string): string;
+  /** Nomes que o debugger não conhece, com o que perguntar no lugar (NULL e as constantes do #define). */
+  constants?(source: string): Map<string, string>;
   /** Valor de um elemento de coleção, já como o aluno escreveria no código. */
   formatElement(v: DapVariable): string;
 
@@ -168,6 +174,17 @@ export interface LanguageAdapter {
    * para debuggers que não numeram os itens: a ordem em que vêm vira a posição.
    */
   setItem?(child: DapVariable): boolean;
+  /**
+   * Item de conjunto ou entrada de dicionário que o debugger embrulha num objeto, com o item de
+   * verdade no filho "value": o texto de fora ("Array(2)", "No") não diz o que ele guarda.
+   */
+  wrappedItem?(child: DapVariable): boolean;
+  /** Filho que não é variável: um grupo delas (o debugpy põe as funções em "function variables"). */
+  variableGroup?(v: DapVariable): boolean;
+  /** A variável é a própria função ou classe, com o nome dela, e não um valor guardado. */
+  isOwnName?(v: DapVariable): boolean;
+  /** Objeto que é só a embalagem de uma lista (queue.Queue): os campos em que ela pode estar e o que ela é. */
+  heldList?(v: DapVariable): { fields: string[]; role: 'queue' | 'stack' | 'heap' } | undefined;
 }
 
 export interface MapEntry {
@@ -214,9 +231,13 @@ export function declaredClasses(source: string): Set<string> {
   // C: o nome que o programa usa é o do typedef ("typedef struct no {...} No;" e "typedef struct no No;").
   const typedefBody = [...source.matchAll(new RegExp(`\\btypedef\\s+(?:struct|union)\\s*(?:${IDENT}\\s*)?\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}\\s*(${IDENT})\\s*;`, 'gu'))].map((m) => m[1]);
   const typedefTag = [...source.matchAll(new RegExp(`\\btypedef\\s+(?:struct|union)\\s+${IDENT}\\s+(${IDENT})\\s*;`, 'gu'))].map((m) => m[1]);
+  // JavaScript: const No = class { } e a função construtora, que só é classe porque alguém a usa com new.
+  const assigned = [...source.matchAll(new RegExp(`(${IDENT})\\s*[=:]\\s*class\\b`, 'gu'))].map((m) => m[1]);
+  const built = new Set([...source.matchAll(new RegExp(`\\bnew\\s+(${IDENT})`, 'gu'))].map((m) => m[1]));
+  const functions = [...source.matchAll(new RegExp(`\\bfunction\\s+(${IDENT})|(${IDENT})\\s*=\\s*function\\b`, 'gu'))].map((m) => m[1] ?? m[2]).filter((name) => built.has(name));
   // Python: Aluno = namedtuple("Aluno", ...) e Aluno = NamedTuple("Aluno", ...) também são classes do aluno.
   const named = [...source.matchAll(new RegExp(`^[ \\t]*(${IDENT})\\s*=\\s*(?:collections\\.|typing\\.)?(?:namedtuple|NamedTuple)\\s*\\(`, 'gmu'))].map((m) => m[1]);
-  return new Set([...declared, ...go, ...typedefBody, ...typedefTag, ...named]);
+  return new Set([...declared, ...go, ...typedefBody, ...typedefTag, ...assigned, ...functions, ...named]);
 }
 
 /** Enums declarados no arquivo (Java: enum Cor): o valor é a constante, não um objeto. */

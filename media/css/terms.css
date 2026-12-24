@@ -1,0 +1,36 @@
+/* ---------- Palavras clicáveis ---------- */
+
+/* Parece texto com pontinhos embaixo, como numa enciclopédia: convida sem brigar com a frase. */
+.term {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-decoration-color: var(--cs-muted);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.term:hover,
+.term[aria-expanded='true'] {
+  color: var(--vscode-textLink-foreground);
+  text-decoration-color: currentColor;
+}
+
+.term:active {
+  color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground));
+}
+
+.term-card {
+  margin: 0 0 var(--cs-space-3);
+  padding: var(--cs-space-2) var(--cs-space-3);
+  border: 1px solid var(--cs-line);
+  border-radius: var(--cs-radius-sm);
+  text-wrap: pretty;
+}
+
+.term-word {
+  font-weight: 600;
+}

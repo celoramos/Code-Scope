@@ -20,6 +20,18 @@ It works with Java, JavaScript, TypeScript, Python, C#, C and Go, and in a gener
   <img src="docs/demo.gif" alt="Code Scope stepping through BubbleSort" width="320">
 </p>
 
+### First day of programming
+
+If you have never programmed, start here, with nothing to set up:
+
+- **Watch it run:** opens your Python, JavaScript or Java file already stopped at the first line. No breakpoint and no `launch.json` needed.
+- **Next line and Run slowly:** the program moves from the panel itself, one line per click, or on its own, with time to read each step.
+- **First steps:** ten short lessons, from writing on the screen to your first function. Each one has a challenge that the panel checks, and your progress is saved.
+- **Variables as boxes:** the name on top, the value inside and the type below (whole number, text, true or false).
+- **Program screen:** what `print` wrote shows up in the panel, with the new part marked. When the program is waiting for you to type, the panel says so.
+- **Errors before running:** missing a parenthesis, a quote or a colon? The panel shows the line and says what is missing, instead of the raw message. It also warns about `=` in place of `==`.
+- **Clickable words:** variable, loop, condition, index and other terms in the explanations open a short definition.
+
 ### Arrays, lists and matrices
 
 An array is a row of boxes. The box that changed flashes and stays highlighted, and a swap shows the two boxes crossing over, even when the code uses a `temp` variable and takes two steps. Variables the code uses as a position, like `i`, `j`, `inicio` and `fim`, become colored arrows that slide under the boxes. `soma = 2` does not point at position 2.
@@ -98,14 +110,17 @@ The panel explains these when they happen in your program:
 
 The timeline shows "Step 7 of 13", with a slider to jump to any step; reviewing the history does not rewind the program. A trace table fills in as you go, one row per step and one column per variable, like the desk check done on paper.
 
-- **Guess first:** before a line runs, the panel asks what the variable will be. After F10 it says if the guess was right and keeps the score.
+- **Guess first:** before a line runs, the panel asks what the variable will be, whether the program will enter the `if`, whether the loop goes around again or how many times it will. Then it says if the guess was right and keeps the score.
 - **Presentation mode:** the panel opens large next to the code, with bigger text and slower animations, ready to project or record.
 - **Save image:** the current step becomes a PNG, for slides, notes or to share.
 - **Save GIF:** the whole run becomes an animated GIF, up to 80 steps.
-- **Save session:** the run becomes a file anyone can reopen with **Code Scope: Open a saved session**, no debugger needed. The file keeps the source file's name, not its folders.
+- **Save page:** the run becomes an `.html` file that opens in any browser, nothing to install, with the code on one side and the steps on the other. Good for sending to a class or to whoever is helping you.
+- **Save session:** the run becomes a file anyone can reopen with **Code Scope: Open a saved session**, no debugger needed. The page and the session carry the program's code and values, and keep the source file's name, not its folders.
 - **Compare:** this run next to a saved session, with steps, comparisons and swaps. Save a bubble sort, run a quick sort and see the difference.
 - **Details:** adds the technical view of each step, like `v[1]: 5 → 3`, under the plain sentences.
 - **Find:** type a variable to jump to the steps where it changed, or any text to jump to the lines that contain it.
+
+Saving, comparing and finding are under **More options**.
 
 The panel speaks English and Portuguese and follows the language of your editor.
 
@@ -141,12 +156,18 @@ code --install-extension code-scope.code-scope
 
 ## Get started
 
+**Never programmed?** Click the Code Scope icon in the sidebar, then **Start the first steps**. The first lesson opens ready to run. Python and Java must be installed along with the language's extension (see [Languages](#languages)); JavaScript only needs Node.js.
+
+**Already have a file?** Open the Python, JavaScript or Java file and click **Watch it run** in the panel.
+
+**Another language, a project or a bigger program:**
+
 1. Run **Code Scope: Open a sample** from the command palette and pick Java, JavaScript or Python. The **Get started with Code Scope** walkthrough in **Help > Get Started** does the same.
 2. Open a sample and press F5. Samples stop by themselves on the first line, and the panel opens. In your own programs, set a breakpoint first: without one, the program runs to the end and there is nothing to draw.
 3. Pick the debugger for your language if the editor asks. The ▷ button of extensions like Code Runner only runs the code, without the debugger.
 4. Step with F10, or F11 to enter a call, and watch the panel.
 
-In IntelliJ, debug any Java file. The panel opens on the right when the debugger stops; step with F8 or F7.
+In IntelliJ, open the panel from the Code Scope icon on the right: **Watch it run**, the first steps and **Save page** work as in VS Code, for Java. **Watch it run** compiles only the open file and the classes it uses, so no project setup is needed. You can also debug as usual: the panel opens when the debugger stops, and F8 or F7 steps.
 
 With the panel focused, the left and right arrows move one step, and Home and End jump to the first and last. Samples cover sorting, searches, recursion, linked lists, trees, graphs, inheritance, `try/catch` and the traps above, each in the folders under [`samples`](samples).
 

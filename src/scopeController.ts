@@ -1,15 +1,21 @@
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readSettings, uiLanguage } from './config';
 import { missingDebugger } from './debuggers';
 import { collectStep, toSource, type Source, type Step } from './core/collectStep';
+import { onDisk } from './core/programPhase';
 import { registerPauseOnErrors } from './debug/pauseOnErrors';
-import { registerStopTracker } from './debug/trackerFactory';
+import { registerDebugTracker } from './debug/trackerFactory';
 import { makeFrame } from './model/frame';
 import { History } from './model/history';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
+import { ProgramRunner } from './programRunner';
+import type { LessonTrail } from './core/lessonTrail';
+import { editorTrail } from './trail';
 import { saveFile, type FromWebview, type ScopeViewProvider } from './webview/scopeViewProvider';
 import { StopSequence } from './core/stopSequence';
 import { ProjectDeclarations } from './projectDeclarations';
+import { viewerHtml } from './webview/viewerPage';
 import { FEEDBACK_URL, invalidSession, pickSession, readError } from './webview/strings';
 
 type SessionState = 'idle' | 'running' | 'ended';
@@ -25,6 +31,8 @@ export class ScopeController implements vscode.Disposable {
    * Os testes de integração esperam por ele para dar o próximo F10.
    */
   stopsRead = 0;
+  /** O último erro ao montar um passo, com a pilha, para os testes de integração mostrarem. */
+  lastError: string | undefined;
   private state: SessionState = 'idle';
   /** Cada parada ganha um número; uma coleta só publica se ainda for a mais recente. */
   private readonly stops = new StopSequence();
@@ -32,40 +40,80 @@ export class ScopeController implements vscode.Disposable {
   private revealPending = false;
   /** Sessão salva ao lado da atual, depois de "Comparar". */
   private compared?: SessionSummary;
+  /** Os botões de rodar e andar, a tela do programa e o input(). */
+  readonly runner: ProgramRunner;
+  /** Os "Primeiros passos". */
+  readonly trail: LessonTrail;
   /** Classes dos outros arquivos do programa, lidas uma vez por sessão de debug. */
   private readonly declarations = new ProjectDeclarations((file) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))?.uri.fsPath);
 
   constructor(
+    context: vscode.ExtensionContext,
     private readonly view: ScopeViewProvider,
     private readonly log: vscode.LogOutputChannel,
   ) {
+    this.runner = new ProgramRunner({
+      history: this.history,
+      log,
+      running: () => this.state === 'running',
+      post: (msg) => view.post(msg),
+      clear: () => this.clearHistory(),
+      show: () => this.showCurrent(),
+      reveal: () => this.reveal(),
+    });
+    this.trail = editorTrail(context, {
+      programFile: () => this.runner.programFile,
+      clear: async () => {
+        await this.runner.stopOwn();
+        this.clearHistory();
+      },
+      reveal: () => this.reveal(),
+      post: (msg) => view.post(msg),
+    });
     this.disposables.push(
-      registerStopTracker((session, threadId, reason) => void this.onStopped(session, threadId, reason)),
+      this.runner,
+      registerDebugTracker({
+        stopped: (session, threadId, reason) => void this.onStopped(session, threadId, reason),
+        request: (command) => this.runner.panel.request(command),
+        event: (name, exitCode) => this.runner.panel.event(name, exitCode),
+        output: (category, text) => this.runner.panel.printed(category, text),
+        terminal: (pid) => this.runner.openedTerminal(pid),
+      }),
       registerPauseOnErrors(() => readSettings().pauseOnErrors, log),
       view.onMessage((msg) => this.onMessage(msg)),
       vscode.debug.onDidStartDebugSession((s) => void this.onSessionStart(s)),
-      vscode.debug.onDidTerminateDebugSession(() => {
+      vscode.debug.onDidTerminateDebugSession((session) => {
         this.stops.reset();
         this.setState('ended');
+        this.runner.sessionEnded(session);
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (!e.affectsConfiguration('codeScope')) return;
         this.sendSettings();
         this.showCurrent();
       }),
-      vscode.window.onDidChangeActiveTextEditor(() => this.sendMissingDebugger()),
+      vscode.window.onDidChangeActiveTextEditor((editor) => {
+        this.sendMissingDebugger();
+        this.runner.editorChanged(editor);
+        this.trail.send();
+      }),
       vscode.extensions.onDidChange(() => this.sendMissingDebugger()),
       vscode.commands.registerCommand('codeScope.show', () => this.reveal()),
+      vscode.commands.registerCommand('codeScope.run', () => this.runner.run()),
+      vscode.commands.registerCommand('codeScope.trail', () => this.trail.go('list')),
       vscode.commands.registerCommand('codeScope.present', () => this.view.openPresentation()),
       vscode.commands.registerCommand('codeScope.openSession', () => this.openSession(false)),
       vscode.commands.registerCommand('codeScope.compareSession', () => this.openSession(true)),
-      vscode.commands.registerCommand('codeScope.clearHistory', () => {
-        this.history.clear();
-        this.view.post({ type: 'reset' });
-        // Sem passos e com a sessão encerrada, o painel diria que o programa não parou.
-        this.setState(this.state === 'ended' ? 'idle' : this.state);
-      }),
+      vscode.commands.registerCommand('codeScope.clearHistory', () => this.clearHistory()),
     );
+  }
+
+  private clearHistory() {
+    this.history.clear();
+    this.view.post({ type: 'reset' });
+    // Sem passos e com a sessão encerrada, o painel diria que o programa não parou.
+    this.setState(this.state === 'ended' ? 'idle' : this.state);
+    this.runner.panel.cleared();
   }
 
   private async onSessionStart(session: vscode.DebugSession) {
@@ -76,6 +124,7 @@ export class ScopeController implements vscode.Disposable {
     this.declarations.clear();
     this.setState('running');
     this.view.post({ type: 'reset' });
+    this.runner.sessionStarted(session);
     // Abrir aqui não adianta: logo depois o VS Code troca a barra lateral para
     // "Run and Debug" e cobre o painel. Abre na primeira parada.
     this.revealPending = readSettings().revealOnDebug;
@@ -92,6 +141,7 @@ export class ScopeController implements vscode.Disposable {
 
   private async onStopped(session: vscode.DebugSession, threadId: number | undefined, reason?: string) {
     const gen = this.stops.start();
+    this.runner.panel.stopped();
     const started = Date.now();
     try {
       let step: Step | undefined;
@@ -102,15 +152,21 @@ export class ScopeController implements vscode.Disposable {
           readSource,
           projectDeclarations: (file, extensions) => this.declarations.get(file, extensions),
           previous: this.history.last(),
+          missed: this.stops.missed,
           reason,
         });
       } finally {
         // Sem await daqui até o push: quem olha vê o contador e o passo novo juntos, nunca um sem o outro.
         this.stopsRead++;
       }
-      if (!step) return;
+      if (reason === 'step' && !onDisk(step?.snapshot.file) && this.stops.isCurrent(gen) && (await this.runner.finishOutside(session, threadId))) return;
+      if (!step) {
+        if (reason === 'exception' && !this.history.last()) await this.runner.pausedOutside(session, threadId);
+        return;
+      }
       const collected = step.collected;
       if (!this.stops.isCurrent(gen)) return;
+      if (await this.runner.openedTwin(session, collected.snapshot.file)) return;
       const lost = this.stops.takeLost();
       if (lost > 0) collected.snapshot.skipped = lost;
       this.log.debug(`adaptador: ${collected.adapter.id} (sessão ${session.type}), coleta em ${Date.now() - started} ms`);
@@ -118,25 +174,34 @@ export class ScopeController implements vscode.Disposable {
       this.log.debug('locals', JSON.stringify(collected.raw.locals));
       this.log.debug('snapshot', JSON.stringify(collected.snapshot));
       this.lastRaw = collected.raw;
+      this.runner.panel.beforeStep(collected.snapshot);
       this.history.push(collected.snapshot);
       this.showCurrent();
       await this.revealOnFirstStop();
     } catch (err) {
+      this.lastError = err instanceof Error ? (err.stack ?? err.message) : String(err);
       if (!this.stops.isCurrent(gen)) return;
       this.log.error('falha ao ler variáveis', err instanceof Error ? err : String(err));
       this.view.post({ type: 'error', text: readError(uiLanguage(), err) });
     } finally {
+      if (this.stops.isCurrent(gen)) this.runner.panel.readDone();
       this.stops.finish(gen);
     }
   }
 
   private onMessage(msg: FromWebview) {
+    if (this.runner.message(msg)) return;
     switch (msg.type) {
+      case 'trail':
+        void this.trail.go(msg.go);
+        break;
       case 'ready':
         // Painel aberto (ou reaberto) depois dos eventos: manda o estado atual.
         this.sendSettings();
         this.sendMissingDebugger();
         this.view.post({ type: 'session', state: this.state });
+        this.runner.panel.resend();
+        this.trail.send();
         this.showCurrent();
         break;
       case 'back':
@@ -159,7 +224,10 @@ export class ScopeController implements vscode.Disposable {
         else this.view.post({ type: 'find-miss', query: msg.query });
         break;
       case 'save-session':
-        void saveFile(new TextEncoder().encode(serializeSession(this.history.all())), 'code-scope.session.json', { JSON: ['json'] });
+        void this.session().then((text) => saveFile(new TextEncoder().encode(text), 'code-scope.session.json', { JSON: ['json'] }));
+        break;
+      case 'save-page':
+        void this.savePage();
         break;
       case 'open-session':
         void this.openSession(msg.compare);
@@ -172,6 +240,25 @@ export class ScopeController implements vscode.Disposable {
         void vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
         break;
     }
+  }
+
+  /** A execução para compartilhar, com o texto dos arquivos por onde o programa passou. */
+  private async session(): Promise<string> {
+    const snapshots = this.history.all();
+    const files = [...new Set(snapshots.map((s) => s.file))];
+    const texts = await Promise.all(files.map(async (file) => [file, (await readSource(file))?.text] as const));
+    return serializeSession(snapshots, Object.fromEntries(texts.filter((e): e is [string, string] => e[1] !== undefined)));
+  }
+
+  /** A execução num arquivo que abre em qualquer navegador, sem instalar nada. */
+  async page(): Promise<string> {
+    const [session, css, js] = await Promise.all([this.session(), this.view.bundled('viewer.css'), this.view.bundled('viewer.js')]);
+    return viewerHtml({ language: uiLanguage(), css, js, session });
+  }
+
+  private async savePage() {
+    const name = path.parse(this.history.last()?.file ?? '').name || 'code-scope';
+    await saveFile(new TextEncoder().encode(await this.page()), `${name}.html`, { HTML: ['html'] });
   }
 
   /** Abre uma sessão salva para rever, ou só para comparar com a atual. */
@@ -220,7 +307,10 @@ export class ScopeController implements vscode.Disposable {
     const step = this.history.current();
     if (!step) return;
     const compare = this.compared && { current: summarizeSession(this.history.all()), saved: this.compared };
-    this.view.post({ type: 'render', frame: { ...makeFrame(step, readSettings().frame), ...(compare ? { compare } : {}) } });
+    const frame = makeFrame(step, readSettings().frame);
+    this.view.post({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });
+    this.runner.panel.shown(frame);
+    void this.trail.shown(frame);
   }
 
   dispose() {

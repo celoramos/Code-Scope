@@ -3,14 +3,15 @@ import { MESSAGES, type Language, type Messages } from './messages';
 
 /**
  * Modo iniciante: uma frase curta por mudança, na ordem em que o aluno deve
- * ler. Arrays primeiro, porque são o assunto; ponteiros depois.
+ * ler. Arrays primeiro, porque são o assunto; ponteiros depois. ran diz o que a
+ * linha fez, para o passo em que nada mudou.
  */
-export function explain(changes: Change[], isFirstStep = false, notes: string[] = [], language: Language = 'pt'): string[] {
+export function explain(changes: Change[], isFirstStep = false, notes: string[] = [], language: Language = 'pt', ran?: () => string | undefined): string[] {
   const m = MESSAGES[language];
   if (isFirstStep) {
     const added = changes.filter((c): c is Extract<Change, { kind: 'array-added' }> => c.kind === 'array-added');
     const maps = changes.filter((c): c is Extract<Change, { kind: 'map-added' }> => c.kind === 'map-added');
-    if (added.length === 0 && maps.length === 0) return [m.firstStepNoArrays];
+    if (added.length === 0 && maps.length === 0) return [ran?.() ?? m.nothingChanged];
     return [...added.map((c) => m.firstStep(describe(c, m))), ...maps.map((c) => m.firstStep(m.describeMap(c.map, c.length)))];
   }
 
@@ -19,7 +20,7 @@ export function explain(changes: Change[], isFirstStep = false, notes: string[] 
   const arrays = changes.filter((c) => !isVariable(c)).map((c) => sentence(c, m));
   const variables = changes.filter(isVariable).map((c) => sentence(c, m));
   const all = [...arrays, ...variables, ...notes];
-  return all.length > 0 ? all : [m.nothingChanged];
+  return all.length > 0 ? all : [ran?.() ?? m.nothingChanged];
 }
 
 function sentence(c: Change, m: Messages): string {
@@ -34,10 +35,15 @@ function sentence(c: Change, m: Messages): string {
       if (c.structure === 'list' || c.structure === 'stack' || c.structure === 'queue' || c.structure === 'deque' || c.structure === 'heap') {
         return m.collectionCreated(c.structure, c.array, c.length);
       }
+      if (c.uneven) return m.nestedCreated(c.uneven, c.array, c.length);
       if (c.structure === 'matrix') return m.matrixCreated(c.array, c.length, c.cols ?? 0);
       return m.arrayCreated(c.array, c.length);
     case 'array-removed':
       return m.arrayRemoved(c.array);
+    case 'array-replaced':
+      return m.replaced(c.structure, c.array, c.text);
+    case 'map-replaced':
+      return m.replaced('map', c.map, c.text);
     case 'array-resized':
       if (c.structure === 'text') return m.textChanged(c.array, c.to);
       return m.arrayResized(c.array, c.from, c.to);
@@ -66,9 +72,9 @@ function sentence(c: Change, m: Messages): string {
       if (c.from === undefined) return m.variableCreated(c.name, String(c.to));
       if (c.to === undefined) return m.variableGone(c.name);
       // Contadores de laço andam de um em um; o verbo diz a direção sem o aluno fazer a conta.
+      if (c.restart) return m.pointerRestarted(c.name);
       if (c.to === c.from + 1) return m.pointerForward(c.name, c.from, c.to);
       if (c.to === c.from - 1) return m.pointerBack(c.name, c.from, c.to);
-      if (c.to === 0 && c.from > 0) return m.pointerRestarted(c.name);
       return m.variableChanged(c.name, c.from, c.to);
     case 'map-added':
       return m.mapCreated(c.map, c.length);
@@ -88,6 +94,7 @@ function keyText(key: string): string {
 
 /** "numeros tem 5 posições", "lista é uma lista vazia", "grade tem 2 linhas e 3 colunas". */
 function describe(c: Extract<Change, { kind: 'array-added' }>, m: Messages): string {
+  if (c.uneven) return m.describeNested(c.uneven, c.array, c.length);
   if (c.structure === 'matrix') return m.describeMatrix(c.array, c.length, c.cols ?? 0);
   if (c.structure === 'set') return m.describeSet(c.array, c.length);
   if (c.structure === 'list' || c.structure === 'stack' || c.structure === 'queue' || c.structure === 'deque' || c.structure === 'heap') {

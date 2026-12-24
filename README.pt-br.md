@@ -17,8 +17,20 @@ Funciona com Java, JavaScript, TypeScript, Python, C#, C e Go, e num modo genér
 ## O que aparece no painel
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Code Scope rodando o BubbleSort passo a passo" width="320">
+  <img src="docs/demo-pt.gif" alt="Code Scope rodando o BubbleSort passo a passo" width="320">
 </p>
+
+### Primeiro dia de programação
+
+Quem nunca programou começa por aqui, sem configurar nada:
+
+- **Ver rodando:** abre o arquivo Python, JavaScript ou Java já parado na primeira linha. Não precisa de breakpoint nem de `launch.json`.
+- **Próxima linha e Rodar devagar:** o programa anda pelo próprio painel, uma linha por clique, ou sozinho, com tempo para ler cada passo.
+- **Primeiros passos:** dez lições curtas, de escrever na tela até a primeira função. Cada uma tem um desafio que o painel confere, e o progresso fica guardado.
+- **Variáveis como caixas:** nome em cima, valor dentro e o tipo embaixo (inteiro, texto, verdadeiro ou falso).
+- **Tela do programa:** o que o `print` escreveu aparece no painel, com a parte nova marcada. Quando o programa espera você digitar, o painel avisa.
+- **Erro antes de rodar:** faltou um parêntese, uma aspa ou os dois-pontos? O painel mostra a linha e diz o que falta, em vez da mensagem crua. Também avisa do `=` no lugar de `==`.
+- **Palavras clicáveis:** variável, laço, condição, índice e outros termos das explicações abrem uma definição curta.
 
 ### Arrays, listas e matrizes
 
@@ -28,7 +40,7 @@ Numa lista, o item novo surge e os seguintes abrem espaço; o que sai vai embora
 
 | Matriz | Lista |
 |:---:|:---:|
-| <img src="docs/matriz.gif" alt="Matriz com a linha i e a coluna j marcadas" width="320"> | <img src="docs/lista.gif" alt="ArrayList recebendo um item no meio" width="320"> |
+| <img src="docs/matriz-pt.gif" alt="Matriz com a linha i e a coluna j marcadas" width="320"> | <img src="docs/lista-pt.gif" alt="ArrayList recebendo um item no meio" width="320"> |
 
 ### Pilhas e filas
 
@@ -36,7 +48,7 @@ O painel reconhece o papel de uma coleção pelo jeito como o código usa ela. A
 
 | Pilha | Fila |
 |:---:|:---:|
-| <img src="docs/pilha.gif" alt="Pilha de pratos: push e pop pelo topo" width="320"> | <img src="docs/fila.gif" alt="Fila do banco: entra pelo fim, sai pela frente" width="320"> |
+| <img src="docs/pilha-pt.gif" alt="Pilha de pratos: push e pop pelo topo" width="320"> | <img src="docs/fila-pt.gif" alt="Fila do banco: entra pelo fim, sai pela frente" width="320"> |
 
 ### Condições, buscas e erros
 
@@ -48,7 +60,7 @@ Quando o programa quebra, o painel para no erro e explica em palavras simples, c
 
 | Busca binária | Erro explicado |
 |:---:|:---:|
-| <img src="docs/busca.gif" alt="A condição com os valores, a posição comparada e a metade descartada" width="320"> | <img src="docs/erro.gif" alt="Índice fora do limite: a posição que não existe" width="320"> |
+| <img src="docs/busca-pt.gif" alt="A condição com os valores, a posição comparada e a metade descartada" width="320"> | <img src="docs/erro-pt.gif" alt="Índice fora do limite: a posição que não existe" width="320"> |
 
 ### Funções, recursão e objetos
 
@@ -58,7 +70,7 @@ Objetos das classes que você escreveu viram cartões com as variáveis que apon
 
 | Árvore de recursão | Lista de objetos |
 |:---:|:---:|
-| <img src="docs/recursao.gif" alt="fib(4): todas as chamadas com o que devolveram" width="320"> | <img src="docs/objetos.gif" alt="Cada aluno dentro da sua posição, com melhor apontando para um deles" width="320"> |
+| <img src="docs/recursao-pt.gif" alt="fib(4): todas as chamadas com o que devolveram" width="320"> | <img src="docs/objetos-pt.gif" alt="Cada aluno dentro da sua posição, com melhor apontando para um deles" width="320"> |
 
 ### Dicionários, árvores e grafos
 
@@ -68,7 +80,7 @@ Lista ligada aparece como nós e setas, árvore binária como árvore.
 
 | Árvore binária | Grafo |
 |:---:|:---:|
-| <img src="docs/arvore.gif" alt="Uma árvore binária de busca crescendo uma inserção por vez" width="320"> | <img src="docs/grafo.gif" alt="Busca em largura: visitados, atual e esperando" width="320"> |
+| <img src="docs/arvore-pt.gif" alt="Uma árvore binária de busca crescendo uma inserção por vez" width="320"> | <img src="docs/grafo-pt.gif" alt="Busca em largura: visitados, atual e esperando" width="320"> |
 
 ### Exercícios e notas do professor
 
@@ -98,14 +110,17 @@ O painel explica estas quando elas acontecem no seu programa:
 
 A linha do tempo mostra "Passo 7 de 13", com um controle deslizante para pular para qualquer passo; rever o histórico não volta a execução do programa. Um teste de mesa vai sendo preenchido, uma linha por passo e uma coluna por variável, como o feito no papel.
 
-- **Adivinhar antes:** antes de uma linha rodar, o painel pergunta quanto a variável vai valer. Depois do F10 diz se o palpite acertou e guarda o placar.
+- **Adivinhar antes:** antes de uma linha rodar, o painel pergunta quanto a variável vai valer, se o programa vai entrar no `if`, se o laço dá mais uma volta ou quantas voltas ele vai dar. Depois diz se o palpite acertou e guarda o placar.
 - **Modo apresentação:** o painel abre grande ao lado do código, com letra maior e animações mais lentas, pronto para projetar ou gravar.
 - **Salvar imagem:** o passo atual vira um PNG, para slides, anotações ou para compartilhar.
 - **Salvar GIF:** a execução inteira vira um GIF animado, com até 80 passos.
-- **Salvar sessão:** a execução vira um arquivo que qualquer pessoa reabre com **Code Scope: Abrir uma sessão salva**, sem debugger. O arquivo guarda o nome do arquivo-fonte, não as pastas.
+- **Salvar página:** a execução vira um arquivo `.html` que abre em qualquer navegador, sem instalar nada, com o código de um lado e os passos do outro. Bom para mandar para a turma ou para quem está ajudando você.
+- **Salvar sessão:** a execução vira um arquivo que qualquer pessoa reabre com **Code Scope: Abrir uma sessão salva**, sem debugger. A página e a sessão levam o código e os valores do programa, e guardam o nome do arquivo-fonte, não as pastas.
 - **Comparar:** esta execução ao lado de uma sessão salva, com passos, comparações e trocas. Salve um bubble sort, rode um quick sort e veja a diferença.
 - **Detalhes:** acrescenta a visão técnica de cada passo, como `v[1]: 5 → 3`, embaixo das frases simples.
 - **Buscar:** digite uma variável para ir aos passos em que ela mudou, ou qualquer texto para ir às linhas que o contêm.
+
+Salvar, comparar e buscar ficam em **Mais opções**.
 
 O painel fala português e inglês e segue o idioma do seu editor.
 
@@ -141,12 +156,18 @@ code --install-extension code-scope.code-scope
 
 ## Começar
 
+**Nunca programou?** Clique no ícone do Code Scope na barra lateral e em **Começar os primeiros passos**. A primeira lição abre pronta para rodar. Python e Java precisam estar instalados com a extensão da linguagem (veja [Linguagens](#linguagens)); JavaScript só precisa do Node.js.
+
+**Já tem um arquivo?** Abra o arquivo Python, JavaScript ou Java e clique em **Ver rodando** no painel.
+
+**Outra linguagem, um projeto ou um programa grande:**
+
 1. Rode **Code Scope: Abrir um exemplo** na paleta de comandos e escolha Java, JavaScript ou Python. O tour **Começando com o Code Scope**, em **Help > Get Started**, faz o mesmo.
 2. Abra um exemplo e aperte F5. Os exemplos param sozinhos na primeira linha, e o painel abre. Nos seus programas, coloque um breakpoint antes: sem ele, o programa roda até o fim e não há o que desenhar.
 3. Escolha o debugger da sua linguagem se o editor perguntar. O botão ▷ de extensões como o Code Runner só executa o código, sem o debugger.
 4. Avance com F10, ou F11 para entrar numa chamada, e acompanhe o painel.
 
-No IntelliJ, debugue qualquer arquivo Java. O painel abre à direita quando o debugger para; ande com F8 ou F7.
+No IntelliJ, abra o painel no ícone do Code Scope, à direita: **Ver rodando**, os primeiros passos e o **Salvar página** funcionam como no VS Code, em Java. O **Ver rodando** compila só o arquivo aberto e as classes que ele usa, então não precisa de projeto configurado. Se preferir, debugue como sempre: o painel abre quando o debugger para, e F8 ou F7 andam.
 
 Com o painel em foco, as setas esquerda e direita andam um passo, e Home e End vão para o primeiro e para o último. Os exemplos cobrem ordenação, buscas, recursão, listas ligadas, árvores, grafos, herança, `try/catch` e as pegadinhas acima, nas pastas de [`samples`](samples).
 

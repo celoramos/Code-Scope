@@ -3,13 +3,13 @@
 .error-card {
   margin: 0 0 var(--cs-space-3);
   padding: var(--cs-space-2) var(--cs-space-3);
-  border-left: 3px solid var(--cs-error);
-  border-radius: 0 var(--cs-radius-sm) var(--cs-radius-sm) 0;
+  border: 1px solid var(--cs-error);
+  border-radius: var(--cs-radius);
   background: color-mix(in srgb, var(--cs-error) 10%, var(--cs-bg));
 }
 
 .error-card.is-handled {
-  border-left-color: var(--cs-change);
+  border-color: var(--cs-change);
   background: color-mix(in srgb, var(--cs-change) 10%, var(--cs-bg));
 }
 

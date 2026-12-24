@@ -1,3 +1,4 @@
+import { callDepth, copiesOf } from './calls';
 import type { Snapshot } from './snapshot';
 
 /**
@@ -72,7 +73,7 @@ export function traceTable(snapshots: readonly Snapshot[], first = 1, max = MAX_
   }
 
   // A coluna da chamada só aparece quando alguma vez houve duas funções do aluno em andamento.
-  const showCalls = snapshots.some((s) => (s.calls ?? []).filter((c) => !c.program).length > 1);
+  const showCalls = snapshots.some((s) => callDepth(s) > 1);
   const rows: TraceRow[] = perStep.map((values, k) => {
     const prev = perStep[k - 1];
     const call = showCalls ? callLabel(snapshots[k]) : undefined;
@@ -90,9 +91,9 @@ export function traceTable(snapshots: readonly Snapshot[], first = 1, max = MAX_
 
 /** "fatorial", ou "fatorial #3" quando há três chamadas dela empilhadas. */
 function callLabel(s: Snapshot): string | undefined {
-  const calls = s.calls ?? [];
-  const top = calls.at(-1);
+  const top = s.calls?.at(-1);
   if (!top || top.program) return undefined;
-  const copies = calls.filter((c) => c.name === top.name).length;
+  if (top.kind && top.kind !== 'class') return 'ƒ';
+  const copies = copiesOf(s, top);
   return copies > 1 ? `${top.name} #${copies}` : top.name;
 }

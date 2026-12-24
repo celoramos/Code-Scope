@@ -18,9 +18,9 @@
   margin: 0 0 var(--cs-space-3);
   padding: var(--cs-space-2) var(--cs-space-3);
   list-style: none;
-  border-left: 3px solid var(--cs-change);
-  border-radius: 0 var(--cs-radius-sm) var(--cs-radius-sm) 0;
-  background: color-mix(in srgb, var(--cs-change) 8%, var(--cs-bg));
+  border-radius: var(--cs-radius);
+  background: color-mix(in srgb, var(--cs-change) 10%, var(--cs-bg));
+  font-size: 1.05em;
   text-wrap: pretty;
 }
 

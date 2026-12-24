@@ -1,0 +1,162 @@
+/*
+ * O painel fora do editor. É o único lugar com cores digitadas: aqui não existe tema do VS Code para
+ * herdar, então valem as dos temas padrão dele (Light Modern e Dark Modern), pela preferência do sistema.
+ */
+@import './index.css';
+
+:root {
+  color-scheme: light dark;
+  --vscode-font-family: system-ui, 'Segoe UI', sans-serif;
+  --vscode-font-size: 15px;
+  --vscode-editor-font-family: ui-monospace, Consolas, 'Courier New', monospace;
+  --vscode-foreground: light-dark(#3b3b3b, #cccccc);
+  --vscode-descriptionForeground: light-dark(#4b4b4b, #9d9d9d);
+  --vscode-sideBar-background: light-dark(#f8f8f8, #181818);
+  --vscode-editor-background: light-dark(#ffffff, #1f1f1f);
+  --vscode-focusBorder: light-dark(#005fb8, #0078d4);
+  --vscode-errorForeground: light-dark(#c72e0f, #f85149);
+  --vscode-charts-yellow: light-dark(#bf8803, #cca700);
+  --vscode-charts-green: light-dark(#388a34, #89d185);
+  --vscode-charts-red: light-dark(#e51400, #f14c4c);
+  --vscode-charts-blue: light-dark(#1a85ff, #3794ff);
+  --vscode-charts-purple: light-dark(#652d90, #b180d7);
+  --vscode-charts-orange: light-dark(#d18616, #d18616);
+  --vscode-button-background: light-dark(#005fb8, #0078d4);
+  --vscode-button-foreground: #ffffff;
+  --vscode-button-hoverBackground: light-dark(#0258a8, #026ec1);
+  --vscode-button-secondaryBackground: light-dark(#e5e5e5, #313131);
+  --vscode-button-secondaryForeground: light-dark(#3b3b3b, #cccccc);
+  --vscode-textLink-foreground: light-dark(#005fb8, #4daafc);
+  --vscode-input-background: light-dark(#ffffff, #313131);
+  --vscode-input-foreground: light-dark(#3b3b3b, #cccccc);
+  --vscode-input-border: light-dark(#8f8f8f, #6b6b6b);
+  --vscode-editor-stackFrameHighlightBackground: light-dark(#ffff6673, #ffff0033);
+  --vscode-progressBar-background: light-dark(#005fb8, #0078d4);
+  --vscode-debugTokenExpression-string: light-dark(#a31515, #ce9178);
+  --vscode-debugTokenExpression-number: light-dark(#098658, #b5cea8);
+  --vscode-debugTokenExpression-boolean: light-dark(#0000ff, #4e94ce);
+  --vscode-debugTokenExpression-name: light-dark(#9b46b0, #c586c0);
+}
+
+/* O código fica do lado, como no editor; numa tela estreita, em cima. */
+body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cs-space-3) var(--cs-space-5);
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: var(--cs-space-4);
+}
+
+.viewer-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cs-space-1) var(--cs-space-4);
+  padding-bottom: var(--cs-space-2);
+  border-bottom: 1px solid var(--cs-line);
+}
+
+.viewer-title {
+  margin: 0;
+  font-size: 1.25em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.viewer-link {
+  color: var(--vscode-textLink-foreground);
+}
+
+.viewer-note {
+  margin: var(--cs-space-3) 0 0;
+  max-width: 40ch;
+  color: var(--cs-muted);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.source {
+  min-width: 0;
+}
+
+.source-title {
+  margin: 0 0 var(--cs-space-2);
+  color: var(--cs-muted);
+  font-family: var(--cs-mono);
+  font-size: var(--cs-small);
+  font-weight: 400;
+}
+
+.source-lines {
+  position: relative;
+  max-height: 34vh;
+  margin: 0;
+  padding: var(--cs-space-2) 0;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--cs-line);
+  border-radius: var(--cs-radius);
+  background: var(--vscode-editor-background);
+  font-family: var(--cs-mono);
+  font-size: 0.93em;
+}
+
+/* A linha mais comprida define a largura: a marca da próxima linha vai até o fim. */
+.source-line {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+}
+
+.source-line[aria-current] {
+  background: var(--cs-next-bg);
+}
+
+.source-num {
+  flex: 0 0 3.2em;
+  padding-right: var(--cs-space-3);
+  color: var(--cs-muted);
+  text-align: right;
+  user-select: none;
+}
+
+.source-text {
+  padding-right: var(--cs-space-3);
+  font: inherit;
+  white-space: pre;
+}
+
+/* O que é do editor: breakpoint, F5, rodar um arquivo, a trilha e o programa que ainda pode andar. */
+.is-viewer :is(.empty-steps, .run-or, .run-first, .trail-start, .location, #live, #predict-toggle) {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  body {
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 440px);
+  }
+
+  .viewer-top {
+    grid-column: 1 / -1;
+  }
+
+  /* Sem código para mostrar, o painel fica no meio. */
+  .source[hidden] + main {
+    grid-column: 1 / -1;
+    width: min(100%, 520px);
+    margin: 0 auto;
+  }
+
+  .source {
+    position: sticky;
+    top: var(--cs-space-4);
+    align-self: start;
+  }
+
+  .source-lines {
+    max-height: calc(100vh - 140px);
+  }
+}

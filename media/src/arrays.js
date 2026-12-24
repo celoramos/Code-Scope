@@ -1,6 +1,6 @@
 // @ts-check
 // Arrays, listas, pilhas, filas e matrizes: células, setas, marcadores e animações.
-import { el, t } from './dom.js';
+import { el, setCellValue, t } from './dom.js';
 import { nameRow } from './heap.js';
 import { cellsOf, colorOf } from './state.js';
 /** @typedef {import('./types.js').ArrayVar} ArrayVar */
@@ -176,7 +176,7 @@ export function updateBlock(block, arr) {
   arr.values.forEach((value, i) => {
     const cell = /** @type {HTMLElement} */ (list.children[i]);
     const v = /** @type {HTMLElement} */ (cell.querySelector('.cell-value'));
-    v.textContent = value;
+    setCellValue(v, value);
     v.title = value;
     cell.dataset.label = arr.kind === 'set' ? t('setItemLabel', arr.name, value) : `${arr.name}[${i}] = ${value}`;
     cell.setAttribute('aria-label', cell.dataset.label);
@@ -327,7 +327,7 @@ function ghostOut(list, before, value, mode) {
   ghost.setAttribute('aria-hidden', 'true');
   const idx = el('span', 'cell-index');
   const v = el('span', 'cell-value');
-  v.textContent = value;
+  setCellValue(v, value);
   ghost.append(idx, v);
   list.insertBefore(ghost, before ?? null);
   ghost.addEventListener('animationend', (e) => {
@@ -489,7 +489,7 @@ export function updateMatrix(block, arr, axes, changes, isNew) {
       cell.setAttribute('role', 'cell');
       const v = el('span', 'cell-value');
       const value = row.values[c] ?? '';
-      v.textContent = value;
+      setCellValue(v, value);
       v.title = value;
       cell.append(v);
       cell.setAttribute('aria-label', `${row.name}[${c}] = ${value}`);

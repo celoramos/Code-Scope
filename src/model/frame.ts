@@ -1,12 +1,14 @@
 import { checkExercise, type ExerciseView } from './annotations';
-import { callChanges, describeCall, polymorphismNote, returnNote, type CallChange } from './calls';
+import { callChanges, describeCalls, returnNote, type CallChange } from './calls';
+import { callerBefore } from './callerLine';
 import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
 import { diff, type Change } from './diff';
 import { explain } from './explain';
-import { explainCondition } from './condition';
+import { explainCondition, storesNote } from './condition';
 import { explainError, explainHandled, type ErrorView } from './errors';
 import { explainFlow } from './flow';
+import { ranNote } from './ran';
 import { algorithmStats, arrayFocus, rangeNote, type AlgorithmStats, type ArrayFocus } from './focus';
 import { arrayAliases, explainHeap, heapDelta, heapView, referenceNames, type HeapDelta, type HeapView } from './heap';
 import { MESSAGES, type Language } from './messages';
@@ -16,11 +18,16 @@ import type { Comparison } from './session';
 import type { Snapshot } from './snapshot';
 import { graphNotes, graphViews, type GraphView } from './graph';
 import { numberNotes } from './numbers';
-import { priorityNotes } from './priority';
+import { priorityNames, priorityNotes } from './priority';
 import { mutationNotes } from './mutation';
 import { setNotes } from './sets';
 import { samenessNotes } from './sameness';
-import { answers, predictionFor, type Prediction } from './predict';
+import { inputNote } from './input';
+import { variableKinds, type VarKind } from './kinds';
+import { outputView, type OutputView } from './output';
+import { variableNames } from './declared';
+import { loopsAt, type LoopRounds } from './loops';
+import { answers, questionFor, type Question } from './predict';
 import { scopeNotes, shadowChanges, shadows } from './scope';
 import { traceTable, type TraceTable } from './trace';
 
@@ -36,12 +43,24 @@ export interface Frame {
   changes: Change[];
   /** Chamadas que começaram ou terminaram neste passo. */
   calls: CallChange[];
+  /** Número, texto, verdadeiro ou falso...: o tipo de cada variável simples. */
+  kinds: Record<string, VarKind>;
+  /** A tela do programa até este passo; sem nada escrito, não existe. */
+  output?: OutputView;
+  /** Função do arquivo que a próxima linha chama: o painel oferece entrar. */
+  enters?: string;
+  /** O programa terminou a partir deste passo. */
+  finished?: true;
   /** Variáveis que escondem outra de mesmo nome, com o valor da escondida. */
   shadows: Record<string, string>;
   /** Dicionários que são grafos (lista de adjacência), com o estado da busca. */
   graphs: GraphView[];
   /** Modo de adivinhar: o que perguntar antes da próxima linha rodar. */
-  prediction?: Prediction;
+  prediction?: Question;
+  /** Laços que acabaram neste passo, para conferir o palpite das voltas. */
+  loopsEnded: LoopRounds[];
+  /** As frases da explicação que dizem o que a condição vai dar: o painel as segura até o palpite. */
+  conditionNotes: string[];
   /** Valor de cada variável e posição neste passo, para conferir o palpite do passo anterior. */
   answers: Record<string, string>;
   /** Árvore de todas as chamadas, quando a recursão se divide (fib). */
@@ -114,47 +133,22 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
   const skipped = prev ? (snapshot.skipped ?? 0) : 0;
   const executed = prev && prev.file === snapshot.file && !jumped && skipped === 0 ? { line: prev.line, code: prev.code } : undefined;
   const error = explainError(snapshot, options.language) ?? (switched ? undefined : explainHandled(prev, snapshot, options.language));
+  // No gdb, a linha da chamada termina no mesmo passo em que a função.
+  const caller = switched ? callerBefore(step.past, snapshot, calls) : undefined;
+  const lineChanges = caller ? diff(caller, snapshot) : changes;
   let explanation: string[] = [];
   if (options.beginnerMode && switched) {
-    explanation = calls.flatMap((c) => [describeCall(c, options.language), polymorphismNote(c, snapshot.classes, options.language)].filter(isText));
+    const line = caller && explainLine({ prev: caller, snapshot, changes: lineChanges, executed: { line: caller.line, code: caller.code }, notes: [], ran: () => '' }, options.language);
+    explanation = [...describeCalls(calls, snapshot.classes, options.language), ...(line ?? []).filter((text) => text !== '')];
   } else if (options.beginnerMode) {
-    const heapNotes = prev
-      ? [...explainHeap(prev, snapshot, options.language), ...scopeNotes(prev, snapshot, options.language), ...numberNotes(prev, snapshot, options.language), ...mutationNotes(prev, snapshot, options.language), ...setNotes(prev, snapshot, options.language), ...graphNotes(prev, snapshot, options.language), ...priorityNotes(prev, snapshot, options.language)]
-      : [];
-    // Dois nomes para o mesmo array: as mudanças aparecem nos dois, mas basta contar uma vez.
-    const extraNames = new Set([...arrayAliases(snapshot).values()].flatMap((names) => names.slice(1)));
-    // raiz = None virando objeto (ou o contrário) é referência: quem explica é explainHeap.
-    const refNames = referenceNames(prev, snapshot);
-    // A total de dentro começando (ou deixando) de existir não é a total mudando de valor.
-    const shadowFlip = shadowChanges(prev, snapshot);
-    // No heap, uma entrada mexe em várias posições: quem conta é priorityNotes.
-    const heaps = new Set(snapshot.arrays.filter((a) => a.kind === 'heap').map((a) => a.name));
-    const told = changes.filter(
-      (c) =>
-        !('array' in c && extraNames.has(c.array)) &&
-        !('array' in c && c.kind !== 'array-added' && heaps.has(c.array)) &&
-        !(c.kind === 'scalar' && refNames.has(c.name)) &&
-        !((c.kind === 'scalar' || c.kind === 'pointer') && shadowFlip.has(c.name)),
-    );
-    // No erro, "nada mudou" só atrapalha: o cartão do erro é o que importa.
-    if (!(error && told.length === 0 && heapNotes.length === 0)) {
-      explanation = explain(
-        told,
-        prev === undefined,
-        [
-          ...(skipped > 0 ? [MESSAGES[options.language].skipped(skipped)] : jumped ? [MESSAGES[options.language].jumped(snapshot.line)] : []),
-          ...heapNotes,
-          peekNote(executed?.code, snapshot, changes, options.language),
-          returnNote(snapshot, prev, options.language),
-          explainFlow(executed, snapshot, options.language),
-          rangeNote(prev, snapshot, options.language),
-          ...explainCondition(snapshot.condition, options.language),
-          ...samenessNotes(snapshot, options.language),
-        ].filter(isText),
-        options.language,
-      );
-    }
+    const note = skipped > 0 ? [MESSAGES[options.language].skipped(skipped)] : jumped ? [MESSAGES[options.language].jumped(snapshot.line)] : [];
+    const ran = () => {
+      if (!prev) return MESSAGES[options.language].firstStop(snapshot.line, variableNames(snapshot));
+      return executed ? ranNote(prev, snapshot, older, options.language) : undefined;
+    };
+    explanation = explainLine({ prev, snapshot, changes, executed, error, notes: note, ran }, options.language);
   }
+  if (options.beginnerMode && snapshot.finished) explanation.push(MESSAGES[options.language].finished(snapshot.line));
   return {
     snapshot,
     executed,
@@ -163,9 +157,15 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     heap: heapView(snapshot),
     focus: arrayFocus(snapshot),
     callTree: buildCallTree(step.past),
-    prediction: predictionFor(snapshot),
+    prediction: questionFor(step.past),
+    loopsEnded: loopsAt(step.past).ended,
+    conditionNotes: explainCondition(snapshot.condition, options.language),
     answers: answers(snapshot),
     graphs: graphViews(snapshot),
+    kinds: variableKinds(snapshot),
+    output: outputView(step.past),
+    enters: snapshot.finished ? undefined : snapshot.enters,
+    ...(snapshot.finished ? { finished: true as const } : {}),
     shadows: shadows(snapshot),
     stats: algorithmStats(step.past),
     heapDelta: switched ? { added: [], fields: {} } : heapDelta(prev, snapshot),
@@ -174,12 +174,67 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     explanation,
     error,
     notes: snapshot.notes ?? [],
-    details: stepDetails(changes, snapshot, executed?.line, options.language),
+    details: stepDetails(lineChanges, snapshot, executed?.line, options.language),
     exercise: checkExercise(snapshot.exercise, step.past, step.index - step.past.length + 1),
     trace: traceTable(step.past, step.index - step.past.length + 1),
     step: step.index,
     total: step.total,
   };
+}
+
+interface Line {
+  prev?: Snapshot;
+  snapshot: Snapshot;
+  changes: Change[];
+  /** A linha que rodou, quando o painel sabe qual foi. */
+  executed?: Frame['executed'];
+  error?: ErrorView;
+  /** O que dizer antes de tudo. */
+  notes: string[];
+  /** O que dizer quando nada mudou. */
+  ran: () => string | undefined;
+}
+
+/** O que a linha que rodou mudou, o caminho que o programa tomou e o que a próxima vai testar. */
+function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: Line, language: Language): string[] {
+  const heapNotes = prev
+    ? [...explainHeap(prev, snapshot, language), ...scopeNotes(prev, snapshot, language), ...numberNotes(prev, snapshot, language), ...mutationNotes(prev, snapshot, language), ...setNotes(prev, snapshot, language), ...graphNotes(prev, snapshot, language), ...priorityNotes(prev, snapshot, language)]
+    : [];
+  // Dois nomes para o mesmo array: as mudanças aparecem nos dois, mas basta contar uma vez.
+  const extraNames = new Set([...arrayAliases(snapshot).values()].flatMap((names) => names.slice(1)));
+  // raiz = None virando objeto (ou o contrário) é referência: quem explica é explainHeap.
+  const refNames = referenceNames(prev, snapshot);
+  // A total de dentro começando (ou deixando) de existir não é a total mudando de valor.
+  const shadowFlip = shadowChanges(prev, snapshot);
+  // No heap, uma entrada mexe em várias posições: quem conta é priorityNotes.
+  const heaps = priorityNames(prev, snapshot);
+  const told = changes.filter(
+    (c) =>
+      !('array' in c && extraNames.has(c.array)) &&
+      !('array' in c && c.kind !== 'array-added' && heaps.has(c.array)) &&
+      !(c.kind === 'scalar' && refNames.has(c.name)) &&
+      !((c.kind === 'scalar' || c.kind === 'pointer') && shadowFlip.has(c.name)),
+  );
+  // No erro, "nada mudou" só atrapalha: o cartão do erro é o que importa.
+  if (error && told.length === 0 && heapNotes.length === 0) return [];
+  return explain(
+    told,
+    prev === undefined,
+    [
+      ...notes,
+      ...heapNotes,
+      peekNote(executed?.code, snapshot, changes, language),
+      executed && inputNote(prev, snapshot, language),
+      returnNote(snapshot, prev, language),
+      explainFlow(executed && { ...executed, block: prev?.block, here: prev?.here, breaks: prev?.breaks }, snapshot, language, prev?.condition?.result),
+      rangeNote(prev, snapshot, language),
+      ...explainCondition(snapshot.condition, language),
+      storesNote(snapshot.code, snapshot.file, language),
+      ...samenessNotes(snapshot, language),
+    ].filter(isText),
+    language,
+    ran,
+  );
 }
 
 /**
