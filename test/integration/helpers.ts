@@ -23,7 +23,7 @@ export const invisibleDetails = new Map<string, string>();
 
 type RawVar = { name: string; value: string; type?: string; variablesReference: number; indexedVariables?: number };
 /** Pedido, resposta ou evento do Debug Adapter Protocol, só com os campos que o diagnóstico usa. */
-type DapMessage = { type?: string; seq?: number; command?: string; arguments?: unknown; request_seq?: number; success?: boolean; message?: string; event?: string; body?: { output?: string; variables?: unknown[] } };
+type DapMessage = { type?: string; seq?: number; command?: string; arguments?: unknown; request_seq?: number; success?: boolean; message?: string; event?: string; body?: { output?: string; reason?: string; variables?: unknown[] } };
 
 async function probeInvisible(raw: unknown, snap: Snapshot): Promise<void> {
   const session = vscode.debug.activeDebugSession;
@@ -121,7 +121,7 @@ export async function debugFile(run: DebugRun): Promise<Snapshot[]> {
         onDidSendMessage: (m: DapMessage) => {
           if (m.type === 'event' && m.event === 'output' && m.body?.output) output.push(m.body.output);
           else if (m.type === 'response') note(`<- ${m.request_seq} ${m.command} ${m.success ? 'ok' : `erro: ${m.message}`}${m.body?.variables ? `, ${m.body.variables.length} itens` : ''}`);
-          else if (m.type === 'event') note(`evento ${m.event}`);
+          else if (m.type === 'event') note(`evento ${m.event}${m.event === 'stopped' ? ` (${m.body?.reason})` : ''}`);
         },
         onError: (e: Error) => output.push(`erro do adaptador: ${e.message}\n`),
       }),
