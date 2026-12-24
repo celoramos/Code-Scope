@@ -13,6 +13,7 @@ export function run(): Promise<void> {
   mocha.addFile(path.join(__dirname, 'novidades.itest.js'));
   mocha.addFile(path.join(__dirname, 'samples.itest.js'));
   mocha.addFile(path.join(__dirname, 'primeiroDia.itest.js'));
+  mocha.addFile(path.join(__dirname, 'maven.itest.js'));
   mocha.addFile(path.join(__dirname, 'discover.itest.js'));
   // Só tem casos depois de test/reais/preparar.mjs (workflow reais.yml); sem eles, é pulado.
   mocha.addFile(path.join(__dirname, 'reais.itest.js'));

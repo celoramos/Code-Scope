@@ -50,7 +50,7 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
       <h2 id="broken-title" class="error-title"></h2>
       <p id="broken-code" class="code-line broken-code"></p>
       <ul id="broken-text" class="error-text"></ul>
-      <p class="broken-fix">${t.brokenFix}</p>
+      <p id="broken-fix" class="broken-fix">${t.brokenFix}</p>
       <p id="broken-raw" class="error-raw"></p>
     </section>
 

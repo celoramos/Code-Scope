@@ -24,6 +24,8 @@ export interface BrokenView {
   sentences: string[];
   /** A mensagem original: aprender a ler as duas faz parte. */
   raw: string;
+  /** O que fazer, quando não é corrigir a linha e rodar de novo. */
+  fix?: string;
 }
 
 /** Fim do traceback do Python: a última linha citada e a mensagem. Erro com o programa andando fica de fora. */
@@ -47,6 +49,11 @@ export const javaProblem = (file: string, line: number, message: string): Syntax
 
 interface Words {
   title(line: number): string;
+  /** O Java pergunta antes de rodar, porque há um erro no próprio arquivo ou em outro. */
+  blocked(line: number): string;
+  blockedBy(file: string, line: number): string;
+  stillRuns(program: string, file: string): string;
+  answer: string;
   unclosed(open: string, close: string): string;
   /** O arquivo acabou com uma chave aberta. */
   endOpen(line: number, open: string, close: string): string;
@@ -90,6 +97,10 @@ interface Words {
 
 const pt: Words = {
   title: (line) => `O programa não começou: há um erro na linha ${line}.`,
+  blocked: (line) => `O Java achou um erro na linha ${line}.`,
+  blockedBy: (file, line) => `O Java achou um erro em outro arquivo: ${file}, linha ${line}.`,
+  stillRuns: (program, file) => `Se ${program} não usa ${file}, ele roda mesmo assim.`,
+  answer: 'Para rodar mesmo assim, escolha Continue na pergunta que o editor abriu. Se ela já fechou, rode de novo.',
   unclosed: (open, close) => `Você abriu um ${open} e não fechou. Coloque o ${close} no lugar certo.`,
   endOpen: (line, open, close) => `O arquivo acabou e algo ficou aberto: a linha ${line} abriu um ${open} que não foi fechado. Coloque o ${close}.`,
   endMissing: (close) => `Falta fechar um bloco: coloque o ${close} que está faltando.`,
@@ -132,6 +143,10 @@ const pt: Words = {
 
 const en: Words = {
   title: (line) => `The program did not start: there is an error on line ${line}.`,
+  blocked: (line) => `Java found an error on line ${line}.`,
+  blockedBy: (file, line) => `Java found an error in another file: ${file}, line ${line}.`,
+  stillRuns: (program, file) => `If ${program} does not use ${file}, it runs anyway.`,
+  answer: 'To run it anyway, choose Continue in the question the editor opened. If it is already closed, run it again.',
   unclosed: (open, close) => `You opened a ${open} and did not close it. Put the ${close} in the right place.`,
   endOpen: (line, open, close) => `The file ended with something still open: line ${line} opened a ${open} that was never closed. Add the ${close}.`,
   endMissing: (close) => `A block is not closed: add the missing ${close}.`,
@@ -324,4 +339,18 @@ export function explainSyntax(p: SyntaxProblem, lines: readonly string[], langua
     sentences: [hint ?? w.other],
     raw: `${p.type}: ${p.message}`,
   };
+}
+
+const fileName = (file: string) => file.split(/[\\/]/).pop() ?? file;
+/** O mesmo caminho pode chegar como C:\\a ou c:/a. */
+export const samePath = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
+
+/** O Java parou para perguntar se roda com um erro: qual é, onde está e como responder. */
+export function explainBlocked(p: SyntaxProblem, lines: readonly string[], program: string, language: Language): BrokenView {
+  const w = language === 'pt' ? pt : en;
+  const [here, there] = [fileName(program), fileName(p.file)];
+  const view = explainSyntax(p, lines, language);
+  return samePath(p.file, program)
+    ? { ...view, title: w.blocked(p.line), fix: w.answer }
+    : { ...view, title: w.blockedBy(there, p.line), sentences: [...view.sentences, w.stillRuns(here, there)], fix: w.answer };
 }

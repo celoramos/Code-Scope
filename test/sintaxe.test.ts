@@ -1,10 +1,10 @@
 import * as assert from 'node:assert/strict';
-import { findProblem } from '../src/core/brokenProgram';
+import { blockingJava, findProblem } from '../src/core/brokenProgram';
 import { ProgramOutput } from '../src/core/programOutput';
 import { makeFrame } from '../src/model/frame';
 import { History } from '../src/model/history';
 import type { Snapshot } from '../src/model/snapshot';
-import { explainSyntax, javaProblem, nodeProblem, pythonProblem, type SyntaxProblem } from '../src/model/syntaxErrors';
+import { explainBlocked, explainSyntax, javaProblem, nodeProblem, pythonProblem, type SyntaxProblem } from '../src/model/syntaxErrors';
 import { openPanel, texts, visible } from './panel';
 
 /*
@@ -158,6 +158,40 @@ describe('erro de sintaxe: descobrir por que o programa não começou', () => {
   });
 });
 
+describe('Java: o erro está em outro arquivo', () => {
+  const error = (file: string, line: number, message = 'x') => ({ file, line, message });
+
+  it('o que segura o programa: primeiro o próprio arquivo, depois a mesma pasta, na ordem das linhas', () => {
+    const [own, near, near2, far] = [error('/p/Bom.java', 9), error('/p/Outro.java', 7), error('/p/Outro.java', 3), error('/q/Longe.java', 1)];
+    assert.equal(blockingJava([far, near, own], '/p/Bom.java')?.line, 9);
+    assert.equal(blockingJava([far, near, near2], '/p/Bom.java')?.line, 3);
+    assert.equal(blockingJava([far], '/p/Bom.java')?.file, '/q/Longe.java');
+    assert.equal(blockingJava([], '/p/Bom.java'), undefined);
+    // No Windows, o editor e a extensão escrevem o mesmo caminho de dois jeitos.
+    assert.equal(blockingJava([near, error('C:\\p\\Bom.java', 4)], 'c:\\p\\Bom.java')?.line, 4);
+  });
+
+  it('diz qual arquivo, qual linha e o que falta, e como rodar mesmo assim', () => {
+    const problem = javaProblem('/p/Outro.java', 3, 'Syntax error, insert ";" to complete BlockStatements');
+    const lines = ['class Outro {', '  void f() {', '    int x = 1', '  }', '}'];
+    const pt = explainBlocked(problem, lines, '/p/Bom.java', 'pt');
+    assert.equal(pt.title, 'O Java achou um erro em outro arquivo: Outro.java, linha 3.');
+    assert.equal(pt.code, 'int x = 1');
+    assert.deepEqual(pt.sentences, ['Falta o ; no fim da linha.', 'Se Bom.java não usa Outro.java, ele roda mesmo assim.']);
+    assert.match(pt.fix ?? '', /Continue/);
+    const en = explainBlocked(problem, lines, '/p/Bom.java', 'en');
+    assert.equal(en.title, 'Java found an error in another file: Outro.java, line 3.');
+    assert.match(en.fix ?? '', /Continue/);
+  });
+
+  it('erro do próprio arquivo que o painel não sabe explicar: sem dizer que é outro nem que roda', () => {
+    const view = explainBlocked(javaProblem('/p/Bom.java', 1, 'The declared package "a" does not match the expected package ""'), ['package a;'], '/p/Bom.java', 'pt');
+    assert.equal(view.title, 'O Java achou um erro na linha 1.');
+    assert.equal(view.sentences.length, 1);
+    assert.match(view.fix ?? '', /Continue/);
+  });
+});
+
 describe('painel: o programa que não começou', () => {
   const problem = { file: '/p/a.py', line: 2, code: 'print("oi"', title: 'O programa não começou: há um erro na linha 2.', sentences: ['Você abriu um ( e não fechou.'], raw: "SyntaxError: '(' was never closed" };
   const text = (doc: Document, id: string) => doc.getElementById(id)?.textContent?.trim();
@@ -174,6 +208,16 @@ describe('painel: o programa que não começou', () => {
     assert.equal(visible(doc, 'run-first'), true);
     assert.equal(doc.getElementById('broken')?.getAttribute('role'), 'alert');
     assert.deepEqual(errors, []);
+  });
+
+  it('o que fazer muda quando o erro é de outro arquivo, e volta ao normal no erro seguinte', () => {
+    const { doc, post } = openPanel();
+    const usual = text(doc, 'broken-fix');
+    assert.ok(usual);
+    post({ type: 'broken', problem: { ...problem, fix: 'Escolha Continue na pergunta do editor.' } });
+    assert.equal(text(doc, 'broken-fix'), 'Escolha Continue na pergunta do editor.');
+    post({ type: 'broken', problem });
+    assert.equal(text(doc, 'broken-fix'), usual);
   });
 
   it('some quando o programa começa', () => {

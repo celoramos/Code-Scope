@@ -5,6 +5,8 @@ import { startTerms, withTerms } from './terms.js';
 /** @typedef {import('./types.js').BrokenView} BrokenView */
 
 const brokenEl = byId('broken');
+const fixEl = byId('broken-fix');
+const usualFix = fixEl.textContent;
 
 /** @param {BrokenView | undefined} problem */
 export function renderBroken(problem) {
@@ -26,5 +28,6 @@ export function renderBroken(problem) {
       return li;
     }),
   );
+  fixEl.textContent = problem.fix ?? usualFix;
   byId('broken-raw').textContent = problem.raw;
 }

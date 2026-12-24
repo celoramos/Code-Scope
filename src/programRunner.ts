@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readSettings, uiLanguage } from './config';
-import { findProblem } from './core/brokenProgram';
+import { blockingJava, findProblem } from './core/brokenProgram';
 import { InputWatch } from './core/inputWatch';
 import { Player, readingTime } from './core/player';
 import { ProgramOutput } from './core/programOutput';
@@ -14,7 +14,7 @@ import type { History } from './model/history';
 import { readsInput } from './model/input';
 import { outputView } from './model/output';
 import type { Snapshot } from './model/snapshot';
-import { explainSyntax, javaProblem, nodeProblem, stopsJava, type BrokenView, type SyntaxProblem } from './model/syntaxErrors';
+import { explainBlocked, explainSyntax, javaProblem, nodeProblem, stopsJava, type BrokenView, type SyntaxProblem } from './model/syntaxErrors';
 import type { FromWebview, ToWebview } from './webview/scopeViewProvider';
 import { runStrings } from './webview/strings';
 
@@ -41,6 +41,9 @@ const RUNNABLE_LANGUAGES = new Set(['python', 'javascript', 'java']);
 /** O editor analisa o Java enquanto a pessoa digita: depois de salvar, a lista de erros ainda pode ser a de antes. */
 const JAVA_SETTLES_MS = 1000;
 
+/** Com um erro no projeto e o programa sem abrir até aqui, a extensão de Java está esperando uma resposta. */
+const JAVA_ASKS_MS = 2500;
+
 /** node --check lê o arquivo e aponta o erro, sem rodar nada. */
 const checkNode = (file: string) =>
   new Promise<string>((resolve) => {
@@ -65,6 +68,11 @@ interface JavaApi {
 
 /** Passou disso, tenta abrir assim mesmo: o painel não pode ficar preso em "Abrindo o programa...". */
 const JAVA_READY_MS = 60_000;
+
+/** Nesses projetos, quem compila é o Maven ou o Gradle. */
+async function hasBuildTool(): Promise<boolean> {
+  return (await vscode.workspace.findFiles('**/{pom.xml,build.gradle,build.gradle.kts}', undefined, 1)).length > 0;
+}
 
 export class ProgramRunner implements vscode.Disposable {
   private readonly output = new ProgramOutput();
@@ -256,9 +264,13 @@ export class ProgramRunner implements vscode.Disposable {
       this.showBroken(problem, doc);
       return false;
     }
-    if (/\.java$/i.test(doc.fileName)) await this.compileJava();
+    const java = /\.java$/i.test(doc.fileName);
+    const project = java && (await hasBuildTool());
+    if (java && !project) await this.compileJava();
     // O painel já é a tela do programa: a barra "Executar e Depurar" por cima dele só atrapalha.
+    const asked = project ? wait(() => void this.explainQuestion(doc), JAVA_ASKS_MS) : undefined;
     const started = await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), config, { suppressDebugView: true });
+    asked?.();
     if (!started) {
       this.starting = false;
       this.sendControls();
@@ -274,8 +286,6 @@ export class ProgramRunner implements vscode.Disposable {
    * Gradle ela pode demorar minutos, e ali quem cuida disso é o projeto.
    */
   private async compileJava() {
-    const [project] = await vscode.workspace.findFiles('**/{pom.xml,build.gradle,build.gradle.kts}', undefined, 1);
-    if (project) return;
     try {
       // No primeiro clique o servidor dela ainda está ligando, e o comando não existe.
       const java = (await vscode.extensions.getExtension('redhat.java')?.activate()) as JavaApi | undefined;
@@ -344,9 +354,36 @@ export class ProgramRunner implements vscode.Disposable {
     return error && javaProblem(doc.fileName, error.range.start.line + 1, error.message);
   }
 
+  /**
+   * Num projeto com Maven ou Gradle, um erro em qualquer classe faz a extensão de Java perguntar ("Build failed,
+   * do you want to continue?"), e o programa só abre depois da resposta. Sem isto, o painel ficava em "Abrindo
+   * o programa...". Fora desses projetos ela só olha o arquivo que vai rodar, e errorsBefore já olhou.
+   */
+  private async explainQuestion(doc: vscode.TextDocument) {
+    const errors = vscode.languages.getDiagnostics().flatMap(([uri, list]) =>
+      uri.scheme === 'file' && /\.java$/i.test(uri.fsPath)
+        ? list.filter((d) => d.severity === vscode.DiagnosticSeverity.Error).map((d) => ({ file: uri.fsPath, line: d.range.start.line + 1, message: d.message }))
+        : [],
+    );
+    const error = blockingJava(errors, doc.fileName);
+    if (!error) return;
+    try {
+      const text = (await vscode.workspace.openTextDocument(vscode.Uri.file(error.file))).getText();
+      if (!this.starting || this.host.running()) return;
+      this.host.clear();
+      this.postBroken(explainBlocked(javaProblem(error.file, error.line, error.message), text.split(/\r?\n/), doc.fileName, uiLanguage()));
+    } catch (err) {
+      this.host.log.warn('não abriu o arquivo do erro', String(err));
+    }
+  }
+
+  private postBroken(problem: BrokenView) {
+    this.broken = problem;
+    this.host.post({ type: 'broken', problem });
+  }
+
   private showBroken(problem: SyntaxProblem, doc: vscode.TextDocument) {
-    this.broken = explainSyntax(problem, doc.getText().split(/\r?\n/), uiLanguage());
-    this.host.post({ type: 'broken', problem: this.broken });
+    this.postBroken(explainSyntax(problem, doc.getText().split(/\r?\n/), uiLanguage()));
     // O cursor já fica na linha, para a pessoa só corrigir.
     const line = doc.lineAt(Math.min(problem.line, doc.lineCount) - 1);
     void vscode.window.showTextDocument(doc, { selection: new vscode.Range(line.range.end, line.range.end), preview: false });

@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as cp from 'node:child_process';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   downloadAndUnzipVSCode,
@@ -58,12 +59,13 @@ async function main() {
     missing = missing.filter((e) => !installed.has(e.toLowerCase()));
   }
 
-  await runTests({
+  const open = (folder: string, env: Record<string, string> = {}) => runTests({
     vscodeExecutablePath: vscodePath,
+    extensionTestsEnv: env,
     extensionDevelopmentPath: root,
     extensionTestsPath: path.join(root, 'out-test', 'suite.js'),
     launchArgs: [
-      path.join(root, 'samples', 'java'),
+      folder,
       '--extensions-dir',
       extensionsDir,
       // Com outro perfil, duas rodadas não disputam a mesma janela e podem andar ao mesmo tempo.
@@ -73,6 +75,15 @@ async function main() {
       '--skip-release-notes',
     ],
   });
+
+  const wanted = new RegExp(process.env.CODE_SCOPE_GREP ?? '');
+  const project = 'Projeto Maven';
+  if (process.env.CODE_SCOPE_GREP !== project) await open(path.join(root, 'samples', 'java'));
+  // Uma cópia: a extensão de Java escreve arquivos dela na pasta do projeto.
+  if (!wanted.test(project)) return;
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'code-scope-maven-'));
+  fs.cpSync(path.join(root, 'test', 'fixtures', 'maven'), copy, { recursive: true });
+  await open(copy, { CODE_SCOPE_GREP: project });
 }
 
 /**
