@@ -117,6 +117,10 @@ internal fun checkRun(project: Project) {
             val line = FileEditorManager.getInstance(project).selectedTextEditor?.caretModel?.logicalPosition?.line
             check(line == 4) { "o cursor ficou na linha ${line?.plus(1)}, e o erro é na 5" }
         }
+        // O arquivo mudou fora da IDE, com nada rodando: o javac lê o disco, e o painel tem de mostrar a mesma linha.
+        ola.writeText(OLA.replace("int idade = 18;", "int idade = 1900"))
+        project.service<CodeScopeService>().command("run")
+        panel.waitFor("a linha que mudou fora da IDE", "document.getElementById('broken-code').textContent.includes('int idade = 1900')")
 
         panel.click("trail-go")
         panel.waitFor("a lição", "!document.getElementById('lesson').hidden")
@@ -226,6 +230,6 @@ private class PanelProbe(private val project: Project) {
     }
 
     fun describe() = runCatching {
-        eval("['empty-title','counter','explanation','status','next','broken-title','broken-raw','screen-text'].map(function (id) { var e = document.getElementById(id); return id + '=' + (e ? e.textContent.trim() : '?') }).join(' | ')")
+        eval("['empty-title','counter','explanation','status','next','broken-title','broken-code','broken-raw','screen-text'].map(function (id) { var e = document.getElementById(id); return id + '=' + (e ? e.textContent.trim() : '?') }).join(' | ') + ' | broken=' + !document.getElementById('broken').hidden")
     }.getOrElse { it.message }
 }

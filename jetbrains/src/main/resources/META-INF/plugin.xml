@@ -22,6 +22,7 @@
     <ul>
       <li>Fixed: a stop could come without its variables ("Couldn't evaluate expression after 'Pause Program'") when the IDE was running a <code>toString</code> at that moment.</li>
       <li>Fixed: a step that landed on a breakpoint said the program had run until the breakpoint. Inside a loop, that happened on every lap.</li>
+      <li>Fixed: when the file changed outside the IDE (git, another editor), Watch it run compiled the new code and the panel showed the old one.</li>
     </ul>
     <b>0.9.3</b>
     <ul>

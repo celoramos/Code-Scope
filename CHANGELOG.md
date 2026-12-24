@@ -20,6 +20,7 @@
 - Lua: às vezes uma parada se perdia, porque o debugger jogava fora o que o painel estava lendo. Agora ele lê de novo.
 - Dart: às vezes o painel mostrava um erro ao começar o programa ("Thread 1 is not paused").
 - **IntelliJ:** às vezes o painel ficava sem as variáveis de uma parada, com a mensagem "Couldn't evaluate expression after 'Pause Program'". Acontecia quando a leitura caía no meio de um `toString` que a própria IDE estava executando; agora ela espera.
+- **IntelliJ:** quando o arquivo mudava fora da IDE (git, outro editor), o **Ver rodando** compilava o código novo e o painel mostrava o antigo. Agora ele relê o arquivo antes de compilar.
 
 ## 0.9.3
 
