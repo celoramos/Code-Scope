@@ -21,7 +21,8 @@ import { translatedAdapter, type Ask, type Reader, type Translated } from './tra
 
 const LIBRARY = /^(?:&(?:mut )?)?(?:core|alloc|std|hashbrown)::/;
 const SIZE = /^size=(\d+)$/;
-const INTEGER = /^(?:unsigned |signed )?(?:int|short|long|long long|char|__int128)$/;
+/** O Rust 1.101 passou a dar o nome dele a usize e isize; até o 1.100, eles vinham como "unsigned long long" e "long long". */
+const INTEGER = /^(?:(?:unsigned |signed )?(?:int|short|long|long long|char|__int128)|[iu](?:8|16|32|64|128|size))$/;
 
 /** Sem os " *" e "&" de quem é referência: para o aluno, no = &arv é o mesmo arv. */
 const pointed = (type: string) => type.replace(/\s*\(\*\)(?=\[)/, '').replace(/(?:\s*[*&]|\s+const)+$/, '');

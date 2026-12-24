@@ -121,6 +121,20 @@ describe('Rust: a condição é calculada com os valores do painel', () => {
   });
 });
 
+describe('Rust 1.101: usize e isize chegam com o nome do Rust', () => {
+  it('continuam sendo inteiros, como o "unsigned long long" de antes', async () => {
+    const locals: Raw[] = [
+      { name: 'i', type: 'usize', value: '0' },
+      { name: 'passo', type: 'isize', value: '-1' },
+      { name: 'antes', type: 'unsigned long long', value: '7' },
+      { name: 'v', type: 'alloc::vec::Vec<usize, alloc::alloc::Global>', value: 'size=1', kids: [{ name: '[0]', type: 'usize', value: '4' }] },
+    ];
+    const { snapshot } = await stepOf({ type: 'lldb', file: '/x/a.rs', source: 'fn main() {\n    if v[i] == 4 {\n        fim();\n    }\n}\n', line: 2, frame: 'a::main', scopes: { Local: locals } });
+    assert.deepEqual(snapshot.pointers.map((p) => [p.name, p.value]), [['i', 0], ['passo', -1], ['antes', 7]]);
+    assert.equal(snapshot.condition?.result, true);
+  });
+});
+
 describe('Rust no Windows com o MSVC: o CodeLLDB lista a variável e não dá o valor dela', () => {
   const source = 'fn busca(numeros: &Vec<i32>, alvo: i32) -> i32 {\n    let mut i = 0;\n    while i < numeros.len() {\n        if numeros[i] == alvo {\n            return i as i32;\n        }\n        i += 1;\n    }\n    let fim = -1;\n    fim\n}\n';
   const semValor = '<variable not available>';
