@@ -71,7 +71,27 @@ export function diff(prev: Snapshot | undefined, next: Snapshot, older?: Snapsho
   }
 
   changes.push(...dictionaryChanges(prev, next, ran), ...pointerChanges(prev, next), ...scalarChanges(prev, next));
-  return changes;
+  return sameVariable(changes);
+}
+
+/**
+ * x = None e depois x = 5: o painel guarda números, textos e listas em lugares diferentes, mas para o
+ * aluno é a mesma variável. Sem isto, a frase diria que x foi criada e que x saiu de escopo.
+ */
+function sameVariable(changes: Change[]): Change[] {
+  const nameOf = (c: Change) => ('name' in c ? c.name : 'array' in c ? c.array : c.map);
+  const isBorn = (c: Change) => ((c.kind === 'pointer' || c.kind === 'scalar') && c.from === undefined) || c.kind === 'array-added' || c.kind === 'map-added';
+  const born = new Set(changes.filter(isBorn).map(nameOf));
+  const gone = new Map(
+    changes.filter((c) => ((c.kind === 'pointer' || c.kind === 'scalar') && c.to === undefined) || c.kind === 'array-removed' || c.kind === 'map-removed').map((c) => [nameOf(c), c]),
+  );
+  return changes
+    .filter((c) => gone.get(nameOf(c)) !== c || !born.has(nameOf(c)))
+    .map((c) => {
+      const old = gone.get(nameOf(c));
+      if ((c.kind !== 'pointer' && c.kind !== 'scalar') || c.from !== undefined || (old?.kind !== 'pointer' && old?.kind !== 'scalar')) return c;
+      return { kind: 'scalar', name: c.name, from: String(old.from), to: String(c.to) };
+    });
 }
 
 /** O que mudou dentro da mesma lista, do mesmo conjunto ou da mesma matriz. */
