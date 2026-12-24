@@ -29,6 +29,8 @@ interface Language {
   first?: 1;
   config: (file: string) => Omit<vscode.DebugConfiguration, 'name' | 'request'>;
   before?: (file: string) => Promise<void>;
+  /** O último comando do main, de onde o programa segue sem parar. Sem isto, o F10 vai até o fim. */
+  last?: RegExp;
 }
 
 const exe = process.platform === 'win32' ? '.exe' : '';
@@ -89,6 +91,8 @@ const LANGUAGES: Language[] = [
     lines: [41, 11, 19, 31],
     self: 'self',
     config: () => ({ type: 'lldb', program: built, sourceLanguages: ['rust'] }),
+    // Depois do main o CodeLLDB para no código de máquina, e no Windows (MSVC) ele caiu ao mostrá-lo.
+    last: /^println!/,
     async before(file) {
       const r = cp.spawnSync(find('rustc') as string, ['-g', '--edition', '2021', '-o', built, file], { encoding: 'utf8' });
       assert.equal(r.status, 0, r.stderr);
@@ -121,6 +125,7 @@ describe('Outras linguagens real', function () {
         moreBreakpoints: l.lines.slice(1),
         steps: 120,
         step: l.step,
+        until: l.last && ((s) => (l.last as RegExp).test(s.code ?? '')),
         config: { name: l.name, request: 'launch', cwd: path.dirname(file), ...l.config(file) } as unknown as vscode.DebugConfiguration,
         before: l.before && (() => (l.before as NonNullable<Language['before']>)(file)),
         dump: `linguagem-${l.dir}`,
