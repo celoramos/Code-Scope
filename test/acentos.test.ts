@@ -22,6 +22,9 @@ import { matrixAxesFor } from '../src/model/pointers';
 import { samenessNotes } from '../src/model/sameness';
 import type { ArrayVar, Snapshot } from '../src/model/snapshot';
 import { readsLetters } from '../src/model/text';
+import { collectStep, toSource } from '../src/core/collectStep';
+import type { Session } from '../src/debug/dapCollector';
+import { readExceptionInfo } from '../src/debug/exceptionFilters';
 
 // Quem aprende em português escreve class Nó, início, posição e índices. O \w e o \b do
 // JavaScript só conhecem letras sem acento: "posição" virava "posi", e "índices" não era achado.
@@ -237,5 +240,39 @@ describe('nomes com acento', () => {
     const prev: Snapshot = { file: 'A.java', line: 1, arrays: [], pointers, code: 'int média = soma / número;' };
     const next: Snapshot = { file: 'A.java', line: 2, arrays: [], pointers: [...pointers, { name: 'média', value: 3 }] };
     assert.match(numberNotes(prev, next, 'pt')[0] ?? '', /^7 \/ 2 deu 3/);
+  });
+
+  it('Go: parado na linha do for, posição continua no painel', async () => {
+    const go = 'package main\n\nfunc main() {\n\ttotal := 0\n\tfor posição := 0; posição < 3; posição++ {\n\t\ttotal += posição\n\t}\n}\n';
+    const session = (vars: { name: string; value: string; type: string; variablesReference: number }[]): Session => ({
+      async customRequest(command: string) {
+        if (command === 'stackTrace') return { stackFrames: [{ id: 10, name: 'main.main', line: vars.length === 2 ? 6 : 5, source: { path: '/g/main.go' } }] };
+        if (command === 'scopes') return { scopes: [{ name: 'Locals', variablesReference: 1 }] };
+        return { variables: vars };
+      },
+    });
+    const options = { debugType: 'go', limits: { maxElements: 50, maxArrays: 20 }, readSource: async () => toSource(go) };
+    const total = { name: 'total', value: '0', type: 'int', variablesReference: 0 };
+    const dentro = await collectStep(session([total, { name: 'posição', value: '0', type: 'int', variablesReference: 0 }]), 1, options);
+    const noFor = await collectStep(session([total]), 1, { ...options, previous: dentro!.snapshot });
+    assert.deepEqual(
+      noFor!.snapshot.pointers.map((p) => p.name),
+      ['total', 'posição'],
+    );
+  });
+
+  it('JavaScript: erro de class ErroDeValidação separa o tipo da mensagem', () => {
+    const text = 'ErroDeValidação: saldo negativo';
+    assert.deepEqual(readExceptionInfo({ exceptionId: text, description: `${text}\n    at sacar (banco.js:4:11)` }), {
+      type: 'ErroDeValidação',
+      message: 'saldo negativo',
+    });
+  });
+
+  it('Java: a mensagem não repete o nome da exceção com acento', () => {
+    assert.deepEqual(
+      readExceptionInfo({ exceptionId: 'banco.SaldoInsuficienteExceção', description: '"banco.SaldoInsuficienteExceção: faltam 5 reais"' }),
+      { type: 'SaldoInsuficienteExceção', message: 'faltam 5 reais' },
+    );
   });
 });

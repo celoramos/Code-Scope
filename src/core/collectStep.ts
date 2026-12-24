@@ -16,7 +16,7 @@ import { dropDefinitions, dropVariables, libraryModules, loopVariables, notYetDe
 import { enclosingFunction } from '../model/enclosing';
 import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
 import { braceFunctions, functionAt } from '../model/functionAt';
-import { NAME_END, usesName } from '../model/names';
+import { IDENT, NAME_END, usesName } from '../model/names';
 import { usedNames } from '../model/outer';
 import { pointerLengths } from '../model/pointerLengths';
 import type { Snapshot } from '../model/snapshot';
@@ -243,8 +243,10 @@ function conditionSyntax(adapter: string): Syntax {
  * Em Go, cada volta do for tem a própria cópia de j, e parado na linha do for o
  * debugger não mostra nenhuma. Para o aluno é a mesma variável: ela continua lá.
  */
+const LOOP_VARIABLE = new RegExp(`^for\\s+(${IDENT})\\s*:=`, 'u');
+
 function keepLoopVariable(snap: Snapshot, previous: Snapshot | undefined): void {
-  const name = /^for\s+([A-Za-z_]\w*)\s*:=/.exec(snap.code ?? '')?.[1];
+  const name = LOOP_VARIABLE.exec(snap.code ?? '')?.[1];
   const kept = name && previous?.pointers.find((p) => p.name === name);
   if (kept && !snap.pointers.some((p) => p.name === name)) snap.pointers.push(kept);
 }
