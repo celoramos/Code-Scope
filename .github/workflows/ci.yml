@@ -120,8 +120,10 @@ jobs:
         include:
           - name: Windows
             os: windows-latest
+            languages: PHP,Ruby,Rust,Rust (MSVC),Dart,Lua
           - name: Linux
             os: ubuntu-latest
+            languages: PHP,Ruby,Rust,Dart,Lua
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -142,7 +144,14 @@ jobs:
           ruby-version: '3.4'
       - run: gem install debug --no-document
       - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
-      # O Rust já vem no runner; o Lua vem dentro da extensão.
+      # O Rust já vem no runner. No Windows ele é o do MSVC, em que o CodeLLDB não informa todas as
+      # variáveis: o teste completo roda no GNU, e o do MSVC confere que o painel não mostra nada errado.
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          echo "RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu" >> "$GITHUB_ENV"
+      # O Lua vem dentro da extensão.
       - run: rustc --version && php -v && rdbg --version && dart --version
         shell: bash
       - run: npm ci
@@ -151,7 +160,7 @@ jobs:
         env:
           CODE_SCOPE_GREP: Outras linguagens
           CODE_SCOPE_EXTENSIONS: xdebug.php-debug,koichisasada.vscode-rdbg,vadimcn.vscode-lldb,dart-code.dart-code,actboy168.lua-debug
-          CODE_SCOPE_LANGUAGES: PHP,Ruby,Rust,Dart,Lua
+          CODE_SCOPE_LANGUAGES: ${{ matrix.languages }}
       # O log do job só abre com login no GitHub; anotações qualquer um vê na página do run.
       - if: always()
         shell: bash

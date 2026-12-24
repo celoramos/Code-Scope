@@ -1,5 +1,6 @@
 import type { Change } from './diff';
 import { MESSAGES, type Language, type Messages } from './messages';
+import { usesName } from './names';
 import type { Snapshot } from './snapshot';
 
 /**
@@ -103,6 +104,12 @@ export function unreadNote(prev: Snapshot | undefined, next: Snapshot, language:
   const known = new Set(unreadNames(prev?.unread ?? []));
   const names = unreadNames(next.unread ?? []).filter((n) => !known.has(n));
   return names.length > 0 ? MESSAGES[language].unread(names) : undefined;
+}
+
+/** A linha usa uma variável que o debugger listou sem o valor: sem isto, o aluno procura por ela no painel. */
+export function missingNote(next: Snapshot, language: Language): string | undefined {
+  const names = (next.missing ?? []).filter((n) => usesName(next.code ?? '', n));
+  return names.length > 0 ? MESSAGES[language].valueMissing(names) : undefined;
 }
 
 /** "Nada mudou" só vale para o que o painel mostra: o resto pode ter mudado sem ele ver. */

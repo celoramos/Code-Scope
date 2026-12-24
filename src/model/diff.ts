@@ -77,14 +77,15 @@ export function diff(prev: Snapshot | undefined, next: Snapshot, older?: Snapsho
 
   changes.push(...dictionaryChanges(prev, next, ran), ...pointerChanges(prev, next), ...scalarChanges(prev, next));
   const fromOne = new Set(next.arrays.flatMap((a) => [a, ...(a.rows ?? [])]).filter((a) => a.first).map((a) => a.name));
-  return sameVariable(changes).map((c) => (('index' in c || c.kind === 'swap') && fromOne.has(c.array) ? { ...c, first: 1 } : c));
+  return sameVariable(changes, prev, next).map((c) => (('index' in c || c.kind === 'swap') && fromOne.has(c.array) ? { ...c, first: 1 } : c));
 }
 
 /**
  * x = None e depois x = 5: o painel guarda números, textos e listas em lugares diferentes, mas para o
- * aluno é a mesma variável. Sem isto, a frase diria que x foi criada e que x saiu de escopo.
+ * aluno é a mesma variável. Sem isto, a frase diria que x foi criada e que x saiu de escopo. O mesmo vale
+ * para a que o debugger deixou de informar num dos dois passos.
  */
-function sameVariable(changes: Change[]): Change[] {
+function sameVariable(changes: Change[], prev: Snapshot, next: Snapshot): Change[] {
   const nameOf = (c: Change) => ('name' in c ? c.name : 'array' in c ? c.array : c.map);
   const isBorn = (c: Change) => ((c.kind === 'pointer' || c.kind === 'scalar') && c.from === undefined) || c.kind === 'array-added' || c.kind === 'map-added';
   const born = new Set(changes.filter(isBorn).map(nameOf));
@@ -92,7 +93,8 @@ function sameVariable(changes: Change[]): Change[] {
     changes.filter((c) => ((c.kind === 'pointer' || c.kind === 'scalar') && c.to === undefined) || c.kind === 'array-removed' || c.kind === 'map-removed').map((c) => [nameOf(c), c]),
   );
   return changes
-    .filter((c) => gone.get(nameOf(c)) !== c || !born.has(nameOf(c)))
+    .filter((c) => gone.get(nameOf(c)) !== c || !(born.has(nameOf(c)) || next.missing?.includes(nameOf(c))))
+    .filter((c) => !isBorn(c) || !prev.missing?.includes(nameOf(c)))
     .map((c) => {
       const old = gone.get(nameOf(c));
       if ((c.kind !== 'pointer' && c.kind !== 'scalar') || c.from !== undefined || (old?.kind !== 'pointer' && old?.kind !== 'scalar')) return c;

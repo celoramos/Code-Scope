@@ -12,7 +12,7 @@ import { VALUE_NAMES } from '../src/model/pointers';
 import type { HeapObject, Snapshot } from '../src/model/snapshot';
 import { sameStop, stopsAgain } from '../src/model/sameStop';
 import { rubyAdapter } from '../src/debug/adapters';
-import { stepOf, type FakeProgram, type Raw } from './debuggerFalso';
+import { seen, stepOf, type FakeProgram, type Raw } from './debuggerFalso';
 
 /*
  * Defeitos que só apareceram rodando programas inteiros em PHP, Ruby, Rust, Dart e Lua no VS Code. Cada
@@ -117,6 +117,44 @@ describe('Rust: a condição é calculada com os valores do painel', () => {
   it('depois do fim do main não há passo, com ou sem a marca do debugger', async () => {
     const at = (name: string, line: number) => ({ name, line, source: { name, sourceReference: 1002 } }) as never;
     await assert.rejects(stepOf(rust('fn main() {\n}\n', 6, [], { frames: [at('@<fn() as core::ops::function::FnOnce<()>>::call_once', 6), at('@std::sys::backtrace::__rust_begin_short_backtrace::<fn(), ()>', 8)] })), /não virou passo/);
+  });
+});
+
+describe('Rust no Windows com o MSVC: o CodeLLDB lista a variável e não dá o valor dela', () => {
+  const source = 'fn busca(numeros: &Vec<i32>, alvo: i32) -> i32 {\n    let mut i = 0;\n    while i < numeros.len() {\n        if numeros[i] == alvo {\n            return i as i32;\n        }\n        i += 1;\n    }\n    let fim = -1;\n    fim\n}\n';
+  const semValor = '<variable not available>';
+  const int = (name: string, value: number | string): Raw => ({ name, type: 'int', value: String(value) });
+  const vec = (ok = true): Raw => ({ name: 'numeros', type: 'alloc::vec::Vec<int> *', value: ok ? 'size=2' : semValor, kids: ok ? [int('[0]', 3), int('[1]', 4)] : [{ name: 'buf', type: 'x', value: '<parent failed to evaluate: variable not available>' }] });
+  const at = (line: number, i: number | string, fim: number | string = semValor, ok = true): FakeProgram => ({ type: 'lldb', file: '/x/a.rs', source, line, frame: 'a::busca', scopes: { Local: [vec(ok), int('alvo', 4), int('i', i), int('fim', fim)] } });
+
+  it('o texto do debugger não vira valor, e a variável que ainda não foi criada não aparece', async () => {
+    const { past, says } = await walk([at(2, semValor), at(4, semValor)]);
+    assert.deepEqual(seen(past[0]), { alvo: 4, numeros: ['3', '4'] });
+    assert.equal(past[0].missing, undefined);
+    assert.deepEqual(past[1].missing, ['i'], 'o fim só nasce na linha 9');
+    assert.ok(past.every((s) => !/not available|failed to evaluate/.test(JSON.stringify(s))), JSON.stringify(past));
+    assert.ok(says(1).includes('O debugger não informou o valor de i nesta linha.'), String(says(1)));
+    assert.ok(says(1, 'en').includes('The debugger did not give the value of i on this line.'), String(says(1, 'en')));
+  });
+
+  it('não diz que ela saiu de escopo nem que foi criada de novo', async () => {
+    const { past, says } = await walk([at(3, 0), at(4, semValor), at(7, 0), at(3, 1), at(4, 1, semValor, false), at(7, 1)]);
+    for (const k of [1, 2, 3, 4, 5]) assert.ok(says(k).every((t) => !/escopo|foi criada|tem 2 posições/.test(t)), String(says(k)));
+    assert.deepEqual(past[4].missing, ['numeros']);
+    assert.ok(says(3).some((t) => /i avançou de 0 para 1/.test(t)), String(says(3)));
+  });
+
+  it('fica calado sobre a que a linha não usa', async () => {
+    const { past, says } = await walk([at(3, 0), at(10, semValor, -1)]);
+    assert.deepEqual(past[1].missing, ['i']);
+    assert.ok(says(1).every((t) => !/não informou/.test(t)), String(says(1)));
+  });
+
+  it('a de dentro sem valor não esconde a de fora com o mesmo nome', async () => {
+    const p = at(3, 0);
+    const { snapshot } = await stepOf({ ...p, scopes: { Local: [int('i', semValor), ...p.scopes.Local] } });
+    assert.equal(seen(snapshot).i, 0);
+    assert.equal(snapshot.missing, undefined);
   });
 });
 

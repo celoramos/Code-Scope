@@ -116,7 +116,7 @@ export async function collectStep(session: Session, threadId: number | undefined
     },
     // Em C, a variável declarada mais abaixo guarda lixo: só entra quando a declaração rodar.
     notYetDeclared: async (at, vars, adapter) => {
-      const { unborn } = adapter;
+      const unborn = adapter.unborn ?? adapter.unavailable;
       if (adapter.id !== 'c' && unborn === undefined) return undefined;
       const s = await sourceOf(at.file);
       if (!s) return undefined;

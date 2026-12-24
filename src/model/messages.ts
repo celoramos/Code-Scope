@@ -33,6 +33,7 @@ export interface Messages {
   /** Variáveis que o painel não sabe desenhar. */
   unread(names: string[]): string;
   nothingChangedShown(names: string[]): string;
+  valueMissing(names: string[]): string;
   /* O que a linha fez, quando nenhuma variável mudou. */
   ranFunction(name: string): string;
   /** creates: como se cria um objeto dela, new Conta(...) ou Conta(...); sem ele, de um Enum ou de uma classe abstrata. */
@@ -294,6 +295,7 @@ const pt: Messages = {
   nothingChanged: 'Nada mudou neste passo.',
   unread: (names) => `O painel ainda não sabe desenhar ${ptList(names)}. O valor está em Variáveis, no painel de execução do VS Code.`,
   nothingChangedShown: (names) => `Nada mudou no que o painel mostra. Ele ainda não sabe desenhar ${ptList(names)}.`,
+  valueMissing: (names) => `O debugger não informou o valor de ${ptList(names)} nesta linha.`,
   ranFunction: (name) => `A função ${name} foi criada. O código dela só roda quando alguém a chamar.`,
   ranClass: (name, creates) => `A classe ${name} foi criada.${creates ? ` Ela é o molde: um objeto só existe quando alguém usar ${creates}.` : ''}`,
   ranClassBody: (name) => `O corpo da classe ${name} começa agora.`,
@@ -560,6 +562,7 @@ const en: Messages = {
   nothingChanged: 'Nothing changed in this step.',
   unread: (names) => `The panel cannot draw ${enList(names)} yet. The value is under Variables, in the Run view of VS Code.`,
   nothingChangedShown: (names) => `Nothing changed in what the panel shows. It cannot draw ${enList(names)} yet.`,
+  valueMissing: (names) => `The debugger did not give the value of ${enList(names)} on this line.`,
   ranFunction: (name) => `The function ${name} was created. Its code only runs when someone calls it.`,
   ranClass: (name, creates) => `The class ${name} was created.${creates ? ` It is the mold: an object only exists when someone uses ${creates}.` : ''}`,
   ranClassBody: (name) => `The body of the class ${name} starts now.`,

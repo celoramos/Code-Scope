@@ -12,6 +12,8 @@ import { translatedAdapter, type Ask, type Reader, type Translated } from './tra
  *   referência:  o tipo termina em " *", e os filhos já são os do que ela aponta
  *   Option:      "None" ou "Some(2)", com o conteúdo no filho "0"; enum do aluno: "Circulo(1.5)"
  *   Rc e outros: o conteúdo no filho "value"
+ *   sem valor:   "<variable not available>", no Windows com o MSVC: ele lista todas as da função, e as que
+ *                já existem perdem o valor em algumas linhas
  *   struct:      value "{valor:5, dir:None}", um filho por campo
  * O endereço (memoryReference) é a identidade, junto com o tipo: o primeiro campo de um struct mora no
  * mesmo endereço que ele.
@@ -143,6 +145,7 @@ export const rustAdapter = translatedAdapter(
     frames: (frames: DapStackFrame[]) => frames.filter((f) => !FROM_LIBRARY.test(f.source?.path ?? '')).map((f) => ({ ...f, name: rustFrame(f.name) })),
     computes: true,
     repeatsStops: true,
+    unavailable: '<variable not available>',
     constants: rustConstants,
     collectionRole: rustRole,
   },

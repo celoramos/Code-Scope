@@ -119,6 +119,8 @@ export interface Snapshot {
   maps?: MapVar[];
   /** Variáveis que o programa tem e que o painel não sabe desenhar, com o tipo que o debugger dá. */
   unread?: { name: string; type?: string }[];
+  /** Variáveis que já foram criadas e que o debugger listou sem o valor nesta parada. */
+  missing?: string[];
   /** Objetos das classes do aluno que as variáveis alcançam. */
   heap?: HeapObject[];
   /** Variáveis locais que apontam para objetos. */

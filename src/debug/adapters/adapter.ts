@@ -92,6 +92,8 @@ export interface LanguageAdapter {
   readsOnly?(part: string, names: ReadonlySet<string>): boolean;
   /** Valor que toda variável da função já tem antes de a linha que a cria rodar: nil no Ruby. */
   unborn?: string;
+  /** O que o debugger escreve no lugar do valor quando não sabe achar a variável: ela existe, e o valor não vem. */
+  unavailable?: string;
   shape(v: DapVariable): VariableShape;
   /** Posição de um filho de coleção ("0", "[0]"...), ou undefined se não é posição. */
   elementIndex(name: string): number | undefined;

@@ -4,7 +4,7 @@ import { callerBefore } from './callerLine';
 import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
 import { diff, type Change } from './diff';
-import { explain, nothingShown, unreadNote } from './explain';
+import { explain, missingNote, nothingShown, unreadNote } from './explain';
 import { explainCondition, storesNote } from './condition';
 import { explainError, explainHandled, type ErrorView } from './errors';
 import { explainFlow } from './flow';
@@ -149,8 +149,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     explanation = explainLine({ prev, snapshot, changes, executed, error, notes: note, ran }, options.language);
   }
   // Na chamada e na primeira parada, a frase do passo não passa por explainLine com as notas.
-  const unseen = options.beginnerMode && !error && (switched || !prev) ? unreadNote(prev, snapshot, options.language) : undefined;
-  if (unseen) explanation.push(unseen);
+  if (options.beginnerMode && !error && (switched || !prev)) explanation.push(...[unreadNote(prev, snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
   if (options.beginnerMode && snapshot.finished) explanation.push(MESSAGES[options.language].finished(snapshot.line));
   return {
     snapshot,
@@ -235,6 +234,7 @@ function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: L
       storesNote(snapshot.code, snapshot.file, language),
       ...samenessNotes(snapshot, language),
       prev && !error ? unreadNote(prev, snapshot, language) : undefined,
+      prev && !error ? missingNote(snapshot, language) : undefined,
     ].filter(isText),
     language,
     ran,

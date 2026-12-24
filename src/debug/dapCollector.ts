@@ -122,7 +122,7 @@ export async function collectSnapshot(
     const unborn = await opts.notYetDeclared?.(at, vars, adapter).catch(() => undefined);
     return unborn?.size ? vars.filter((v) => !unborn.has(v.name)) : vars;
   };
-  const { scopes, locals: allLocals, hidden } = await readLocals(session, adapter, frame);
+  const { scopes, locals: allLocals, hidden, missing } = await readLocals(session, adapter, frame);
   const frameLocals = await born(frame, allLocals);
   const locals: DapVariable[] = [];
   let returned: Snapshot['returned'];
@@ -260,6 +260,8 @@ export async function collectSnapshot(
   if (returned) snapshot.returned = returned;
   if (maps.length > 0) snapshot.maps = maps;
   if (unread.length > 0) snapshot.unread = unread;
+  const unanswered = missing.length > 0 ? await born(frame, missing) : [];
+  if (unanswered.length > 0) snapshot.missing = unanswered.map((v) => v.name);
   if (caught) snapshot.caught = caught;
   const shadowed = hidden.flatMap((v) => summarize(adapter, v));
   if (shadowed.length > 0) snapshot.shadowed = shadowed;
@@ -365,16 +367,21 @@ async function readLocals(
   session: Session,
   adapter: LanguageAdapter,
   frame: DapStackFrame,
-): Promise<{ scopes: DapScope[]; locals: DapVariable[]; hidden: DapVariable[] }> {
+): Promise<{ scopes: DapScope[]; locals: DapVariable[]; hidden: DapVariable[]; missing: DapVariable[] }> {
   const { scopes } = (await session.customRequest('scopes', { frameId: frame.id })) as { scopes: DapScope[] };
   // Alguns debuggers dividem as locais em vários escopos (JavaScript tem "Local" e "Block").
   const locals: DapVariable[] = [];
   // Variáveis de fora com o mesmo nome de uma de dentro: existem, mas o código não alcança.
   const hidden: DapVariable[] = [];
+  const missing = new Map<string, DapVariable>();
   const seenNames = new Set<string>();
   for (const scope of adapter.localScopes(scopes)) {
     const found = await variables(session, scope.variablesReference);
     for (const v of [...found, ...(await grouped(session, adapter, found))]) {
+      if (adapter.unavailable !== undefined && v.value === adapter.unavailable) {
+        missing.set(v.name, v);
+        continue;
+      }
       // O escopo mais interno vem primeiro e esconde o de fora, como no próprio código.
       if (seenNames.has(v.name)) {
         hidden.push(v);
@@ -384,7 +391,7 @@ async function readLocals(
       locals.push(v);
     }
   }
-  return { scopes, locals, hidden };
+  return { scopes, locals, hidden, missing: [...missing.values()].filter((v) => !seenNames.has(v.name)) };
 }
 
 /**

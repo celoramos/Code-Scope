@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict';
 import * as cp from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 import { sameStop } from '../../src/model/sameStop';
 import type { Snapshot } from '../../src/model/snapshot';
@@ -29,12 +30,29 @@ interface Language {
   first?: 1;
   config: (file: string) => Omit<vscode.DebugConfiguration, 'name' | 'request'>;
   before?: (file: string) => Promise<void>;
+  /** Só roda quando CODE_SCOPE_LANGUAGES pede. O debugger não informa tudo: vale que o painel não mostre nada errado. */
+  partial?: true;
   /** O último comando do main, de onde o programa segue sem parar. Sem isto, o F10 vai até o fim. */
   last?: RegExp;
 }
 
 const exe = process.platform === 'win32' ? '.exe' : '';
-const built = path.resolve(__dirname, `conta-rust${exe}`);
+/** Sem travar o editor enquanto compila: com o extension host parado, a conexão do debugger anterior cai. */
+const rust = (toolchain?: string) => {
+  const program = path.resolve(__dirname, `conta-rust${toolchain ? '-msvc' : ''}${exe}`);
+  return {
+    dir: 'rust',
+    file: 'conta.rs',
+    extension: 'vadimcn.vscode-lldb',
+    tool: 'rustc',
+    lines: [41, 11, 19, 31] as [number, ...number[]],
+    self: 'self',
+    config: () => ({ type: 'lldb', program, sourceLanguages: ['rust'] }),
+    // Depois do main o CodeLLDB para no código de máquina, e no Windows (MSVC) ele caiu ao mostrá-lo.
+    last: /^println!/,
+    before: async (file: string) => void (await promisify(cp.execFile)(find('rustc') as string, [...(toolchain ? [`+${toolchain}`] : []), '-g', '--edition', '2021', '-o', program, file])),
+  };
+};
 
 function find(name: string): string | undefined {
   for (const d of (process.env.PATH ?? '').split(path.delimiter)) {
@@ -82,22 +100,8 @@ const LANGUAGES: Language[] = [
     // Só o nome do arquivo: a extensão corta o comando nos espaços, e o caminho pode ter um.
     config: (file) => ({ type: 'rdbg', script: path.basename(file), useBundler: false, useTerminal: false, askParameters: false, rdbgPath: find('rdbg') }),
   },
-  {
-    name: 'Rust',
-    dir: 'rust',
-    file: 'conta.rs',
-    extension: 'vadimcn.vscode-lldb',
-    tool: 'rustc',
-    lines: [41, 11, 19, 31],
-    self: 'self',
-    config: () => ({ type: 'lldb', program: built, sourceLanguages: ['rust'] }),
-    // Depois do main o CodeLLDB para no código de máquina, e no Windows (MSVC) ele caiu ao mostrá-lo.
-    last: /^println!/,
-    async before(file) {
-      const r = cp.spawnSync(find('rustc') as string, ['-g', '--edition', '2021', '-o', built, file], { encoding: 'utf8' });
-      assert.equal(r.status, 0, r.stderr);
-    },
-  },
+  { name: 'Rust', ...rust() },
+  { name: 'Rust (MSVC)', ...rust('stable-x86_64-pc-windows-msvc'), partial: true },
   { name: 'Dart', dir: 'dart', file: 'conta.dart', extension: 'dart-code.dart-code', tool: 'dart', lines: [34, 7, 14, 25], self: 'this', config: (program) => ({ type: 'dart', program }), before: dartReady },
   { name: 'Lua', dir: 'lua', file: 'conta.lua', extension: 'actboy168.lua-debug', lines: [37, 11, 17, 28], self: 'self', first: 1, config: (program) => ({ type: 'lua', program, console: 'internalConsole', stopOnEntry: false }) },
 ];
@@ -110,6 +114,7 @@ describe('Outras linguagens real', function () {
   this.timeout(180_000);
 
   for (const l of LANGUAGES) {
+    if (l.partial && !required.has(l.name)) continue;
     it(`${l.name}: objeto, busca, recursão, dicionário, pilha e laço`, async function () {
       const missing = !vscode.extensions.getExtension(l.extension) ? l.extension : l.tool && !find(l.tool) ? l.tool : undefined;
       if (missing) {
@@ -128,7 +133,7 @@ describe('Outras linguagens real', function () {
         until: l.last && ((s) => (l.last as RegExp).test(s.code ?? '')),
         config: { name: l.name, request: 'launch', cwd: path.dirname(file), ...l.config(file) } as unknown as vscode.DebugConfiguration,
         before: l.before && (() => (l.before as NonNullable<Language['before']>)(file)),
-        dump: `linguagem-${l.dir}`,
+        dump: `linguagem-${l.dir}${l.partial ? '-msvc' : ''}`,
       });
       const seen = (name: string) => snaps.map((s) => valueOf(s, name)).filter((v) => v !== undefined);
       const context = () => `\n${snaps.map((s) => `L${s.line} ${s.code} | ${JSON.stringify([s.pointers, s.scalars, s.unread])}`).join('\n').slice(0, 4000)}\n${[...invisibleDetails].join('\n').slice(0, 1500)}`;
@@ -145,13 +150,16 @@ describe('Outras linguagens real', function () {
       assert.ok(pratos.some((a) => a.kind === 'stack' && a.values.join() === '1,2'), `pratos: ${JSON.stringify(pratos)}`);
       assert.deepEqual([...new Set(seen('total'))], ['0', '1', '2'], context());
 
+      assert.deepEqual(errors, [], 'erros mostrados no painel');
+      assert.doesNotMatch(JSON.stringify(snaps), /not available|failed to evaluate/, 'texto do debugger no lugar de um valor');
+      if (l.partial) return;
+
       // A condição diz antes o que vai acontecer: 3 não é o alvo, 4 é.
       const tests = snaps.filter((s) => s.calls?.at(-1)?.name !== 'fatorial' && /^if\b.*alvo/.test(s.code ?? '')).map((s) => s.condition?.result);
       assert.deepEqual(tests, [false, true], `as condições da busca${context()}`);
       assert.ok(snaps.some((s) => s.calls?.filter((c) => c.name === 'fatorial').length === 3), `a recursão não chegou a 3 chamadas${context()}`);
 
-      assert.deepEqual(errors, [], 'erros mostrados no painel');
-      assert.deepEqual(snaps.flatMap((s) => s.unread ?? []), [], 'variáveis que o painel não soube ler');
+      assert.deepEqual(snaps.flatMap((s) => [...(s.unread ?? []), ...(s.missing ?? [])]), [], 'variáveis que o painel não soube ler');
       const repeated = snaps.filter((s, k) => sameStop(snaps[k - 1], s)).map((s) => s.line);
       assert.deepEqual(repeated, [], 'paradas repetidas na mesma linha');
       assert.ok(lastRunEnded, 'o programa não chegou ao fim');
