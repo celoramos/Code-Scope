@@ -47,7 +47,7 @@ export function nodeProblem(stderr: string): SyntaxProblem | undefined {
 /** O Java não roda com erro: a mensagem é a que o editor sublinha. */
 export const javaProblem = (file: string, line: number, message: string): SyntaxProblem => ({ file, line, type: 'Java', message, language: 'java' });
 
-interface Words {
+export interface Words {
   title(line: number): string;
   /** O Java pergunta antes de rodar, porque há um erro no próprio arquivo ou em outro. */
   blocked(line: number): string;
@@ -207,6 +207,8 @@ const en: Words = {
   other: 'The computer did not understand this line. Compare it with a similar one that works: parentheses, quotes and signs.',
 };
 
+export const WORDS: Record<Language, Words> = { pt, en };
+
 const CLOSE: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 const KEYWORDS: Record<SyntaxLanguage, string[]> = {
   python: ['if', 'elif', 'else', 'for', 'while', 'def', 'class', 'return', 'import', 'from', 'try', 'except', 'with', 'in', 'is', 'and', 'or', 'not', 'pass', 'break', 'continue', 'lambda', 'global', 'del', 'None', 'True', 'False'],
@@ -217,8 +219,8 @@ const KEYWORDS: Record<SyntaxLanguage, string[]> = {
 const PY_BLOCKS = ['if', 'elif', 'else', 'for', 'while', 'def', 'class', 'try', 'except', 'with'];
 
 /** As classes de java.util que aparecem nas primeiras aulas, e as que não precisam de import. */
-const JAVA_UTIL = ['Scanner', 'ArrayList', 'List', 'HashMap', 'Map', 'HashSet', 'Set', 'Random', 'Arrays', 'Collections', 'LinkedList', 'Queue', 'Stack', 'Locale'];
-const JAVA_KNOWN = ['String', 'System', 'Integer', 'Double', 'Boolean', 'Math', 'boolean', 'double', 'int', ...JAVA_UTIL];
+export const JAVA_UTIL = ['Scanner', 'ArrayList', 'List', 'HashMap', 'Map', 'HashSet', 'Set', 'Random', 'Arrays', 'Collections', 'LinkedList', 'Queue', 'Stack', 'Locale'];
+export const JAVA_KNOWN = ['String', 'System', 'Integer', 'Double', 'Boolean', 'Math', 'boolean', 'double', 'int', ...JAVA_UTIL];
 
 /** Texto e comentário fora: um ( dentro de aspas não abre nada. */
 const bare = (line: string, python: boolean) => line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""').replace(python ? /#.*$/ : /\/\/.*$/, '');
@@ -241,7 +243,7 @@ function stillOpen(lines: readonly string[], python: boolean): Opening[] {
 }
 
 /** Uma letra trocada, a mais ou a menos. */
-function isNear(a: string, b: string): boolean {
+export function isNear(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1) return false;
   let k = 0;
   while (k < a.length && a[k] === b[k]) k++;
@@ -289,7 +291,7 @@ function pythonHint(message: string, code: string, w: Words): string | undefined
 }
 
 /** "nome completo = 1": duas palavras onde só cabe uma. */
-function spaced(text: string, before: string, join: (a: string, b: string) => string, keywords: string[], w: Words): string | undefined {
+export function spaced(text: string, before: string, join: (a: string, b: string) => string, keywords: string[], w: Words): string | undefined {
   const m = new RegExp(`^${before}([\\p{L}_][\\p{L}\\p{N}_]*)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)\\s*=(?!=)`, 'u').exec(text);
   return m && !keywords.includes(m[1]) ? w.spaceInName(join(m[1], m[2])) : undefined;
 }
@@ -348,7 +350,7 @@ function javaHint(message: string, w: Words): string | undefined {
 export const stopsJava = (message: string): boolean => /^Syntax error/.test(message) || javaHint(message, en) !== undefined;
 
 export function explainSyntax(p: SyntaxProblem, lines: readonly string[], language: Language): BrokenView {
-  const w = language === 'pt' ? pt : en;
+  const w = WORDS[language];
   const code = (lines[p.line - 1] ?? '').trim();
   const hint = p.language === 'python' ? pythonHint(p.message, code, w) : p.language === 'java' ? javaHint(p.message, w) : nodeHint(p.message, code, lines, p.line, w);
   return {
@@ -361,13 +363,13 @@ export function explainSyntax(p: SyntaxProblem, lines: readonly string[], langua
   };
 }
 
-const fileName = (file: string) => file.split(/[\\/]/).pop() ?? file;
+export const fileName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 /** O mesmo caminho pode chegar como C:\\a ou c:/a. */
 export const samePath = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
 
 /** O Java parou para perguntar se roda com um erro: qual é, onde está e como responder. */
 export function explainBlocked(p: SyntaxProblem, lines: readonly string[], program: string, language: Language): BrokenView {
-  const w = language === 'pt' ? pt : en;
+  const w = WORDS[language];
   const [here, there] = [fileName(program), fileName(p.file)];
   const view = explainSyntax(p, lines, language);
   return samePath(p.file, program)
@@ -387,13 +389,13 @@ function apart(a: string, b: string): [string, string] {
 
 /** Há um arquivo de mesmo nome em outra pasta, e o Java abriu aquele, ou nenhum (opened falso). */
 export function explainTwin(mine: string, other: string, language: Language, opened = true): BrokenView {
-  const w = language === 'pt' ? pt : en;
+  const w = WORDS[language];
   const [here, there] = apart(mine, other);
   return { file: mine, line: 1, title: w.twin(fileName(mine), opened), sentences: [w.twinFolders(here, there, opened), w.twinWhy], fix: w.twinFix(here.split('/')[0]), raw: other };
 }
 
 /** O programa Java foi pedido e nada acontece. */
 export function explainWaiting(program: string, language: Language): BrokenView {
-  const w = language === 'pt' ? pt : en;
+  const w = WORDS[language];
   return { file: program, line: 1, title: w.waiting, sentences: [w.waitingWhy], fix: w.answer, raw: '' };
 }

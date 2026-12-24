@@ -1,0 +1,215 @@
+{
+ "parenif": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 1;\n        if (x > 0 {\n            x = 2;\n        }\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: ')' expected\n        if (x > 0 {\n                 ^\n1 error\n"
+ },
+ "semicolon": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 5\n        System.out.println(x);\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: ';' expected\n        int x = 5\n                 ^\n1 error\n"
+ },
+ "chave": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 1;\n        if (x > 0) {\n            x = 2;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:7: error: reached end of file while parsing\n}\n ^\n1 error\n"
+ },
+ "paren": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        System.out.println(\"oi\";\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: ')' or ',' expected\n        System.out.println(\"oi\";\n                               ^\n1 error\n"
+ },
+ "chaveExtra": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 1;\n        }\n        x = 2;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:5: error: <identifier> expected\n        x = 2;\n         ^\nC:/aula/A.java:7: error: class, interface, enum, or record expected\n}\n^\n2 errors\n",
+  "jdk25": "C:/aula/A.java:5: error: <identifier> expected\n        x = 2;\n         ^\nC:/aula/A.java:7: error: class, interface, annotation type, enum, record, method or field expected\n}\n^\n2 errors\n"
+ },
+ "texto": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        System.out.println(\"oi);\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: unclosed string literal\n        System.out.println(\"oi);\n                           ^\n1 error\n"
+ },
+ "aspasSimples": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        String s = 'oi';\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: unclosed character literal\n        String s = 'oi';\n                   ^\nC:/aula/A.java:3: error: unclosed character literal\n        String s = 'oi';\n                      ^\nC:/aula/A.java:3: error: not a statement\n        String s = 'oi';\n                     ^\n3 errors\n"
+ },
+ "nome": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int idade = 1;\n        System.out.println(idad);\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: cannot find symbol\n        System.out.println(idad);\n                           ^\n  symbol:   variable idad\n  location: class A\n1 error\n"
+ },
+ "tipo": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = \"oi\";\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: incompatible types: String cannot be converted to int\n        int x = \"oi\";\n                ^\n1 error\n"
+ },
+ "tipo2": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 3.5;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: incompatible types: possible lossy conversion from double to int\n        int x = 3.5;\n                ^\n1 error\n"
+ },
+ "semvalor": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x;\n        System.out.println(x);\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: variable x might not have been initialized\n        System.out.println(x);\n                           ^\n1 error\n"
+ },
+ "string": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        string s = \"a\";\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: cannot find symbol\n        string s = \"a\";\n        ^\n  symbol:   class string\n  location: class A\n1 error\n"
+ },
+ "tipo3": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        String s = 5;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: incompatible types: int cannot be converted to String\n        String s = 5;\n                   ^\n1 error\n"
+ },
+ "tipo4": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        boolean b = 1;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: incompatible types: int cannot be converted to boolean\n        boolean b = 1;\n                    ^\n1 error\n"
+ },
+ "import": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        Scanner s = new Scanner(System.in);\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: cannot find symbol\n        Scanner s = new Scanner(System.in);\n        ^\n  symbol:   class Scanner\n  location: class A\nC:/aula/A.java:3: error: cannot find symbol\n        Scanner s = new Scanner(System.in);\n                        ^\n  symbol:   class Scanner\n  location: class A\n2 errors\n"
+ },
+ "metodo": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        System.out.printn(\"oi\");\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: cannot find symbol\n        System.out.printn(\"oi\");\n                  ^\n  symbol:   method printn(String)\n  location: variable out of type PrintStream\n1 error\n"
+ },
+ "metodo2": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        String s = \"a\";\n        int n = s.tamanho();\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: cannot find symbol\n        int n = s.tamanho();\n                 ^\n  symbol:   method tamanho()\n  location: variable s of type String\n1 error\n"
+ },
+ "length": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        String s = \"a\";\n        int n = s.length;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: cannot find symbol\n        int n = s.length;\n                 ^\n  symbol:   variable length\n  location: variable s of type String\n1 error\n"
+ },
+ "args": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int r = soma(1);\n    }\n    static int soma(int a, int b) {\n        return a + b;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: method soma in class A cannot be applied to given types;\n        int r = soma(1);\n                ^\n  required: int,int\n  found:    int\n  reason: actual and formal argument lists differ in length\n1 error\n"
+ },
+ "ret": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int r = f(1);\n    }\n    static int f(int a) {\n        if (a > 0) {\n            return 1;\n        }\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:9: error: missing return statement\n    }\n    ^\n1 error\n"
+ },
+ "retvoid": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        f();\n    }\n    static void f() {\n        return 1;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:6: error: incompatible types: unexpected return value\n        return 1;\n               ^\n1 error\n"
+ },
+ "args2": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int r = soma(\"a\", 2);\n    }\n    static int soma(int a, int b) {\n        return a + b;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: incompatible types: String cannot be converted to int\n        int r = soma(\"a\", 2);\n                     ^\nNote: Some messages have been simplified; recompile with -Xdiags:verbose to get full output\n1 error\n"
+ },
+ "dup": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 1;\n        int x = 2;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: variable x is already defined in method main(String[])\n        int x = 2;\n            ^\n1 error\n"
+ },
+ "cond": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 1;\n        if (x = 1) {\n            x = 2;\n        }\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: incompatible types: int cannot be converted to boolean\n        if (x = 1) {\n              ^\n1 error\n"
+ },
+ "elsesem": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 1;\n        else {\n            x = 2;\n        }\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: 'else' without 'if'\n        else {\n        ^\n1 error\n"
+ },
+ "cond2": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 1;\n        if (x) {\n            x = 2;\n        }\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: incompatible types: int cannot be converted to boolean\n        if (x) {\n            ^\n1 error\n"
+ },
+ "eqtexto": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        String s = \"a\";\n        if (s == 1) {\n        }\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: bad operand types for binary operator '=='\n        if (s == 1) {\n              ^\n  first type:  String\n  second type: int\n1 error\n"
+ },
+ "constante": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        final int x = 1;\n        x = 2;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: cannot assign a value to final variable x\n        x = 2;\n        ^\n1 error\n"
+ },
+ "inalcancavel": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        while (true) {\n        }\n        System.out.println(1);\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:5: error: unreachable statement\n        System.out.println(1);\n        ^\n1 error\n"
+ },
+ "estatico": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        ola();\n    }\n    void ola() {\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: non-static method ola() cannot be referenced from a static context\n        ola();\n        ^\n1 error\n"
+ },
+ "unreach2": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = f();\n    }\n    static int f() {\n        return 1;\n        System.out.println(\"a\");\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:7: error: unreachable statement\n        System.out.println(\"a\");\n        ^\n1 error\n"
+ },
+ "nomenum": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int 2x = 1;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: not a statement\n        int 2x = 1;\n        ^\nC:/aula/A.java:3: error: ';' expected\n        int 2x = 1;\n           ^\n2 errors\n"
+ },
+ "espaco": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int nome completo = 1;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: ';' expected\n        int nome completo = 1;\n                ^\n1 error\n"
+ },
+ "curva": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        System.out.println(“oi”);\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: illegal character: '\\u201c'\n        System.out.println(“oi”);\n                           ^\nC:/aula/A.java:3: error: illegal character: '\\u201d'\n        System.out.println(“oi”);\n                              ^\nC:/aula/A.java:3: error: not a statement\n        System.out.println(“oi”);\n                            ^\n3 errors\n"
+ },
+ "breakfora": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        break;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: break outside switch or loop\n        break;\n        ^\n1 error\n"
+ },
+ "naostmt": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 1;\n        x + 1;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: not a statement\n        x + 1;\n          ^\n1 error\n"
+ },
+ "classe": {
+  "source": "public class B {\n    public static void main(String[] args) {\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:1: error: class B is public, should be declared in a file named B.java\npublic class B {\n       ^\n1 error\n"
+ },
+ "semclasse": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int[] v = {1, 2};\n        int n = v.size();\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: cannot find symbol\n        int n = v.size();\n                 ^\n  symbol:   method size()\n  location: variable v of type int[]\n1 error\n"
+ },
+ "vetor": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int[] v = {1, 2};\n        int n = v.length();\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: cannot find symbol\n        int n = v.length();\n                 ^\n  symbol:   method length()\n  location: variable v of type int[]\n1 error\n"
+ },
+ "excecao": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        Thread.sleep(10);\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: unreported exception InterruptedException; must be caught or declared to be thrown\n        Thread.sleep(10);\n                    ^\n1 error\n"
+ },
+ "char": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        char c = 'ab';\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: unclosed character literal\n        char c = 'ab';\n                 ^\nC:/aula/A.java:3: error: unclosed character literal\n        char c = 'ab';\n                    ^\nC:/aula/A.java:3: error: not a statement\n        char c = 'ab';\n                   ^\n3 errors\n"
+ },
+ "fora": {
+  "source": "public class A {\n    System.out.println(\"oi\");\n    public static void main(String[] args) {\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:2: error: <identifier> expected\n    System.out.println(\"oi\");\n                      ^\nC:/aula/A.java:2: error: illegal start of type\n    System.out.println(\"oi\");\n                       ^\n2 errors\n"
+ },
+ "emgrande": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 99999999999;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: integer number too large\n        int x = 99999999999;\n                ^\n1 error\n"
+ },
+ "forvirg": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        for (int i = 0, i < 3, i++) {\n        }\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: ';' expected\n        for (int i = 0, i < 3, i++) {\n                         ^\nC:/aula/A.java:3: error: illegal start of type\n        for (int i = 0, i < 3, i++) {\n                            ^\n2 errors\n"
+ },
+ "palavra": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int class = 1;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: not a statement\n        int class = 1;\n        ^\nC:/aula/A.java:3: error: ';' expected\n        int class = 1;\n           ^\nC:/aula/A.java:3: error: <identifier> expected\n        int class = 1;\n                 ^\n3 errors\n"
+ },
+ "semtipometodo": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        ola();\n    }\n    static ola() {\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:5: error: invalid method declaration; return type required\n    static ola() {\n           ^\n1 error\n"
+ },
+ "semtipo": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        x = 5;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: cannot find symbol\n        x = 5;\n        ^\n  symbol:   variable x\n  location: class A\n1 error\n"
+ },
+ "elseif": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = 1;\n        if (x > 0) {\n        } else (x < 0) {\n        }\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:5: error: not a statement\n        } else (x < 0) {\n               ^\nC:/aula/A.java:5: error: ';' expected\n        } else (x < 0) {\n                      ^\n2 errors\n"
+ },
+ "generic": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        java.util.List<int> l = null;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: unexpected type\n        java.util.List<int> l = null;\n                       ^\n  required: reference\n  found:    int\n1 error\n"
+ },
+ "retorno": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = ola();\n    }\n    static void ola() {\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: incompatible types: void cannot be converted to int\n        int x = ola();\n                   ^\n1 error\n"
+ },
+ "deref": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int n = 1;\n        int t = n.length();\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:4: error: int cannot be dereferenced\n        int t = n.length();\n                 ^\n1 error\n"
+ },
+ "pacote": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        java.utl.List l = null;\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: package java.utl does not exist\n        java.utl.List l = null;\n                ^\n1 error\n"
+ },
+ "strsub": {
+  "source": "public class A {\n    public static void main(String[] args) {\n        int x = \"a\" - \"b\";\n    }\n}\n",
+  "jdk21": "C:/aula/A.java:3: error: bad operand types for binary operator '-'\n        int x = \"a\" - \"b\";\n                    ^\n  first type:  String\n  second type: String\n1 error\n"
+ }
+}

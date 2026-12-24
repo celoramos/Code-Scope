@@ -10,7 +10,8 @@ import { makeFrame } from './model/frame';
 import { History } from './model/history';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
 import { ProgramRunner } from './programRunner';
-import { Trail } from './trail';
+import type { LessonTrail } from './core/lessonTrail';
+import { editorTrail } from './trail';
 import { saveFile, type FromWebview, type ScopeViewProvider } from './webview/scopeViewProvider';
 import { StopSequence } from './core/stopSequence';
 import { ProjectDeclarations } from './projectDeclarations';
@@ -40,7 +41,7 @@ export class ScopeController implements vscode.Disposable {
   /** Os botões de rodar e andar, a tela do programa e o input(). */
   readonly runner: ProgramRunner;
   /** Os "Primeiros passos". */
-  readonly trail: Trail;
+  readonly trail: LessonTrail;
   /** Classes dos outros arquivos do programa, lidas uma vez por sessão de debug. */
   private readonly declarations = new ProjectDeclarations((file) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))?.uri.fsPath);
 
@@ -58,7 +59,7 @@ export class ScopeController implements vscode.Disposable {
       show: () => this.showCurrent(),
       reveal: () => this.reveal(),
     });
-    this.trail = new Trail(context, {
+    this.trail = editorTrail(context, {
       programFile: () => this.runner.programFile,
       clear: async () => {
         await this.runner.stopOwn();
