@@ -85,7 +85,9 @@ async function main() {
   if (!Object.keys(alone).includes(process.env.CODE_SCOPE_GREP ?? '')) await open(path.join(root, 'samples', 'java'));
   for (const [name, fixture] of Object.entries(alone)) {
     if (!wanted.test(name)) continue;
-    const copy = fs.mkdtempSync(path.join(os.tmpdir(), `code-scope-${fixture}-`));
+    // O caminho de verdade: no CI, o temporário do Windows vem curto (RUNNER~1) e o do macOS é um atalho,
+    // e a extensão de Java responde com o caminho longo.
+    const copy = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), `code-scope-${fixture}-`)));
     fs.cpSync(path.join(root, 'test', 'fixtures', fixture), copy, { recursive: true });
     await open(copy, { CODE_SCOPE_GREP: name });
   }

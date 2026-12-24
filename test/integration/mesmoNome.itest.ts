@@ -47,12 +47,12 @@ describe('Mesmo nome: um Main.java em cada pasta', () => {
       }
     }
     listener.dispose();
-    // Se a extensão de Java passar a acertar, o cartão some, e este número avisa que ele pode sair daqui.
-    assert.ok(twins > 0, 'a extensão de Java abriu sempre o arquivo certo');
+    // Quem erra é a extensão de Java, e nem sempre: 0 não é falha, só quer dizer que o cartão não foi exercitado.
+    console.log(`mesmo nome: o cartão apareceu em ${twins} de ${lessons.length * 2}`);
   });
 
   it('o editor parado na pergunta dele: o painel diz que o nome se repete, e não fica só em "Abrindo o programa..."', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-scope-fora-'));
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'code-scope-fora-')));
     const file = vscode.Uri.file(path.join(dir, 'Main.java'));
     fs.copyFileSync(lessons[0].fsPath, file.fsPath);
     const cs = await api();

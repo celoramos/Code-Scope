@@ -36,8 +36,12 @@ describe('Projeto Maven: o erro está em outra classe', () => {
     assert.match(shown.fix ?? '', /Continue/);
     // A pessoa continua no arquivo dela.
     assert.equal(vscode.window.activeTextEditor?.document.uri.fsPath, good.fsPath);
-    await vscode.commands.executeCommand('notification.acceptPrimaryAction');
-    await waitFor('a primeira linha', () => cs.snapshots()[0], 60_000);
+    // Com o pacote Java inteiro, outro aviso pode estar por cima do da pergunta: aceita um por vez.
+    for (let k = 0; k < 20 && !cs.snapshots()[0]; k++) {
+      await vscode.commands.executeCommand('notification.acceptPrimaryAction');
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    await waitFor('a primeira linha', () => cs.snapshots()[0], 30_000);
     assert.equal(path.basename(cs.snapshots()[0].file), 'Certo.java');
     assert.equal(cs.snapshots()[0].line, 3);
   });
