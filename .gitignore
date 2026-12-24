@@ -8,6 +8,7 @@ out-test/
 samples/csharp/bin/
 samples/csharp/obj/
 samples/c/build/
+samples/rust/build/
 # Gerados por test/reais/preparar.mjs, só no CI.
 test/reais/plano.json
 test/reais/gerados.txt

@@ -110,6 +110,65 @@ jobs:
           path: out-test/trafego/
           if-no-files-found: ignore
 
+  languages:
+    name: PHP, Ruby, Rust, Dart e Lua (${{ matrix.name }})
+    # O mesmo programa (samples/<linguagem>/conta.*) no debugger real de cada uma. Aqui nenhuma pode ser
+    # pulada (CODE_SCOPE_LANGUAGES): sem a ferramenta ou a extensão, o job falha.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: Linux
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # As ações de fora do GitHub ficam presas no commit: uma tag pode mudar de lugar.
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          coverage: xdebug
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '3.4'
+      - run: gem install debug --no-document
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
+      # O Rust já vem no runner; o Lua vem dentro da extensão.
+      - run: rustc --version && php -v && rdbg --version && dart --version
+        shell: bash
+      - run: npm ci
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run test:integration 2>&1 | tee itest.log
+        shell: bash
+        env:
+          CODE_SCOPE_GREP: Outras linguagens
+          CODE_SCOPE_EXTENSIONS: xdebug.php-debug,koichisasada.vscode-rdbg,vadimcn.vscode-lldb,dart-code.dart-code,actboy168.lua-debug
+          CODE_SCOPE_LANGUAGES: PHP,Ruby,Rust,Dart,Lua
+      # O log do job só abre com login no GitHub; anotações qualquer um vê na página do run.
+      - if: always()
+        shell: bash
+        run: |
+          [ -f itest.log ] || exit 0
+          echo "::notice title=Linguagens (${{ matrix.name }})::$(grep -oE '[0-9]+ (passing|failing|pending)' itest.log | paste -sd ',' -)"
+          msg=$(awk '/^ +[0-9]+ failing/ {on=1; next} on && !/^ +at / && NF {gsub(/\r/, ""); gsub(/%/, "%25"); printf "%s%%0A", substr($0, 1, 300); if (++k == 60) exit}' itest.log)
+          [ -z "$msg" ] || echo "::error title=Falhas (${{ matrix.name }})::${msg}"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linguagens-${{ strategy.job-index }}
+          path: |
+            out-test/linguagem-*.json
+            out-test/trafego/
+          if-no-files-found: ignore
+
   vscodium:
     name: Integração no VSCodium (Open VSX)
     # Forks do VS Code (VSCodium, Cursor, Windsurf, Antigravity) instalam extensões do Open VSX.

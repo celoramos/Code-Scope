@@ -66,6 +66,8 @@ export interface DebugRun {
   /** Arquivo a abrir e onde pôr o breakpoint. */
   file: string;
   breakpointLine: number;
+  /** Outras linhas do mesmo arquivo, para o F10 parar também dentro das funções. */
+  moreBreakpoints?: number[];
   steps: number;
   /** Nome de uma configuração do launch.json da pasta aberta, ou a configuração inteira. */
   config: string | vscode.DebugConfiguration;
@@ -90,9 +92,7 @@ export async function debugFile(run: DebugRun): Promise<Snapshot[]> {
   await run.before?.();
 
   vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
-  vscode.debug.addBreakpoints([
-    new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(run.breakpointLine - 1, 0))),
-  ]);
+  vscode.debug.addBreakpoints([run.breakpointLine, ...(run.moreBreakpoints ?? [])].map((line) => new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line - 1, 0)))));
 
   // Guarda o que o debugger escreveu no Debug Console e avisa se a sessão acabou antes de parar,
   // para a falha dizer o motivo em vez de esperar o tempo todo.
