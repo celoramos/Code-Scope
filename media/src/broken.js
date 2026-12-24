@@ -30,4 +30,5 @@ export function renderBroken(problem) {
   );
   fixEl.textContent = problem.fix ?? usualFix;
   byId('broken-raw').textContent = problem.raw;
+  byId('broken-raw').hidden = !problem.raw;
 }

@@ -54,6 +54,14 @@ interface Words {
   blockedBy(file: string, line: number): string;
   stillRuns(program: string, file: string): string;
   answer: string;
+  /** Dois arquivos com o mesmo nome, em pastas diferentes: o Java abriu o outro, ou nenhum. */
+  twin(name: string, opened: boolean): string;
+  twinFolders(mine: string, other: string, opened: boolean): string;
+  twinWhy: string;
+  twinFix(folder: string): string;
+  /** O programa foi pedido e não abre: o editor pode ter feito uma pergunta. */
+  waiting: string;
+  waitingWhy: string;
   unclosed(open: string, close: string): string;
   /** O arquivo acabou com uma chave aberta. */
   endOpen(line: number, open: string, close: string): string;
@@ -101,6 +109,12 @@ const pt: Words = {
   blockedBy: (file, line) => `O Java achou um erro em outro arquivo: ${file}, linha ${line}.`,
   stillRuns: (program, file) => `Se ${program} não usa ${file}, ele roda mesmo assim.`,
   answer: 'Para rodar mesmo assim, escolha Continue na pergunta que o editor abriu. Se ela já fechou, rode de novo.',
+  twin: (name, opened) => `Há dois arquivos ${name}, e o Java ${opened ? 'abriu o outro' : 'não sabe qual abrir'}.`,
+  twinFolders: (mine, other, opened) => `O seu está em ${mine}. O ${opened ? 'que abriu' : 'outro'} está em ${other}.`,
+  twinWhy: 'O Java procura o programa pelo nome da classe, e o nome é o mesmo nos dois.',
+  twinFix: (folder) => `Abra só a pasta ${folder} (menu Arquivo > Abrir Pasta) e rode de novo. Dar outro nome ao arquivo e à classe também resolve.`,
+  waiting: 'O programa ainda não abriu.',
+  waitingWhy: 'Se o editor perguntou "Build failed, do you want to continue?", há um erro em algum arquivo Java desta pasta.',
   unclosed: (open, close) => `Você abriu um ${open} e não fechou. Coloque o ${close} no lugar certo.`,
   endOpen: (line, open, close) => `O arquivo acabou e algo ficou aberto: a linha ${line} abriu um ${open} que não foi fechado. Coloque o ${close}.`,
   endMissing: (close) => `Falta fechar um bloco: coloque o ${close} que está faltando.`,
@@ -147,6 +161,12 @@ const en: Words = {
   blockedBy: (file, line) => `Java found an error in another file: ${file}, line ${line}.`,
   stillRuns: (program, file) => `If ${program} does not use ${file}, it runs anyway.`,
   answer: 'To run it anyway, choose Continue in the question the editor opened. If it is already closed, run it again.',
+  twin: (name, opened) => `There are two ${name} files, and Java ${opened ? 'opened the other one' : 'cannot tell which one to run'}.`,
+  twinFolders: (mine, other, opened) => `Yours is in ${mine}. The ${opened ? 'one that opened' : 'other one'} is in ${other}.`,
+  twinWhy: 'Java looks for the program by its class name, and both have the same name.',
+  twinFix: (folder) => `Open only the ${folder} folder (File > Open Folder menu) and run it again. Giving the file and the class another name also works.`,
+  waiting: 'The program has not opened yet.',
+  waitingWhy: 'If the editor asked "Build failed, do you want to continue?", there is an error in some Java file in this folder.',
   unclosed: (open, close) => `You opened a ${open} and did not close it. Put the ${close} in the right place.`,
   endOpen: (line, open, close) => `The file ended with something still open: line ${line} opened a ${open} that was never closed. Add the ${close}.`,
   endMissing: (close) => `A block is not closed: add the missing ${close}.`,
@@ -353,4 +373,27 @@ export function explainBlocked(p: SyntaxProblem, lines: readonly string[], progr
   return samePath(p.file, program)
     ? { ...view, title: w.blocked(p.line), fix: w.answer }
     : { ...view, title: w.blockedBy(there, p.line), sentences: [...view.sentences, w.stillRuns(here, there)], fix: w.answer };
+}
+
+/** O fim do caminho de cada pasta, a partir do ponto em que elas ficam diferentes. */
+function apart(a: string, b: string): [string, string] {
+  const [x, y] = [a, b].map((file) => file.split(/[\\/]/).slice(0, -1));
+  let same = 0;
+  while (same < Math.min(x.length, y.length) && samePath(x[same], y[same])) same++;
+  // Uma pasta dentro da outra: a de fora também precisa de um nome.
+  if (same === x.length || same === y.length) same = Math.max(same - 1, 0);
+  return [x.slice(same).join('/'), y.slice(same).join('/')];
+}
+
+/** Há um arquivo de mesmo nome em outra pasta, e o Java abriu aquele, ou nenhum (opened falso). */
+export function explainTwin(mine: string, other: string, language: Language, opened = true): BrokenView {
+  const w = language === 'pt' ? pt : en;
+  const [here, there] = apart(mine, other);
+  return { file: mine, line: 1, title: w.twin(fileName(mine), opened), sentences: [w.twinFolders(here, there, opened), w.twinWhy], fix: w.twinFix(here.split('/')[0]), raw: other };
+}
+
+/** O programa Java foi pedido e nada acontece. */
+export function explainWaiting(program: string, language: Language): BrokenView {
+  const w = language === 'pt' ? pt : en;
+  return { file: program, line: 1, title: w.waiting, sentences: [w.waitingWhy], fix: w.answer, raw: '' };
 }

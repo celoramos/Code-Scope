@@ -18,6 +18,7 @@ O que o Code Scope ainda não faz, ou faz diferente do que você poderia esperar
 - Fora de matrizes, um inteiro vira seta quando o código usa ele como posição: dentro de colchetes (`v[i]`), em `get(i)`, `insert(i, x)` e parecidos, comparado com o tamanho, ou na conta de outra posição (`meio = (inicio + fim) / 2`). Nomes em `codeScope.valueNames` nunca viram seta. Sem o arquivo-fonte, vira seta todo inteiro que caiba nos índices.
 - Pilha e fila são reconhecidas pelo uso da variável na função parada, e pelo arquivo inteiro quando essa função não diz nada. Uma coleção usada por uma função auxiliar pode mudar de papel quando o programa para lá.
 - **Ver rodando** vale para um arquivo solto em Python, JavaScript ou Java. TypeScript, C, C++, C# e Go precisam ser compilados ou de um projeto: neles, use o breakpoint e o F5.
+- Com dois arquivos Java de mesmo nome em pastas diferentes (`aula1/Main.java` e `aula2/Main.java`), a extensão de Java do VS Code pode abrir o outro. O painel percebe, encerra e avisa. Abra só a pasta da aula, ou dê nomes diferentes às classes.
 - A tela do programa mostra o que o debugger repassa. No Python com um `launch.json` seu, isso depende de `"redirectOutput": true`; no Java que lê do teclado, o texto fica só no terminal.
 - A explicação de erro de sintaxe cobre os enganos mais comuns de quem está começando em Python, JavaScript e Java; nos outros, o painel mostra a linha e a mensagem original.
 - A página salva mostra a execução gravada: dá para andar pelos passos, mas não para mudar o código e rodar de novo.

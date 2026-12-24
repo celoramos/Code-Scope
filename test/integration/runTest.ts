@@ -59,6 +59,9 @@ async function main() {
     missing = missing.filter((e) => !installed.has(e.toLowerCase()));
   }
 
+  // Um perfil usado antes lembra onde estava cada .java solto, e a extensão de Java abriria o da rodada anterior.
+  if (process.env.CODE_SCOPE_PROFILE) fs.rmSync(path.join(process.env.CODE_SCOPE_PROFILE, 'User', 'workspaceStorage'), { recursive: true, force: true });
+
   const open = (folder: string, env: Record<string, string> = {}) => runTests({
     vscodeExecutablePath: vscodePath,
     extensionTestsEnv: env,
@@ -77,13 +80,15 @@ async function main() {
   });
 
   const wanted = new RegExp(process.env.CODE_SCOPE_GREP ?? '');
-  const project = 'Projeto Maven';
-  if (process.env.CODE_SCOPE_GREP !== project) await open(path.join(root, 'samples', 'java'));
-  // Uma cópia: a extensão de Java escreve arquivos dela na pasta do projeto.
-  if (!wanted.test(project)) return;
-  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'code-scope-maven-'));
-  fs.cpSync(path.join(root, 'test', 'fixtures', 'maven'), copy, { recursive: true });
-  await open(copy, { CODE_SCOPE_GREP: project });
+  // Estes precisam de uma pasta própria, numa cópia: a extensão de Java escreve arquivos dela ali.
+  const alone = { 'Projeto Maven': 'maven', 'Mesmo nome': 'mesmo-nome' };
+  if (!Object.keys(alone).includes(process.env.CODE_SCOPE_GREP ?? '')) await open(path.join(root, 'samples', 'java'));
+  for (const [name, fixture] of Object.entries(alone)) {
+    if (!wanted.test(name)) continue;
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), `code-scope-${fixture}-`));
+    fs.cpSync(path.join(root, 'test', 'fixtures', fixture), copy, { recursive: true });
+    await open(copy, { CODE_SCOPE_GREP: name });
+  }
 }
 
 /**

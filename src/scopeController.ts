@@ -71,9 +71,9 @@ export class ScopeController implements vscode.Disposable {
       this.runner,
       registerDebugTracker({
         stopped: (session, threadId, reason) => void this.onStopped(session, threadId, reason),
-        request: (command) => this.runner.request(command),
-        event: (name, exitCode) => this.runner.event(name, exitCode),
-        output: (category, text) => this.runner.printed(category, text),
+        request: (command) => this.runner.panel.request(command),
+        event: (name, exitCode) => this.runner.panel.event(name, exitCode),
+        output: (category, text) => this.runner.panel.printed(category, text),
         terminal: (pid) => this.runner.openedTerminal(pid),
       }),
       registerPauseOnErrors(() => readSettings().pauseOnErrors, log),
@@ -110,7 +110,7 @@ export class ScopeController implements vscode.Disposable {
     this.view.post({ type: 'reset' });
     // Sem passos e com a sessão encerrada, o painel diria que o programa não parou.
     this.setState(this.state === 'ended' ? 'idle' : this.state);
-    this.runner.cleared();
+    this.runner.panel.cleared();
   }
 
   private async onSessionStart(session: vscode.DebugSession) {
@@ -138,7 +138,7 @@ export class ScopeController implements vscode.Disposable {
 
   private async onStopped(session: vscode.DebugSession, threadId: number | undefined, reason?: string) {
     const gen = this.stops.start();
-    this.runner.stopped();
+    this.runner.panel.stopped();
     const started = Date.now();
     try {
       let step: Step | undefined;
@@ -163,6 +163,7 @@ export class ScopeController implements vscode.Disposable {
       }
       const collected = step.collected;
       if (!this.stops.isCurrent(gen)) return;
+      if (await this.runner.openedTwin(session, collected.snapshot.file)) return;
       const lost = this.stops.takeLost();
       if (lost > 0) collected.snapshot.skipped = lost;
       this.log.debug(`adaptador: ${collected.adapter.id} (sessão ${session.type}), coleta em ${Date.now() - started} ms`);
@@ -170,7 +171,7 @@ export class ScopeController implements vscode.Disposable {
       this.log.debug('locals', JSON.stringify(collected.raw.locals));
       this.log.debug('snapshot', JSON.stringify(collected.snapshot));
       this.lastRaw = collected.raw;
-      this.runner.beforeStep(collected.snapshot);
+      this.runner.panel.beforeStep(collected.snapshot);
       this.history.push(collected.snapshot);
       this.showCurrent();
       await this.revealOnFirstStop();
@@ -179,7 +180,7 @@ export class ScopeController implements vscode.Disposable {
       this.log.error('falha ao ler variáveis', err instanceof Error ? err : String(err));
       this.view.post({ type: 'error', text: readError(uiLanguage(), err) });
     } finally {
-      if (this.stops.isCurrent(gen)) this.runner.readDone();
+      if (this.stops.isCurrent(gen)) this.runner.panel.readDone();
       this.stops.finish(gen);
     }
   }
@@ -195,7 +196,7 @@ export class ScopeController implements vscode.Disposable {
         this.sendSettings();
         this.sendMissingDebugger();
         this.view.post({ type: 'session', state: this.state });
-        this.runner.resend();
+        this.runner.panel.resend();
         this.trail.send();
         this.showCurrent();
         break;
@@ -304,7 +305,7 @@ export class ScopeController implements vscode.Disposable {
     const compare = this.compared && { current: summarizeSession(this.history.all()), saved: this.compared };
     const frame = makeFrame(step, readSettings().frame);
     this.view.post({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });
-    this.runner.shown(frame);
+    this.runner.panel.shown(frame);
     void this.trail.shown(frame);
   }
 

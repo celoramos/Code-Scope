@@ -4,7 +4,7 @@ import { ProgramOutput } from '../src/core/programOutput';
 import { makeFrame } from '../src/model/frame';
 import { History } from '../src/model/history';
 import type { Snapshot } from '../src/model/snapshot';
-import { explainBlocked, explainSyntax, javaProblem, nodeProblem, pythonProblem, type SyntaxProblem } from '../src/model/syntaxErrors';
+import { explainBlocked, explainSyntax, explainTwin, explainWaiting, javaProblem, nodeProblem, pythonProblem, type SyntaxProblem } from '../src/model/syntaxErrors';
 import { openPanel, texts, visible } from './panel';
 
 /*
@@ -189,6 +189,43 @@ describe('Java: o erro está em outro arquivo', () => {
     assert.equal(view.title, 'O Java achou um erro na linha 1.');
     assert.equal(view.sentences.length, 1);
     assert.match(view.fix ?? '', /Continue/);
+  });
+});
+
+describe('dois arquivos Java com o mesmo nome', () => {
+  it('diz em que pasta está o da pessoa, em que pasta está o que abriu e o que fazer', () => {
+    const pt = explainTwin('C:\\aulas\\aula1\\Main.java', 'c:/aulas/aula2/Main.java', 'pt');
+    assert.equal(pt.title, 'Há dois arquivos Main.java, e o Java abriu o outro.');
+    assert.deepEqual(pt.sentences, ['O seu está em aula1. O que abriu está em aula2.', 'O Java procura o programa pelo nome da classe, e o nome é o mesmo nos dois.']);
+    assert.match(pt.fix ?? '', /Abra só a pasta aula1 .*Abrir Pasta/);
+    assert.equal(pt.raw, 'c:/aulas/aula2/Main.java');
+    const en = explainTwin('/aulas/aula1/Main.java', '/aulas/aula2/Main.java', 'en');
+    assert.equal(en.title, 'There are two Main.java files, and Java opened the other one.');
+    assert.match(en.fix ?? '', /Open only the aula1 folder/);
+  });
+
+  it('com a mesma pasta src nos dois, mostra o que muda no caminho', () => {
+    const view = explainTwin('/aulas/aula1/src/Main.java', '/aulas/aula2/src/Main.java', 'pt');
+    assert.equal(view.sentences[0], 'O seu está em aula1/src. O que abriu está em aula2/src.');
+    assert.match(view.fix ?? '', /Abra só a pasta aula1 /);
+    // Uma pasta dentro da outra: o nome da de dentro basta, e a de fora também tem nome.
+    assert.equal(explainTwin('/aulas/Main.java', '/aulas/aula2/Main.java', 'pt').sentences[0], 'O seu está em aulas. O que abriu está em aulas/aula2.');
+  });
+
+  it('quando o Java não abre nenhum dos dois, não diz que abriu', () => {
+    const pt = explainTwin('/aulas/aula1/Main.java', '/aulas/aula2/Main.java', 'pt', false);
+    assert.equal(pt.title, 'Há dois arquivos Main.java, e o Java não sabe qual abrir.');
+    assert.equal(pt.sentences[0], 'O seu está em aula1. O outro está em aula2.');
+    assert.doesNotMatch(JSON.stringify(explainTwin('/aulas/aula1/Main.java', '/aulas/aula2/Main.java', 'en', false)), /opened/);
+  });
+
+  it('o editor parado numa pergunta: explica sem afirmar que ela apareceu', () => {
+    const pt = explainWaiting('/p/Main.java', 'pt');
+    assert.equal(pt.title, 'O programa ainda não abriu.');
+    assert.match(pt.sentences[0], /^Se o editor perguntou "Build failed, do you want to continue\?"/);
+    assert.match(pt.fix ?? '', /Continue/);
+    assert.equal(pt.raw, '');
+    assert.match(explainWaiting('/p/Main.java', 'en').sentences[0], /^If the editor asked/);
   });
 });
 
