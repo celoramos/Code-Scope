@@ -33,7 +33,7 @@ export const shortType = (type: string) => pointed(type).replace(/<.*$/s, '').sp
 const plain = (v: DapVariable, shape: VariableShape): Translated => ({ ...v, variablesReference: 0, shape });
 const text = (v: DapVariable, value = v.value) => plain({ ...v, value }, { kind: 'scalar', value });
 /** "Ret{l:1, a:2}" como se escreve: "Ret {l: 1, a: 2}". O que está entre aspas fica como veio. */
-const spaced = (value: string) => value.replace(/"(?:[^"\\]|\\.)*"|([\p{L}\p{N}_])\{|([{,]\s*[\p{L}\p{N}_]+):(?=\S)/gu, (whole, name?: string, field?: string) => (name ? `${name} {` : field ? `${field}: ` : whole));
+const spaced = (value: string) => value.replace(/"(?:[^"\\]|\\.)*"|([\p{L}\p{N}_])\{|(?<=[{,]\s*)([\p{L}\p{N}_]+):(?=\S)/gu, (whole, name?: string, field?: string) => (name ? `${name} {` : field ? `${field}: ` : whole));
 
 const child = async (v: DapVariable, name: string, ask: Ask) => (await ask.raw(v)).find((c) => c.name === name);
 

@@ -121,6 +121,20 @@ describe('Rust: a condição é calculada com os valores do painel', () => {
   });
 });
 
+describe('Rust: o struct e o enum como se escrevem', () => {
+  it('com espaço depois dos dois-pontos em todos os campos, e sem mexer no que está entre aspas', async () => {
+    const enums: [string, string][] = [
+      ['Ret{l:3, a:-3}', 'Ret {l: 3, a: -3}'],
+      ['Nome{t:"a{b:c", p:Ponto{x:1, y:2}}', 'Nome {t: "a{b:c", p: Ponto {x: 1, y: 2}}'],
+      ['Circulo(1.5)', 'Circulo(1.5)'],
+    ];
+    for (const [value, shown] of enums) {
+      const { snapshot } = await stepOf({ type: 'lldb', file: '/x/a.rs', source: 'fn main() {\n    fim();\n}\n', line: 2, frame: 'a::main', scopes: { Local: [{ name: 'f', type: 'a::Forma', value }] } });
+      assert.equal(snapshot.scalars?.[0].value, shown);
+    }
+  });
+});
+
 describe('Rust 1.101: usize e isize chegam com o nome do Rust', () => {
   it('continuam sendo inteiros, como o "unsigned long long" de antes', async () => {
     const locals: Raw[] = [
