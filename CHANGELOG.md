@@ -1,6 +1,6 @@
 # Changelog
 
-## Próxima versão
+## 0.9.3
 
 ### Novo
 

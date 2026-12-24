@@ -18,7 +18,7 @@
   ]]></description>
 
   <change-notes><![CDATA[
-    <b>Next version</b>
+    <b>0.9.3</b>
     <ul>
       <li><b>Watch it run:</b> runs the open Java file one line at a time, stopped at the first line of <code>main</code>, with no breakpoint and no project setup. Next line, Step into and Play slowly are buttons in the panel.</li>
       <li><b>First steps:</b> ten short lessons, from printing text to the first method, each with a challenge the panel checks.</li>
