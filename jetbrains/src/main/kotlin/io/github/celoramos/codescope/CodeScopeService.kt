@@ -45,7 +45,8 @@ class CodeScopeService(private val project: Project) : Disposable {
     private val early = mutableListOf<JsonObject>()
     /** A sessão que o painel mostra: a última que começou ou parou. */
     @Volatile private var active: SessionEvents? = null
-    @Volatile private var dap: JavaDap? = null
+    @Volatile internal var dap: JavaDap? = null
+        private set
     private var revealed = false
     /** Os avisos do depurador saem um de cada vez, na ordem em que aconteceram. */
     val queue: ExecutorService = AppExecutorUtil.createBoundedApplicationPoolExecutor("Code Scope", 1)

@@ -6,7 +6,7 @@ import com.google.gson.JsonObject
 import com.intellij.debugger.engine.DebugProcessImpl
 import com.intellij.debugger.engine.JavaValue
 import com.intellij.debugger.engine.SuspendContextImpl
-import com.intellij.debugger.engine.events.DebuggerCommandImpl
+import com.intellij.debugger.engine.events.SuspendContextCommandImpl
 import com.intellij.debugger.jdi.StackFrameProxyImpl
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.project.Project
@@ -240,11 +240,15 @@ class JavaDap(
         )
     }
 
-    /** Roda na thread do depurador, a única onde a JDI pode ser lida. */
+    /**
+     * Roda na thread do depurador, a única onde a JDI pode ser lida. O comando é o que espera a parada: enquanto
+     * a IDE executa um toString do programa para mostrar uma variável, a thread do programa está andando, e um
+     * comando comum entraria no meio e falharia com "Couldn't evaluate expression after 'Pause Program'".
+     */
     private fun <T> jdi(block: () -> T): T {
         val future = CompletableFuture<T>()
-        process.managerThread.schedule(object : DebuggerCommandImpl() {
-            override fun action() {
+        process.managerThread.schedule(object : SuspendContextCommandImpl(context) {
+            override fun contextAction(suspendContext: SuspendContextImpl) {
                 try {
                     future.complete(block())
                 } catch (e: Throwable) {

@@ -14,8 +14,12 @@ import com.intellij.openapi.projectRoots.ProjectJdkTable
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.wm.WindowManager
 import com.intellij.util.ui.UIUtil
+import com.intellij.xdebugger.XDebuggerManager
+import com.intellij.xdebugger.evaluation.XDebuggerEvaluator
+import com.intellij.xdebugger.frame.XValue
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import javax.swing.JList
@@ -39,7 +43,9 @@ public class Ola {
     }
 }
 """
-private const val DOBRO = "public class Dobro {\n    int valor;\n\n    Dobro(int n) {\n        valor = n * 2;\n    }\n}\n"
+// O toString demorado dá tempo de ler o programa enquanto a IDE o executa (readWhileEvaluating).
+private const val DOBRO = "public class Dobro {\n    int valor;\n\n    Dobro(int n) {\n        valor = n * 2;\n    }\n\n" +
+    "    public String toString() {\n        try { Thread.sleep(1500); } catch (InterruptedException e) { }\n        return \"dobro \" + valor;\n    }\n}\n"
 
 internal fun checkRun(project: Project) {
     // Fora do projeto, numa pasta com acento; no projeto há outro Ola.java, que não pode ser confundido com este.
@@ -79,6 +85,7 @@ internal fun checkRun(project: Project) {
         panel.waitFor("o texto na tela do programa", "document.getElementById('screen-text').textContent.includes('Olá, Zoé!')")
         panel.click("next")
         panel.stop(11)
+        readWhileEvaluating(project)
         panel.click("next")
         panel.stop(12)
         panel.click("next")
@@ -122,6 +129,26 @@ internal fun checkRun(project: Project) {
     } finally {
         folder.parentFile.deleteRecursively()
     }
+}
+
+/**
+ * A IDE chama o toString dos objetos para mostrá-los nas variáveis dela, e enquanto ele roda o programa não
+ * está parado: a leitura do painel tem de esperar, e não falhar com "Couldn't evaluate expression after 'Pause Program'".
+ */
+private fun readWhileEvaluating(project: Project) {
+    val dap = project.service<CodeScopeService>().dap ?: error("o programa não está parado")
+    val evaluator = XDebuggerManager.getInstance(project).currentSession?.currentStackFrame?.evaluator ?: error("sem avaliador")
+    val answer = CompletableFuture<Long>()
+    evaluator.evaluate("d.toString()", object : XDebuggerEvaluator.XEvaluationCallback {
+        override fun evaluated(result: XValue) { answer.complete(System.nanoTime()) }
+        override fun errorOccurred(errorMessage: String) { answer.completeExceptionally(IllegalStateException(errorMessage)) }
+    }, null)
+    Thread.sleep(500)
+    val before = !answer.isDone
+    val frames = dap.handle("stackTrace", null).asJsonObject.getAsJsonArray("stackFrames")
+    check(frames.size() > 0) { "a pilha veio vazia" }
+    answer.get(20, TimeUnit.SECONDS)
+    check(before) { "o toString acabou antes da leitura: o teste não provou nada" }
 }
 
 /** Escolhe um item da lista que a IDE abriu por cima do editor. */
