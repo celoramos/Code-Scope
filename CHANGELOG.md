@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.4
+
+### Novo
+
+- **PHP, Ruby, Rust, Dart e Lua:** cada uma ganhou um adaptador próprio. Listas, dicionários, matrizes, pilhas, filas, objetos, listas ligadas e árvores aparecem desenhados, e as frases explicam `elsif`, `unless`, `until`, `repeat`, `rescue` e o `for` de cada linguagem. Em Lua, as posições começam em 1, como no programa. O mesmo programa roda no debugger real das cinco a cada mudança no código, no Windows e no Linux, e está em `samples/` com o `launch.json` pronto.
+- Nessas linguagens e nas que não têm adaptador, quando o painel não sabe desenhar uma variável, ele diz o nome dela e onde ver o valor. Antes, ela sumia e a frase era "Nada mudou neste passo".
+
+### Mudou
+
+- O README lista as linguagens testadas. Antes, dizia que qualquer linguagem com debugger no VS Code funcionava, e várias mostravam o painel vazio ou frases erradas.
+
+### Corrigido
+
+- Andando linha por linha, o passo que caía num breakpoint virava "O programa correu até o breakpoint". Com um breakpoint dentro de um laço, isso acontecia em toda volta. Agora ele é um passo como os outros, no VS Code e no IntelliJ.
+- Variável que troca de tipo (`x = None` e depois `x = 5`): a frase diz que `x` mudou de None para 5. Antes, dizia que `x` tinha sido criada e que tinha saído de escopo.
+- Quando duas chamadas terminavam no mesmo passo, a frase dizia que continuava uma que já tinha acabado.
+- Go: o objeto que já existia não é mais contado como novo quando uma chamada volta.
+- **IntelliJ:** às vezes o painel ficava sem as variáveis de uma parada, com a mensagem "Couldn't evaluate expression after 'Pause Program'". Acontecia quando a leitura caía no meio de um `toString` que a própria IDE estava executando; agora ela espera.
+
 ## 0.9.3
 
 ### Novo
