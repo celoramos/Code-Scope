@@ -22,6 +22,7 @@ import com.sun.jdi.PrimitiveValue
 import com.sun.jdi.StringReference
 import com.sun.jdi.Value
 import com.sun.jdi.event.ExceptionEvent
+import com.sun.jdi.event.StepEvent
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
@@ -48,8 +49,18 @@ class JavaDap(
         return nodes.size
     }
 
-    /** "step" quando não há breakpoint na linha: o painel avisa quando o F9 pulou várias linhas. */
-    fun reason(): String = jdi { if (exceptionEvent() != null) "exception" else if (atBreakpoint()) "breakpoint" else "step" }
+    /**
+     * "breakpoint" quando o programa correu até um: o painel avisa quando o F9 pulou várias linhas. O F8 que cai numa
+     * linha com breakpoint chega com os dois eventos juntos, e é um passo como os outros.
+     */
+    fun reason(): String = jdi {
+        when {
+            exceptionEvent() != null -> "exception"
+            context.eventSet?.any { it is StepEvent } == true -> "step"
+            atBreakpoint() -> "breakpoint"
+            else -> "step"
+        }
+    }
 
     private fun atBreakpoint(): Boolean = ReadAction.computeBlocking<Boolean, Throwable> {
         val position = session.currentPosition ?: return@computeBlocking false

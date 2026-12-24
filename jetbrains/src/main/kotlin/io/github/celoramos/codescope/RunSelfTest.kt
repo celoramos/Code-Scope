@@ -12,9 +12,11 @@ import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.projectRoots.ProjectJdkTable
 import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.wm.WindowManager
 import com.intellij.util.ui.UIUtil
 import com.intellij.xdebugger.XDebuggerManager
+import com.intellij.xdebugger.XDebuggerUtil
 import com.intellij.xdebugger.evaluation.XDebuggerEvaluator
 import com.intellij.xdebugger.frame.XValue
 import java.io.File
@@ -83,8 +85,11 @@ internal fun checkRun(project: Project) {
         panel.click("next")
         panel.stop(10)
         panel.waitFor("o texto na tela do programa", "document.getElementById('screen-text').textContent.includes('Olá, Zoé!')")
+        // O F8 que cai num breakpoint andou uma linha: não é "o programa correu até o breakpoint".
+        toggleBreakpoint(project, ola, 11)
         panel.click("next")
-        panel.stop(11)
+        check(!panel.stop(11).has("jumped")) { "o passo que caiu num breakpoint virou um salto" }
+        toggleBreakpoint(project, ola, 11)
         readWhileEvaluating(project)
         panel.click("next")
         panel.stop(12)
@@ -149,6 +154,11 @@ private fun readWhileEvaluating(project: Project) {
     check(frames.size() > 0) { "a pilha veio vazia" }
     answer.get(20, TimeUnit.SECONDS)
     check(before) { "o toString acabou antes da leitura: o teste não provou nada" }
+}
+
+private fun toggleBreakpoint(project: Project, source: File, line: Int) = ApplicationManager.getApplication().invokeAndWait {
+    val file = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(source) ?: error(source.path)
+    XDebuggerUtil.getInstance().toggleLineBreakpoint(project, file, line - 1)
 }
 
 /** Escolhe um item da lista que a IDE abriu por cima do editor. */
