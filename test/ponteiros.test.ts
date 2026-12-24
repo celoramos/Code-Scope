@@ -95,7 +95,7 @@ describe('C: o array que a função recebe por ponteiro', () => {
         2: [{ name: '*v', value: '5', type: 'int', variablesReference: 0 }],
         3: items,
       },
-      { n: { result: '3' }, '*v@3': { result: '{5, 1, 4}', variablesReference: 3 } },
+      { n: { result: '3' }, '*(int (*)[3])v': { result: '{5, 1, 4}', variablesReference: 3 } },
     );
     const snap = await step(s, source);
     assert.deepEqual(snap.arrays.find((a) => a.name === 'v')?.values, ['5', '1', '4']);

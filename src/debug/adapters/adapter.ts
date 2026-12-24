@@ -99,6 +99,8 @@ export interface LanguageAdapter {
   elementIndex(name: string): number | undefined;
   /** O que a resposta a uma condição quer dizer, quando não é true ou false (0 e 1 no C). */
   truth?(result: string): boolean | undefined;
+  /** Como escrever uma expressão do código para este debugger, quando não é do jeito que está. */
+  expression?(expression: string): string;
   /** Pergunta "este valor conta como verdadeiro?" na linguagem: bool(fila), !!(atual). */
   truthy?(expression: string): string;
   /** O debugger erra as contas da linguagem: a condição é calculada com os valores do passo, sem perguntar. */

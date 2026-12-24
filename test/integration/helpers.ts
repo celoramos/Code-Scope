@@ -9,6 +9,28 @@ import type { Snapshot } from '../../src/model/snapshot';
 export const samplesRoot = path.resolve(__dirname, '..', 'samples');
 const dumpDir = path.resolve(__dirname);
 
+function onPath(name: string): string | undefined {
+  for (const d of (process.env.PATH ?? '').split(path.delimiter)) {
+    for (const ext of ['.exe', '']) {
+      const p = path.join(d, name + ext);
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Como debugar C e C++ aqui: o gdb do PATH (o cppdbg pede o caminho completo) ou, no macOS, que não tem gdb,
+ * o lldb que vem na extensão C/C++. CODE_SCOPE_C=codelldb troca pela extensão CodeLLDB. Sem debugger, undefined.
+ */
+export function cDebugger(): Record<string, unknown> | undefined {
+  if (process.env.CODE_SCOPE_C === 'codelldb') return vscode.extensions.getExtension('vadimcn.vscode-lldb') && { type: 'lldb' };
+  if (!vscode.extensions.getExtension('ms-vscode.cpptools')) return undefined;
+  if (process.platform === 'darwin') return { type: 'cppdbg', MIMode: 'lldb', externalConsole: false };
+  const gdb = onPath('gdb');
+  return gdb ? { type: 'cppdbg', MIMode: 'gdb', miDebuggerPath: gdb, externalConsole: false } : undefined;
+}
+
 /** Se o painel estava visível na primeira parada do último debugFile. */
 export let visibleAtFirstStop = false;
 /** Se o programa do último debugFile terminou sozinho, antes de acabarem os passos. */

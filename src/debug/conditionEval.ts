@@ -19,6 +19,7 @@ export interface Asking {
   truthy?: LanguageAdapter['truthy'];
   readsOnly?: LanguageAdapter['readsOnly'];
   computes?: LanguageAdapter['computes'];
+  expression?: LanguageAdapter['expression'];
 }
 
 /** O valor já é verdadeiro ou falso: comparação, negação. O que está entre parênteses e colchetes não conta. */
@@ -51,12 +52,12 @@ export async function evaluateCondition(
   parsed: ParsedCondition,
   snapshot: Snapshot,
   run?: HeaderRun,
-  { constants = new Map(), truth, truthy, readsOnly = (part) => isSafe(part), computes }: Asking = {},
+  { constants = new Map(), truth, truthy, readsOnly = (part) => isSafe(part), computes, expression: written = (e) => e }: Asking = {},
 ): Promise<ConditionInfo> {
   // Os valores que o começo ou o passo vão deixar: quem faz a conta é o programa, com os tipos dele.
   const ahead: Ahead | undefined = run && { ...run, vars: [] };
   for (const { name, expr } of run?.vars ?? []) {
-    const value = await evalNumber(session, frameId, replaceNames(expr, constants));
+    const value = await evalNumber(session, frameId, written(replaceNames(expr, constants)));
     ahead?.vars.push({ name, ...(value !== undefined ? { value } : {}) });
   }
   const names = new Map([...constants, ...(run?.vars ?? []).map((v): [string, string] => [v.name, replaceNames(v.expr, constants)])]);
@@ -90,7 +91,7 @@ export async function evaluateCondition(
       continue;
     }
     const expression = replaceNames(text, names);
-    let value = computes ? compute(shown ?? text) : readsOnly(text, known) && !spends(text, snapshot) ? await evalBoolean(session, frameId, truthy && !isBoolean(expression) ? truthy(expression) : expression, truth) : undefined;
+    let value = computes ? compute(shown ?? text) : readsOnly(text, known) && !spends(text, snapshot) ? await evalBoolean(session, frameId, written(truthy && !isBoolean(expression) ? truthy(expression) : expression), truth) : undefined;
     if (value === undefined && !computes && shown && readsOnly(text, known)) value = compared(shown);
     if (value !== undefined) part.value = value;
     if (value === false) groupFailed = true;

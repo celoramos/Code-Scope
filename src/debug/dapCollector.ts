@@ -150,6 +150,7 @@ export async function collectSnapshot(
     enums: await opts.enumTypes?.(file),
     // Campo que guarda um array (a pilha dentro de uma classe Stack): os itens, como na chamada de baixo.
     sequenceText: (v, shape) => itemsText(session, adapter, v, shape, frame.id),
+    indirectText: (v) => indirectText(session, adapter, v, frame.id),
   });
   const arrays: ArrayVar[] = [];
   const arrayVars: { array: ArrayVar; v: DapVariable }[] = [];

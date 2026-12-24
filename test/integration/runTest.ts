@@ -39,7 +39,7 @@ async function main() {
   const only = process.env.CODE_SCOPE_EXTENSIONS;
   const extensions = only !== undefined ? only.split(',').filter(Boolean) : ['vscjava.vscode-java-pack', 'ms-python.debugpy'];
   if (only === undefined && has('dotnet')) extensions.push('ms-dotnettools.csharp');
-  if (only === undefined && has('gcc') && has('gdb')) extensions.push('ms-vscode.cpptools');
+  if (only === undefined && has('gcc') && (has('gdb') || process.platform === 'darwin')) extensions.push('ms-vscode.cpptools');
   // Go: o dlv responde a 'dlv version', não a --version.
   if (only === undefined && cp.spawnSync('dlv', ['version'], { shell: process.platform === 'win32' }).status === 0) extensions.push('golang.go');
 

@@ -39,6 +39,8 @@ export interface HeapOptions {
    * só o tamanho, e "[0]" parece um array com o número zero dentro.
    */
   sequenceText?: (v: DapVariable, shape: Extract<VariableShape, { kind: 'sequence' }>) => Promise<string | undefined>;
+  /** Texto que o debugger não mostra e uma expressão lê: a std::string num gdb sem os pretty-printers. */
+  indirectText?: (v: DapVariable) => Promise<string | undefined>;
 }
 
 /**
@@ -204,8 +206,11 @@ class HeapContext {
       case 'map':
         // "{3}" seria lido como um conjunto com o 3 dentro.
         return { name: c.name, value: s.length === 0 ? '{}' : '{…}' };
-      default:
-        return this.adapter.isNull?.(c) ? { name: c.name, value: c.value, ref: null } : undefined;
+      default: {
+        if (this.adapter.isNull?.(c)) return { name: c.name, value: c.value, ref: null };
+        const read = await this.opts.indirectText?.(c);
+        return read !== undefined ? { name: c.name, value: read } : undefined;
+      }
     }
   }
 

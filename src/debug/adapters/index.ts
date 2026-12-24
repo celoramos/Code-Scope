@@ -2,6 +2,7 @@ import { enclosingFunction } from '../../model/enclosing';
 import type { Snapshot } from '../../model/snapshot';
 import type { LanguageAdapter } from './adapter';
 import { cAdapter } from './c';
+import { codeLldbAdapter } from './codelldb';
 import { csharpAdapter } from './csharp';
 import { dartAdapter } from './dart';
 import { genericAdapter } from './generic';
@@ -15,7 +16,7 @@ import { rubyAdapter } from './ruby';
 import { rustAdapter } from './rust';
 
 /** Adaptadores com regras próprias. Para adicionar uma linguagem, crie o arquivo e registre aqui. */
-export const ADAPTERS: readonly LanguageAdapter[] = [javaAdapter, javascriptAdapter, pythonAdapter, csharpAdapter, cAdapter, goAdapter, phpAdapter, luaAdapter, rubyAdapter, dartAdapter, rustAdapter];
+export const ADAPTERS: readonly LanguageAdapter[] = [javaAdapter, javascriptAdapter, pythonAdapter, csharpAdapter, cAdapter, codeLldbAdapter, goAdapter, phpAdapter, luaAdapter, rubyAdapter, dartAdapter, rustAdapter];
 
 /**
  * Escolhe pelo tipo da sessão de debug; se for desconhecido, pela extensão do

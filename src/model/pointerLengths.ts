@@ -16,8 +16,8 @@ import { IDENT, NAME_START } from './names';
  */
 
 const INTEGER_PARAM = /^(?:const\s+)?(?:unsigned\s+|signed\s+)?(?:int|long|short|long\s+long|size_t|ssize_t|unsigned)\s+([\p{L}_][\p{L}\p{N}_]*)$/u;
-/** Ponteiro ou array de número ("int *v", "double notas[]", "float v[10]"); char * é texto, não entra. */
-const ARRAY_PARAM = /^(?:const\s+)?(?:unsigned\s+|signed\s+)?(?:int|long|short|long\s+long|float|double|size_t|bool|_Bool)\s*(?:\*\s*([\p{L}_][\p{L}\p{N}_]*)|([\p{L}_][\p{L}\p{N}_]*)\s*\[\s*([\p{L}\p{N}_]*)\s*\])$/u;
+/** Ponteiro ou array de número ("int *v", "double notas[]", "float v[10]", "int m[][3]"); char * é texto, não entra. */
+const ARRAY_PARAM = /^(?:const\s+)?(?:unsigned\s+|signed\s+)?(?:int|long|short|long\s+long|float|double|size_t|bool|_Bool)\s*(?:\*\s*([\p{L}_][\p{L}\p{N}_]*)|([\p{L}_][\p{L}\p{N}_]*)\s*\[\s*([\p{L}\p{N}_]*)\s*\](?:\s*\[[^\]]*\])*)$/u;
 
 /** Separa por vírgulas que não estão dentro de parênteses, colchetes ou chaves. */
 function splitTop(text: string): string[] {

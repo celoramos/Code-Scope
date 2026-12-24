@@ -221,8 +221,8 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
     const run = parsed.keyword === 'for' && line !== undefined && place ? headerRun(line, place.from, column, snap, { ...opts, reason }, collected.adapter.id) : undefined;
     // O passo muda o programa (c = le()): o que a condição vai dar, só rodando.
     if (run === 'unknown') return { snapshot: snap, collected };
-    const { truth, truthy, readsOnly, computes, constants } = collected.adapter;
-    snap.condition = await evaluateCondition(session, collected.raw.frame.id, parsed, snap, run, { truth, truthy, readsOnly, computes, constants: source && constants?.(source.text) });
+    const { truth, truthy, readsOnly, computes, constants, expression } = collected.adapter;
+    snap.condition = await evaluateCondition(session, collected.raw.frame.id, parsed, snap, run, { truth, truthy, readsOnly, computes, expression, constants: source && constants?.(source.text) });
     if (startsLoop(snap, { ...opts, reason }, run)) snap.condition.first = true;
   }
   return { snapshot: snap, collected };
