@@ -22,6 +22,7 @@
 - Go: o objeto que já existia não é mais contado como novo quando uma chamada volta.
 - Lua: às vezes uma parada se perdia, porque o debugger jogava fora o que o painel estava lendo. Agora ele lê de novo.
 - Dart: às vezes o painel mostrava um erro ao começar o programa ("Thread 1 is not paused").
+- Com outro programa parado no debugger, **Próxima linha**, **Entrar na função** e **Rodar devagar** andavam no outro. Agora andam no que o painel mostra.
 - C++: `int &a`, o parâmetro por referência, aparece no painel. Antes sumia, e `troca(int &a, int &b)` não mostrava nada.
 - C e C++: a matriz que não é quadrada mostra as linhas certas (`int m[2][3]` ganhava uma terceira linha, vazia), e o `int m[][3]` que a função recebe é desenhado como matriz.
 - C++: a constante de `enum class` e a `std::string` dentro de um struct aparecem.

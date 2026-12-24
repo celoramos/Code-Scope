@@ -50,7 +50,8 @@ jobs:
           cache: npm
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          # No chip Apple o Temurin não vem na máquina, e em 24/12/2026 a API do Adoptium saiu do ar.
+          distribution: ${{ runner.os == 'macOS' && 'microsoft' || 'temurin' }}
           java-version: 21
       - uses: actions/setup-python@v7
         id: python
@@ -288,7 +289,8 @@ jobs:
           cache: npm
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          # No chip Apple o Temurin não vem na máquina, e em 24/12/2026 a API do Adoptium saiu do ar.
+          distribution: ${{ runner.os == 'macOS' && 'microsoft' || 'temurin' }}
           java-version: 21
       - run: npm ci
       - run: ./gradlew buildPlugin verifyPluginStructure --console=plain

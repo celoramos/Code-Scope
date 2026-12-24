@@ -155,7 +155,7 @@ export class ScopeController implements vscode.Disposable {
 
   private async onStopped(session: vscode.DebugSession, threadId: number | undefined, reason?: string) {
     const gen = this.stops.start();
-    this.runner.panel.stopped();
+    this.runner.stopped(session, threadId);
     const started = Date.now();
     try {
       let step: Step | undefined;

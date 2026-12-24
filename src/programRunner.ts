@@ -93,6 +93,8 @@ export class ProgramRunner implements vscode.Disposable {
   /** O arquivo Java que o botão pediu, até o debugger parar nele pela primeira vez. */
   private asked?: string;
   private terminalPid?: number;
+  /** Onde o programa que o painel mostra está parado. */
+  private at?: { session: vscode.DebugSession; threadId: number };
 
   constructor(private readonly host: RunnerHost) {
     this.panel = new ProgramPanel({
@@ -102,7 +104,7 @@ export class ProgramRunner implements vscode.Disposable {
       show: () => host.show(),
       speed: () => readSettings().animationSpeed,
       program: () => this.program && path.basename(this.program.fileName),
-      step: (kind) => void vscode.commands.executeCommand(`workbench.action.debug.${kind === 'into' ? 'stepInto' : 'stepOver'}`),
+      step: (kind) => void this.command(kind === 'into' ? 'stepInto' : 'stepOver'),
       source: (file) => vscode.workspace.textDocuments.find((d) => d.fileName === file)?.getText(),
       keyboard: async () => {
         const terminal = await this.findTerminal();
@@ -125,8 +127,25 @@ export class ProgramRunner implements vscode.Disposable {
     this.panel.sessionStarted(!session.parentSession);
   }
 
+  /** A parada chegou, e é dela que o painel vai mostrar as variáveis. */
+  stopped(session: vscode.DebugSession, threadId: number | undefined) {
+    this.at = threadId === undefined ? undefined : { session, threadId };
+    this.panel.stopped();
+  }
+
+  /**
+   * Pede um passo ao editor, no programa que o painel mostra. Sem dizer qual, ele anda na sessão em foco, que com
+   * dois programas abertos é a primeira. O id da thread é o que o VS Code monta (debugModel.ts, Thread.getId);
+   * se ele não reconhecer, vale o foco.
+   */
+  private command(name: 'stepOver' | 'stepInto' | 'continue'): Thenable<unknown> {
+    const at = this.at && { sessionId: this.at.session.id, threadId: `thread:${this.at.session.id}:${this.at.threadId}` };
+    return vscode.commands.executeCommand(`workbench.action.debug.${name}`, undefined, at);
+  }
+
   sessionEnded(session: vscode.DebugSession) {
     if (session === this.own) this.own = undefined;
+    if (session === this.at?.session) this.at = undefined;
     // Só aqui: o terminal abre antes de o editor avisar que a sessão começou.
     if (!session.parentSession) this.terminalPid = undefined;
     this.panel.sessionEnded();
@@ -237,7 +256,7 @@ export class ProgramRunner implements vscode.Disposable {
     if (session !== this.own) return false;
     const stack = (await session.customRequest('stackTrace', { threadId })) as { stackFrames?: { source?: { path?: string } }[] } | undefined;
     if (!outsideProgram(stack?.stackFrames ?? [])) return false;
-    await vscode.commands.executeCommand('workbench.action.debug.continue');
+    await this.command('continue');
     return true;
   }
 

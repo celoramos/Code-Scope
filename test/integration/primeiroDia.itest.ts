@@ -123,6 +123,31 @@ describe('Primeiro dia: só os botões do painel', () => {
     assert.ok(!page.includes(path.basename(dir)));
   });
 
+  // O editor mantém o foco na sessão que já estava aberta: o F10 dele anda nela, e o botão do painel andava junto.
+  it('com outro programa parado no F5, os botões andam no que o painel mostra', async () => {
+    const other = path.join(dir, 'parado.js');
+    fs.writeFileSync(other, 'let a = 1;\na = 2;\na = 3;\na = 4;\nconsole.log(a);\n');
+    const cs = await api();
+    await vscode.debug.startDebugging(undefined, { type: 'node', request: 'launch', name: 'F5', program: other, stopOnEntry: true });
+    await waitFor('o outro programa parar', () => cs.snapshots()[0]?.file.endsWith('parado.js') || undefined, 60_000);
+    const run = await open('ao_lado.js', 'let x = 1;\nx = 2;\nconsole.log(x);\n');
+    try {
+      for (let k = 0; k < 10 && !cs.snapshots().at(-1)?.finished; k++) {
+        const n = cs.snapshots().length;
+        cs.click({ type: 'next' });
+        await waitFor(`o passo ${k + 2}`, () => cs.snapshots().length > n || cs.snapshots().at(-1)?.finished || undefined);
+      }
+      assert.deepEqual([...new Set(cs.snapshots().map((s) => path.basename(s.file)))], ['ao_lado.js']);
+      assert.deepEqual(cs.snapshots().slice(0, 3).map((s) => s.line), [1, 2, 3]);
+      assert.ok(cs.snapshots().at(-1)?.finished, 'o programa não chegou ao fim');
+      assert.ok(vscode.debug.activeDebugSession, 'o outro programa continua como estava');
+    } finally {
+      run.listener.dispose();
+      await vscode.debug.stopDebugging();
+      await waitFor('o fim das sessões', () => !vscode.debug.activeDebugSession || undefined, 30_000);
+    }
+  });
+
   it('Java: System.out.println sem launch.json', async function () {
     if (!has('vscjava.vscode-java-debug')) this.skip();
     const run = await open('Ola.java', 'public class Ola {\n    public static void main(String[] args) {\n        int idade = 18;\n        String nome = "Ana";\n        System.out.println("Olá, " + nome);\n        System.out.println(idade + 1);\n    }\n}\n');
