@@ -184,14 +184,15 @@ export const cAdapter: LanguageAdapter = {
     const m = /^"((?:[^"\\]|\\.)*)"/.exec(v.value);
     return m ? `"${TEXT_UNTIL_NUL.exec(m[1])?.[0] ?? ''}"` : undefined;
   },
-  // O gdb real (CI, Windows e Linux) manda o campo só pelo tamanho ("[10]"): o texto sai dos itens, "97 'a'".
+  // O gdb real (CI, Windows e Linux) e o lldb do macOS mandam o campo só pelo tamanho ("[10]"): o texto sai dos
+  // itens, "97 'a'", até o '\000' de um ou o '\0' do outro.
   fieldTextFromItems(v, items) {
     if (!CHAR_ARRAY.test((v.type ?? '').trim())) return undefined;
     let text = '';
     for (const item of items) {
       const m = /^-?\d+ '(.*)'$/.exec(item.value);
       if (!m) return undefined;
-      if (m[1] === '\\000') break;
+      if (m[1] === '\\000' || m[1] === '\\0') break;
       text += m[1];
     }
     return `"${text}"`;

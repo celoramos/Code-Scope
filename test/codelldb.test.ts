@@ -193,6 +193,11 @@ describe('C pelo cppdbg com o lldb do macOS', () => {
     assert.equal(nome('"c:\\\\0"'), '"c:\\\\0"', 'barra escrita no texto não é o fim');
   });
 
+  it('char nome[10] que vem letra por letra também para no \\0 de um zero só', () => {
+    const items = ["97 'a'", "110 'n'", "97 'a'", String.raw`0 '\0'`, String.raw`0 '\0'`].map((value, i) => ({ name: `[${i}]`, type: 'char', value, variablesReference: 0 }));
+    assert.equal(cAdapter.fieldTextFromItems?.({ name: 'nome', type: 'char[10]', value: '[10]', variablesReference: 5 }, items), '"ana"');
+  });
+
   it('o nome da struct que o lldb lista entre as variáveis fica de fora', () => {
     const vars = [{ name: 'No', value: 'unknown error', variablesReference: 0 }, { name: 'n', value: '4', type: 'int', variablesReference: 0 }];
     assert.deepEqual(cAdapter.normalize?.(vars).map((v) => v.name), ['n']);

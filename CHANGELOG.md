@@ -26,7 +26,7 @@
 - C++: `int &a`, o parâmetro por referência, aparece no painel. Antes sumia, e `troca(int &a, int &b)` não mostrava nada.
 - C e C++: a matriz que não é quadrada mostra as linhas certas (`int m[2][3]` ganhava uma terceira linha, vazia), e o `int m[][3]` que a função recebe é desenhado como matriz.
 - C++: a constante de `enum class` e a `std::string` dentro de um struct aparecem.
-- C no macOS, pela extensão C/C++: o array que a função recebe por ponteiro mostrava `?` no lugar dos itens.
+- C no macOS, pela extensão C/C++: o array que a função recebe por ponteiro mostrava `?` no lugar dos itens, e o campo `char nome[10]` mostrava `"ana\0\0\0"` em vez de `"ana"`.
 - **IntelliJ:** às vezes o painel ficava sem as variáveis de uma parada, com a mensagem "Couldn't evaluate expression after 'Pause Program'". Acontecia quando a leitura caía no meio de um `toString` que a própria IDE estava executando; agora ela espera.
 - **IntelliJ:** quando o arquivo mudava fora da IDE (git, outro editor), o **Ver rodando** compilava o código novo e o painel mostrava o antigo. Agora ele relê o arquivo antes de compilar.
 
