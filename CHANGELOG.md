@@ -2,11 +2,18 @@
 
 ## 0.9.5
 
+### Novo
+
+- **Ver rodando em PHP, Ruby, Rust, Dart e Lua:** o botão abre o arquivo já parado na primeira linha, sem breakpoint e sem `launch.json`, mesmo sem uma pasta aberta. **Próxima linha**, **Entrar na função** e **Rodar devagar** funcionam como em Python, a resposta digitada no painel chega ao programa, e o erro no meio dele para na linha certa, com a explicação. Em Rust, o painel compila antes, tanto o arquivo solto quanto o projeto do Cargo.
+- Nessas cinco linguagens, o erro de digitação aparece antes de rodar: a linha e o que falta, como o `;` no fim, a chave que não fechou ou o `then` do Lua.
+- Quando falta instalar a linguagem ou a parte dela que para o programa em cada linha (o Xdebug do PHP, a gem `debug` do Ruby, as ferramentas de C que o Rust usa), o painel diz o que é e onde baixar.
+
 ### Corrigido
 
 - A pergunta escrita numa linha e lida na seguinte (`System.out.print("Nome? ")` e depois `sc.nextLine()`) aparece em cima do campo de resposta. Antes, o campo vinha sem ela.
 - Numa máquina lenta, a pergunta do `input()` podia chegar depois do campo de resposta e não aparecia mais.
 - PHP: o erro que o programa não tratou para na linha dele. Antes, o programa só acabava.
+- Rust: o `panic!` aparece como erro, na linha do programa em que ele aconteceu.
 - PHP: o exemplo pronto não mostra mais a variável `$__RETURN_VALUE`, que é do Xdebug.
 - Lua: `local function` conta que a função foi criada. Antes, a frase era "Nada mudou neste passo".
 
