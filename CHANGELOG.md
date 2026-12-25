@@ -28,6 +28,7 @@
 - C++: a constante de `enum class` e a `std::string` dentro de um struct aparecem.
 - Ver rodando com a aba Saída aberta: o painel não reconhecia o arquivo clicado no Explorador e não abria nada, ou abria o programa anterior.
 - JavaScript no macOS com o Node 22: depois da última linha, o painel entrava no código do próprio Node e não chegava ao fim. Agora ele sai dali e termina, sem pular o que ainda falta de um `setTimeout` ou de um `await`.
+- JavaScript com erro de sintaxe, aberto com o F5 numa máquina lenta: às vezes o painel não mostrava o cartão do erro. O aviso de que o programa começou chegava depois do próprio erro, e o painel o apagava. O mesmo atraso podia apagar o começo da saída do programa.
 - C no macOS, pela extensão C/C++: o array que a função recebe por ponteiro mostrava `?` no lugar dos itens, e o campo `char nome[10]` mostrava `"ana\0\0\0"` em vez de `"ana"`.
 - **IntelliJ:** às vezes o painel ficava sem as variáveis de uma parada, com a mensagem "Couldn't evaluate expression after 'Pause Program'". Acontecia quando a leitura caía no meio de um `toString` que a própria IDE estava executando; agora ela espera.
 - **IntelliJ:** quando o arquivo mudava fora da IDE (git, outro editor), o **Ver rodando** compilava o código novo e o painel mostrava o antigo. Agora ele relê o arquivo antes de compilar.

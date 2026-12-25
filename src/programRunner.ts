@@ -156,7 +156,6 @@ export class ProgramRunner implements vscode.Disposable {
   sessionEnded(session: vscode.DebugSession) {
     if (session === this.own) this.own = undefined;
     if (session === this.at?.session) this.at = undefined;
-    // Só aqui: o terminal abre antes de o editor avisar que a sessão começou.
     if (!session.parentSession) this.terminalPid = undefined;
     this.panel.sessionEnded();
     if (!session.parentSession && !this.panel.everStopped) void this.explainEnd(session, this.panel.errors);

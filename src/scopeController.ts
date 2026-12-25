@@ -85,6 +85,7 @@ export class ScopeController implements vscode.Disposable {
     this.disposables.push(
       this.runner,
       registerDebugTracker({
+        starting: (session) => this.onSessionStart(session),
         stopped: (session, threadId, reason) => void this.onStopped(session, threadId, reason),
         request: (command) => {
           if (MOVES.has(command)) this.lastStep = command === 'next' || command === 'stepIn' ? command : undefined;
@@ -97,7 +98,6 @@ export class ScopeController implements vscode.Disposable {
       }),
       registerPauseOnErrors(() => readSettings().pauseOnErrors, log),
       view.onMessage((msg) => this.onMessage(msg)),
-      vscode.debug.onDidStartDebugSession((s) => void this.onSessionStart(s)),
       vscode.debug.onDidTerminateDebugSession((session) => {
         this.stops.reset();
         this.setState('ended');
@@ -131,10 +131,10 @@ export class ScopeController implements vscode.Disposable {
     this.runner.panel.cleared();
   }
 
-  private async onSessionStart(session: vscode.DebugSession) {
+  private onSessionStart(session: vscode.DebugSession) {
     this.log.info(`sessão iniciada: ${session.name} (type=${session.type})`);
     // O histórico da sessão anterior fica disponível até aqui. Aqui não se descarta leitura nenhuma:
-    // o js-debug abre uma sessão filha, e o início dela pode chegar com a primeira parada já sendo lida.
+    // um programa que abre outro começa uma sessão filha, e a parada do primeiro pode estar sendo lida.
     this.history.clear();
     this.declarations.clear();
     this.setState('running');
