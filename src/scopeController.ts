@@ -11,7 +11,7 @@ import { makeFrame } from './model/frame';
 import { History } from './model/history';
 import { stopsAgain } from './model/sameStop';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
-import { ProgramRunner } from './programRunner';
+import { currentEditor, ProgramRunner } from './programRunner';
 import type { LessonTrail } from './core/lessonTrail';
 import { editorTrail } from './trail';
 import { saveFile, type FromWebview, type ScopeViewProvider } from './webview/scopeViewProvider';
@@ -48,6 +48,8 @@ export class ScopeController implements vscode.Disposable {
   private readonly stops = new StopSequence();
   /** Abrir o painel na próxima parada (configuração codeScope.revealOnDebug). */
   private revealPending = false;
+  /** O arquivo que estava na tela na última vez que o painel soube. */
+  private seen?: vscode.TextDocument;
   /** Sessão salva ao lado da atual, depois de "Comparar". */
   private compared?: SessionSummary;
   /** Os botões de rodar e andar, a tela do programa e o input(). */
@@ -106,11 +108,10 @@ export class ScopeController implements vscode.Disposable {
         this.sendSettings();
         this.showCurrent();
       }),
-      vscode.window.onDidChangeActiveTextEditor((editor) => {
-        this.sendMissingDebugger();
-        this.runner.editorChanged(editor);
-        this.trail.send();
-      }),
+      vscode.window.onDidChangeActiveTextEditor(() => this.editorChanged()),
+      // Com a aba Saída aberta, trocar de arquivo não muda o editor ativo: só a aba e os editores visíveis.
+      vscode.window.onDidChangeVisibleTextEditors(() => this.fileChanged()),
+      vscode.window.tabGroups.onDidChangeTabs(() => this.fileChanged()),
       vscode.extensions.onDidChange(() => this.sendMissingDebugger()),
       vscode.commands.registerCommand('codeScope.show', () => this.reveal()),
       vscode.commands.registerCommand('codeScope.run', () => this.runner.run()),
@@ -329,9 +330,20 @@ export class ScopeController implements vscode.Disposable {
     this.view.post({ type: 'session', state });
   }
 
+  private editorChanged() {
+    this.seen = currentEditor()?.document;
+    this.sendMissingDebugger();
+    this.runner.editorChanged();
+    this.trail.send();
+  }
+
+  private fileChanged() {
+    if (currentEditor()?.document !== this.seen) this.editorChanged();
+  }
+
   /** Na tela inicial, avisa se o arquivo aberto precisa de um debugger que não está instalado. */
   private sendMissingDebugger() {
-    const file = vscode.window.activeTextEditor?.document.fileName ?? '';
+    const file = currentEditor()?.document.fileName ?? '';
     const need = missingDebugger(file, (id) => vscode.extensions.getExtension(id) !== undefined);
     this.view.post({ type: 'debugger', missing: need && { id: need.install, label: need.label } });
   }

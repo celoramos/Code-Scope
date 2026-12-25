@@ -24,10 +24,10 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-scope-dia1-'));
 type Waiting = Extract<ToWebview, { type: 'waiting' }>;
 type Controls = Extract<ToWebview, { type: 'controls' }>;
 
-async function open(name: string, source: string) {
+async function open(name: string, source: string, preserveFocus = false) {
   const file = path.join(dir, name);
   fs.writeFileSync(file, source);
-  await vscode.window.showTextDocument(vscode.Uri.file(file));
+  await vscode.window.showTextDocument(vscode.Uri.file(file), { preserveFocus });
   const cs = await api();
   let waiting: Waiting | undefined;
   let controls: Controls | undefined;
@@ -121,6 +121,26 @@ describe('Primeiro dia: só os botões do painel', () => {
     assert.match(saved?.sources['ola.js'] ?? '', /console\.log\("Olá,", nome\)/);
     assert.equal(saved?.snapshots.length, said.length);
     assert.ok(!page.includes(path.basename(dir)));
+  });
+
+  // Uma extensão abre a aba Saída sozinha, e o VS Code passa a dar ela como o editor ativo: o clique no
+  // Explorador mostra o arquivo sem tirar o foco de onde está.
+  it('com a aba Saída aberta, roda o arquivo que está na tela', async () => {
+    const notes = path.join(dir, 'notas.txt');
+    fs.writeFileSync(notes, 'nada para rodar\n');
+    await vscode.window.showTextDocument(vscode.Uri.file(notes));
+    const output = vscode.window.createOutputChannel('Teste do Code Scope');
+    output.appendLine('aberta por uma extensão');
+    output.show();
+    try {
+      await waitFor('a aba Saída virar o editor ativo', () => vscode.window.activeTextEditor?.document.uri.scheme === 'output' || undefined);
+      const run = await open('saida.js', 'const x = 1;\nconsole.log(x);\n', true);
+      assert.ok(run.cs.snapshots()[0].file.endsWith('saida.js'), run.cs.snapshots()[0].file);
+      assert.equal((await walk(run, [])).screen, '1\n');
+    } finally {
+      output.dispose();
+      await vscode.commands.executeCommand('workbench.action.closePanel');
+    }
   });
 
   // Depois da última linha, o debugger pode parar dentro do Node: o painel sai dali sem passar por cima do que falta.

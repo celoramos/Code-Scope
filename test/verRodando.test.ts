@@ -7,6 +7,7 @@ import { nextOutside, outsideProgram, ProgramPhase, sameRun } from '../src/core/
 import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../src/model/frame';
 import { History } from '../src/model/history';
 import type { Snapshot } from '../src/model/snapshot';
+import { seenEditor } from '../src/core/seenEditor';
 import { run } from './gdb';
 
 /*
@@ -221,6 +222,26 @@ describe('ver rodando: o programa está parado, andando ou acabou?', () => {
     stopped.request('terminate');
     stopped.event('terminated');
     assert.equal(stopped.finished, false);
+  });
+});
+
+describe('ver rodando: qual é o arquivo que a pessoa está vendo', () => {
+  const editor = (uri: string, isUntitled = false) => ({ document: { isUntitled, uri: { scheme: uri.split(':')[0], toString: () => uri } } });
+  const [ola, notas, saida, novo] = [editor('file:///p/ola.py'), editor('file:///p/notas.txt'), editor('output:golang.go.Go.log'), editor('untitled:Untitled-1', true)];
+
+  it('é o editor ativo, salvo ou ainda sem nome', () => {
+    assert.equal(seenEditor(ola, [ola, notas], 'file:///p/ola.py'), ola);
+    assert.equal(seenEditor(novo, [novo], 'untitled:Untitled-1'), novo);
+  });
+
+  it('com a aba Saída como editor ativo, é o arquivo da aba aberta', () => {
+    assert.equal(seenEditor(saida, [saida, notas, ola], 'file:///p/ola.py'), ola);
+    assert.equal(seenEditor(undefined, [notas, ola], 'file:///p/ola.py'), ola);
+  });
+
+  it('sem arquivo na aba aberta, não há como saber', () => {
+    assert.equal(seenEditor(saida, [saida, ola], undefined), undefined);
+    assert.equal(seenEditor(saida, [saida], 'output:golang.go.Go.log'), undefined);
   });
 });
 

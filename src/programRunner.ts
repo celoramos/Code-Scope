@@ -7,6 +7,7 @@ import { blockingJava, findProblem } from './core/brokenProgram';
 import { ProgramPanel } from './core/programPanel';
 import { nextOutside, onDisk, outsideProgram, sameRun } from './core/programPhase';
 import { canRun, runConfig } from './core/runConfig';
+import { seenEditor } from './core/seenEditor';
 import { missingDebugger } from './debuggers';
 import type { History } from './model/history';
 import type { Snapshot } from './model/snapshot';
@@ -58,6 +59,12 @@ const wait = (fn: () => void, ms: number) => {
   const timer = setTimeout(fn, ms);
   return () => clearTimeout(timer);
 };
+
+/** O editor do arquivo que está na tela. */
+export function currentEditor(): vscode.TextEditor | undefined {
+  const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+  return seenEditor(vscode.window.activeTextEditor, vscode.window.visibleTextEditors, tab instanceof vscode.TabInputText ? tab.uri.toString() : undefined);
+}
 
 /** O mesmo arquivo, mesmo escrito de dois jeitos (nome curto do Windows, atalho de pasta do macOS). */
 async function sameFile(a: string, b: string): Promise<boolean> {
@@ -115,13 +122,13 @@ export class ProgramRunner implements vscode.Disposable {
       },
       wait,
     });
-    this.remember(vscode.window.activeTextEditor);
+    this.remember();
   }
 
   // ---------- O que o controlador avisa ----------
 
-  editorChanged(editor: vscode.TextEditor | undefined) {
-    this.remember(editor);
+  editorChanged() {
+    this.remember();
     this.panel.sendControls();
   }
 
@@ -182,6 +189,7 @@ export class ProgramRunner implements vscode.Disposable {
   /** Começa o arquivo aberto, parado na primeira linha, sem breakpoint nem launch.json. */
   async run(): Promise<boolean> {
     const t = runStrings(uiLanguage());
+    this.remember();
     let doc = this.program;
     if (!doc) {
       void vscode.window.showInformationMessage(t.cannotRun);
@@ -189,7 +197,7 @@ export class ProgramRunner implements vscode.Disposable {
     }
     if ((doc.isDirty || doc.isUntitled) && !(await doc.save())) return false;
     // Um arquivo novo só ganha nome e extensão ao salvar, e o editor troca de documento.
-    if (doc.isUntitled) doc = vscode.window.activeTextEditor?.document ?? doc;
+    if (doc.isUntitled) doc = currentEditor()?.document ?? doc;
     const file = doc.fileName;
     const config = runConfig(file, doc.getText());
     if (!config) {
@@ -377,10 +385,10 @@ export class ProgramRunner implements vscode.Disposable {
     void vscode.window.showTextDocument(doc, { selection: new vscode.Range(line.range.end, line.range.end), preview: false });
   }
 
-  private remember(editor: vscode.TextEditor | undefined) {
-    const doc = editor?.document;
-    // Sem editor (o foco está no painel) ou no painel de saída, vale o programa de antes.
-    if (!doc || (doc.uri.scheme !== 'file' && !doc.isUntitled)) return;
+  private remember() {
+    const doc = currentEditor()?.document;
+    // Sem arquivo na tela (o tour, uma imagem), vale o programa de antes.
+    if (!doc) return;
     this.program = canRun(doc.fileName) || (doc.isUntitled && RUNNABLE_LANGUAGES.has(doc.languageId)) ? doc : undefined;
   }
 
