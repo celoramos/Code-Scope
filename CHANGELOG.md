@@ -6,6 +6,7 @@
 
 - A pergunta escrita numa linha e lida na seguinte (`System.out.print("Nome? ")` e depois `sc.nextLine()`) aparece em cima do campo de resposta. Antes, o campo vinha sem ela.
 - Numa máquina lenta, a pergunta do `input()` podia chegar depois do campo de resposta e não aparecia mais.
+- Lua: `local function` conta que a função foi criada. Antes, a frase era "Nada mudou neste passo".
 
 ## 0.9.4
 

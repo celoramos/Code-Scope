@@ -17,7 +17,7 @@ import { enclosingFunction } from '../model/enclosing';
 import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
 import { braceFunctions, functionAt } from '../model/functionAt';
 import { keepLoopNames, loopNames, notYetBound } from '../model/loopNames';
-import { NAME_END, usesName } from '../model/names';
+import { IDENT, NAME_END, usesName } from '../model/names';
 import { usedNames } from '../model/outer';
 import { pointerLengths } from '../model/pointerLengths';
 import type { Snapshot } from '../model/snapshot';
@@ -71,6 +71,9 @@ export interface Step {
 }
 
 const MAX_REREADS = 3;
+
+/** No Lua, a função local passa a existir na linha do end dela, e não na do nome. */
+const LOCAL_FUNCTION = new RegExp(`^\\s*local\\s+(?:function\\s+(${IDENT})|(${IDENT})\\s*=\\s*function\\b)`, 'u');
 
 export async function collectStep(session: Session, threadId: number | undefined, opts: StepOptions): Promise<Step | undefined> {
   for (let left = MAX_REREADS; ; left--) {
@@ -208,7 +211,13 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   if (here) snap.here = here;
   const breaks = shaped && syntax !== 'python' ? breaksOut(shaped.lines, snap.line, column) : undefined;
   if (breaks) snap.breaks = breaks;
-  if (shaped && syntax !== 'python' && line?.trim().startsWith('}') && braceFunctions(shaped.text).some((f) => f.end === snap.line && f.start < snap.line)) snap.ends = true;
+  if (shaped && syntax !== 'python' && line?.trim().startsWith('}')) {
+    const closed = braceFunctions(shaped.text).find((f) => f.end === snap.line && f.start < snap.line);
+    const made = collected.adapter.id === 'lua' && closed ? LOCAL_FUNCTION.exec(closed.header) : undefined;
+    const name = made?.[1] ?? made?.[2];
+    if (name && snap.calls?.at(-1)?.name !== name) snap.makes = name;
+    else if (closed) snap.ends = true;
+  }
   // O debugpy também conta o que a biblioteca chamou por dentro (o decorating_function do lru_cache): só
   // interessa a função que o código do aluno escreve, na linha que rodou ou num def.
   const gave = snap.returned?.function;
