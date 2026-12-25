@@ -123,6 +123,14 @@ describe('Primeiro dia: só os botões do painel', () => {
     assert.ok(!page.includes(path.basename(dir)));
   });
 
+  // Depois da última linha, o debugger pode parar dentro do Node: o painel sai dali sem passar por cima do que falta.
+  it('JavaScript: o que vem depois do await e no setTimeout ainda roda, e o programa termina', async () => {
+    const run = await open('espera.js', 'async function busca() {\n  await null;\n  console.log("achou");\n}\nbusca();\nsetTimeout(() => {\n  console.log("depois");\n}, 20);\nconsole.log("antes");\n');
+    const { screen } = await walk(run, []);
+    assert.equal(screen, 'antes\nachou\ndepois\n');
+    assert.ok(run.cs.snapshots().every((s) => s.file.endsWith('espera.js')), run.cs.snapshots().map((s) => `${s.file}:${s.line}`).join(' '));
+  });
+
   // O editor mantém o foco na sessão que já estava aberta: o F10 dele anda nela, e o botão do painel andava junto.
   it('com outro programa parado no F5, os botões andam no que o painel mostra', async () => {
     const other = path.join(dir, 'parado.js');

@@ -102,8 +102,9 @@ export async function collectSnapshot(
   const top = stackFrames.findIndex((f) => !!(f.source?.path || (f.source?.name && !f.source.name.startsWith('@') && f.presentationHint !== 'subtle')));
   if (top < 0) return undefined;
   // O mesmo vale para a pilha toda dentro do próprio Node: é onde ele para num erro de sintaxe do arquivo.
-  if (stackFrames.every((f) => f.source?.presentationHint === 'deemphasize')) return undefined;
+  // Vale olhar só daqui para baixo: no Node 22 do macOS, o quadro de cima vem sem arquivo.
   if (top > 0) stackFrames = stackFrames.slice(top);
+  if (stackFrames.every((f) => f.source?.presentationHint === 'deemphasize')) return undefined;
   const fileOf = (f: DapStackFrame) => f.source?.path ?? f.source?.name ?? '';
   const adapter = typeof pick === 'function' ? pick(fileOf(stackFrames[0])) : pick;
   if (adapter.frames) stackFrames = adapter.frames(stackFrames);

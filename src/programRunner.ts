@@ -5,10 +5,11 @@ import * as vscode from 'vscode';
 import { readSettings, uiLanguage } from './config';
 import { blockingJava, findProblem } from './core/brokenProgram';
 import { ProgramPanel } from './core/programPanel';
-import { onDisk, outsideProgram } from './core/programPhase';
+import { nextOutside, onDisk, outsideProgram, sameRun } from './core/programPhase';
 import { canRun, runConfig } from './core/runConfig';
 import { missingDebugger } from './debuggers';
 import type { History } from './model/history';
+import type { Snapshot } from './model/snapshot';
 import { explainBlocked, explainSyntax, explainTwin, explainWaiting, javaProblem, nodeProblem, samePath, stopsJava, type SyntaxProblem } from './model/syntaxErrors';
 import type { FromWebview, ToWebview } from './webview/scopeViewProvider';
 import { runStrings } from './webview/strings';
@@ -95,6 +96,8 @@ export class ProgramRunner implements vscode.Disposable {
   private terminalPid?: number;
   /** Onde o programa que o painel mostra está parado. */
   private at?: { session: vscode.DebugSession; threadId: number };
+  /** Paradas fora do programa desde o último passo que o painel mostrou. */
+  private outside?: { last: Snapshot | undefined; times: number };
 
   constructor(private readonly host: RunnerHost) {
     this.panel = new ProgramPanel({
@@ -249,15 +252,21 @@ export class ProgramRunner implements vscode.Disposable {
   }
 
   /**
-   * Depois do } do main, o debugger do Java ainda para dentro do encerramento da JVM, que não é passo de
-   * ninguém: o programa que o botão abriu segue até o fim.
+   * Depois da última linha, o debugger do Java ainda para dentro do encerramento da JVM, e o do JavaScript, às
+   * vezes, dentro do Node. Não é passo de ninguém: quem pergunta chama leaveOutside em seguida.
    */
-  async finishOutside(session: vscode.DebugSession, threadId: number | undefined): Promise<boolean> {
-    if (session !== this.own) return false;
+  async isOutside(session: vscode.DebugSession, threadId: number | undefined): Promise<boolean> {
+    if (!sameRun(session, this.own)) return false;
     const stack = (await session.customRequest('stackTrace', { threadId })) as { stackFrames?: { source?: { path?: string } }[] } | undefined;
-    if (!outsideProgram(stack?.stackFrames ?? [])) return false;
-    await this.command('continue');
-    return true;
+    return outsideProgram(stack?.stackFrames ?? []);
+  }
+
+  /** O programa que o botão abriu sai da parada que não é dele. */
+  leaveOutside(session: vscode.DebugSession): Thenable<unknown> {
+    const last = this.host.history.last();
+    const times = this.outside && this.outside.last === last ? this.outside.times + 1 : 0;
+    this.outside = { last, times };
+    return this.command(nextOutside(session.type, times));
   }
 
   /**

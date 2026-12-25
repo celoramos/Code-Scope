@@ -175,7 +175,12 @@ export class ScopeController implements vscode.Disposable {
         // Sem await daqui até o push: quem olha vê o contador e o passo novo juntos, nunca um sem o outro.
         this.stopsRead++;
       }
-      if (reason === 'step' && !onDisk(step?.snapshot.file) && this.stops.isCurrent(gen) && (await this.runner.finishOutside(session, threadId))) return;
+      if (reason === 'step' && !onDisk(step?.snapshot.file) && this.stops.isCurrent(gen) && (await this.runner.isOutside(session, threadId))) {
+        // A leitura acabou: a parada que vem agora não pode contar esta como perdida.
+        this.stops.finish(gen);
+        await this.runner.leaveOutside(session);
+        return;
+      }
       if (!step) {
         if (reason === 'exception' && !this.history.last()) await this.runner.pausedOutside(session, threadId);
         return;

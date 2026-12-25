@@ -173,7 +173,7 @@ const LOOP_LINE = /^\s*(?:for|foreach|while|loop|until\uE001)(?![\p{L}\p{N}_$])/
 export function inSameLoop(lines: readonly string[], a: number, b: number, syntax: Syntax): boolean {
   const [low, high] = [Math.min(a, b), Math.max(a, b)];
   for (let line = low - 1, first = Math.max(1, low - MAX_LINES); line >= first; line--) {
-    if (!LOOP_LINE.test(code(lines[line - 1], syntax === 'python'))) continue;
+    if (!LOOP_LINE.test(code(lines[line - 1] ?? '', syntax === 'python'))) continue;
     const body = blockOf(lines, line, syntax);
     if (body && low >= body.from && high <= body.to) return true;
   }

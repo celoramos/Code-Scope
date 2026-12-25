@@ -3,7 +3,7 @@ import { canRun, runConfig } from '../src/core/runConfig';
 import { InputWatch } from '../src/core/inputWatch';
 import { Player, readingTime } from '../src/core/player';
 import { ProgramOutput } from '../src/core/programOutput';
-import { outsideProgram, ProgramPhase } from '../src/core/programPhase';
+import { nextOutside, outsideProgram, ProgramPhase, sameRun } from '../src/core/programPhase';
 import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../src/model/frame';
 import { History } from '../src/model/history';
 import type { Snapshot } from '../src/model/snapshot';
@@ -239,6 +239,28 @@ describe('ver rodando: a parada depois do fim do main', () => {
 
   it('sem pilha para ler, não dá para dizer que acabou', () => {
     assert.equal(outsideProgram([]), false);
+  });
+
+  it('no Node, o quadro sem arquivo e os internos dele também são de fora', () => {
+    assert.equal(outsideProgram([frame(), frame('<node_internals>/internal/process/promises'), frame('<node_internals>/internal/process/task_queues')]), true);
+  });
+
+  it('a sessão filha, que é a que para no JavaScript, é do mesmo programa', () => {
+    const own = {};
+    const child = { parentSession: own };
+    assert.equal(sameRun(own, own), true);
+    assert.equal(sameRun(child, own), true);
+    assert.equal(sameRun({ parentSession: child }, own), true);
+    assert.equal(sameRun({}, own), false);
+    assert.equal(sameRun({ parentSession: {} }, own), false);
+    assert.equal(sameRun({}, undefined), false);
+  });
+
+  it('o Java segue até o fim; no JavaScript ainda pode vir um callback, então anda mais um passo, com limite', () => {
+    assert.equal(nextOutside('java', 0), 'continue');
+    assert.equal(nextOutside('pwa-node', 0), 'stepOver');
+    assert.equal(nextOutside('node', 3), 'stepOver');
+    assert.equal(nextOutside('pwa-node', 1000), 'continue');
   });
 });
 
