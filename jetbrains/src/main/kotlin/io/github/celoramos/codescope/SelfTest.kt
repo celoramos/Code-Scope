@@ -34,6 +34,8 @@ class SelfTest : ProjectActivity {
     override suspend fun execute(project: Project) {
         val spec = System.getProperty("codescope.selfTest") ?: return
         val (name, line, steps, out) = spec.split(":", limit = 4)
+        // O CI procura esta linha: sem ela, foi a IDE que não abriu, e ele tenta mais uma vez.
+        println("Autoteste do Code Scope: $name")
         // -PselfTest=Settings:0:0 monta Settings > Tools > Code Scope, muda os valores pela tela,
         // aplica, confere o que ficou salvo e escreve {"ok":true} (ou ERRO) na saída.
         if (name == "Settings") {

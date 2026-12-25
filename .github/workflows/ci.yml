@@ -306,13 +306,20 @@ jobs:
           command -v timeout > /dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           # ide <segundos> <teste> [opção]
           run_ide() { timeout "$1" ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ./gradlew runIde -PselfTest="$2" $3 --console=plain > "build/runIde-${2%%:*}.log" 2>&1 || true; }
-          # No Mac do CI, o navegador embutido da IDE às vezes morre ao abrir (SIGTRAP), antes de pedir a nossa página.
-          # Só nesse caso abre a IDE de novo, uma vez, e avisa: qualquer outra falha continua sendo falha.
+          # No Mac do CI, a IDE às vezes morre sozinha: ao abrir, antes de chegar no autoteste, ou quando o navegador
+          # embutido dela cai (SIGTRAP), antes de pedir a nossa página. Só nesses dois casos abre de novo, uma vez, e
+          # avisa: qualquer outra falha continua sendo falha.
           ide() {
+            local log="build/runIde-${2%%:*}.log" why
             run_ide "$@"
-            grep -q 'dispatching signal SIGTRAP' "build/runIde-${2%%:*}.log" || return 0
-            echo "::warning title=${2%%:*}::o navegador da IDE morreu ao abrir (SIGTRAP); abrindo a IDE de novo"
-            mv "build/runIde-${2%%:*}.log" "build/runIde-${2%%:*}-sigtrap.log"
+            if ! grep -q 'Autoteste do Code Scope' "$log"; then why='a IDE morreu ao abrir'
+            elif grep -q 'dispatching signal SIGTRAP' "$log"; then why='o navegador da IDE morreu (SIGTRAP)'
+            else return 0; fi
+            echo "::warning title=${2%%:*}::$why; abrindo a IDE de novo"
+            mv "$log" "${log%.log}-1.log"
+            # A IDE travada pode continuar viva depois do limite de tempo, e a nova não abriria.
+            pkill -f codescope.selfTest || true
+            sleep 5
             run_ide "$@"
           }
           # Resultado de cada exemplo vira anotação na página do run (o log só abre com login).
@@ -354,6 +361,9 @@ jobs:
           path: |
             jetbrains/build/self-test/*.json
             jetbrains/build/runIde-*.log
+            jetbrains/.intellijPlatform/sandbox/**/log_runIde/**
+          # A pasta .intellijPlatform começa com ponto, e sem isto ficaria de fora.
+          include-hidden-files: true
       - if: matrix.name == 'Linux'
         uses: actions/upload-artifact@v7
         with:
