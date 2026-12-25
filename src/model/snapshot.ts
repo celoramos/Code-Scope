@@ -16,6 +16,8 @@ export interface ArrayVar {
   values: string[];
   /** Tamanho real; pode ser maior que values.length se foi truncado. */
   length: number;
+  /** Número da primeira posição, quando não é 0: as listas do Lua começam em 1. */
+  first?: 1;
   /**
    * Sem valor, é array. "list" para coleções que crescem e encolhem (ArrayList).
    * "stack" e "queue" têm uma ordem combinada: na pilha, values[0] é o fundo e
@@ -115,6 +117,10 @@ export interface Snapshot {
   shadowed?: Scalar[];
   /** Dicionários: HashMap, dict, objeto literal, Map. */
   maps?: MapVar[];
+  /** Variáveis que o programa tem e que o painel não sabe desenhar, com o tipo que o debugger dá. */
+  unread?: { name: string; type?: string }[];
+  /** Variáveis que já foram criadas e que o debugger listou sem o valor nesta parada. */
+  missing?: string[];
   /** Objetos das classes do aluno que as variáveis alcançam. */
   heap?: HeapObject[];
   /** Variáveis locais que apontam para objetos. */

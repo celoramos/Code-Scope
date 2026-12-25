@@ -1,4 +1,5 @@
 import { callDepth } from './calls';
+import { runsBody } from './condition';
 import type { Snapshot } from './snapshot';
 
 /*
@@ -30,7 +31,7 @@ interface Active extends LoopRounds {
   whole: boolean;
 }
 
-const LOOP = /^(?:\}\s*)?(?:async\s+)?(?:for|foreach|while)\b/;
+const LOOP = /^(?:\}\s*)?(?:async\s+)?(?:for|foreach|while|until)\b/;
 
 /** Cabeçalho de laço com o corpo nas linhas de baixo. */
 const isHeader = (s: Snapshot) => LOOP.test(s.code ?? '') && !!s.block && !s.block.inline && !s.block.tail;
@@ -67,7 +68,8 @@ export function loopsAt(past: readonly Snapshot[]): LoopsAt {
   // O fim do programa só encerra o laço com certeza se a condição já tinha dado falsa.
   const last = past.at(-1);
   const open = active.at(-1);
-  if (last?.finished && open?.waiting && open.whole && last.condition?.result === false) ended.push({ line: open.line, rounds: open.rounds });
+  const test = last?.condition;
+  if (last?.finished && open?.waiting && open.whole && test?.result !== undefined && !runsBody(test.keyword, test.result)) ended.push({ line: open.line, rounds: open.rounds });
   return { ...(starting !== undefined ? { starting } : {}), ended };
 }
 

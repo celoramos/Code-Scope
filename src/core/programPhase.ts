@@ -3,7 +3,7 @@
  * tanto para o botão do painel quanto para o F10 e o F5 do editor.
  */
 
-const MOVES = new Set(['next', 'stepIn', 'stepOut', 'continue', 'goto', 'reverseContinue', 'stepBack']);
+export const MOVES = new Set<string>(['next', 'stepIn', 'stepOut', 'continue', 'goto', 'reverseContinue', 'stepBack']);
 
 /** Caminho no disco. O código do JDK vem como "jdt://...", ou sem caminho nenhum. */
 export const onDisk = (file: string | undefined): boolean => file !== undefined && /^(?:[a-z]:)?[\\/]/i.test(file);
@@ -11,6 +11,28 @@ export const onDisk = (file: string | undefined): boolean => file !== undefined 
 /** A pilha não tem mais nenhum arquivo do aluno: o main já voltou. */
 export function outsideProgram(frames: { source?: { path?: string } }[]): boolean {
   return frames.length > 0 && !frames.some((f) => onDisk(f.source?.path));
+}
+
+interface Nested {
+  parentSession?: Nested;
+}
+
+/** É a sessão que o botão abriu ou uma filha dela? No JavaScript, quem para é a filha. */
+export function sameRun(session: Nested, own: Nested | undefined): boolean {
+  for (let s: Nested | undefined = session; s; s = s.parentSession) if (s === own) return true;
+  return false;
+}
+
+/** Paradas seguidas fora do programa que o painel passa andando, antes de deixar o programa seguir. */
+const MAX_OUTSIDE = 20;
+
+/**
+ * Como sair de uma parada fora do programa. No Java só falta a JVM encerrar. No JavaScript ainda pode vir um
+ * callback da pessoa (setTimeout, await), e seguir direto passaria por ele: anda, como o js-debug faz no código
+ * que ele pula. times é quantas vezes seguidas isso já aconteceu.
+ */
+export function nextOutside(type: string, times: number): 'stepOver' | 'continue' {
+  return /node|chrome|msedge/.test(type) && times < MAX_OUTSIDE ? 'stepOver' : 'continue';
 }
 
 export class ProgramPhase {

@@ -86,7 +86,7 @@ const SCENARIOS: Scenario[] = [
   cs('ListaLigada', 19, over(5)),
   cc('bubble_sort.c', 7, over(8)),
   cc('lista_ligada.c', 18, over(5)),
-  cc('vetor.cpp', 9, over(12)),
+  cc('vetor.cpp', 13, over(9)),
 ];
 
 /** Compila os exemplos de C# e C/C++ antes de debugar; sem compilador, os cenários são pulados. */

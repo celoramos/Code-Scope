@@ -21,6 +21,7 @@ import com.intellij.openapi.fileChooser.FileSaverDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindowManager
@@ -45,7 +46,8 @@ class CodeScopeService(private val project: Project) : Disposable {
     private val early = mutableListOf<JsonObject>()
     /** A sessão que o painel mostra: a última que começou ou parou. */
     @Volatile private var active: SessionEvents? = null
-    @Volatile private var dap: JavaDap? = null
+    @Volatile internal var dap: JavaDap? = null
+        private set
     private var revealed = false
     /** Os avisos do depurador saem um de cada vez, na ordem em que aconteceram. */
     val queue: ExecutorService = AppExecutorUtil.createBoundedApplicationPoolExecutor("Code Scope", 1)
@@ -233,6 +235,9 @@ class CodeScopeService(private val project: Project) : Disposable {
         running = null
         val file = LocalFileSystem.getInstance().refreshAndFindFileByPath(path) ?: error(path)
         ApplicationManager.getApplication().invokeAndWait { FileDocumentManager.getInstance().saveAllDocuments() }
+        // O javac lê o disco, e o painel mostra o texto da IDE: o que mudou fora dela (git, outro editor) entra antes.
+        val sources = file.parent.children.filter { it.extension == "java" }
+        VfsUtil.markDirtyAndRefresh(false, false, false, *sources.toTypedArray())
         return when (val compiled = compileProgram(project, file)) {
             is Compiled.Problems -> obj("problems" to compiled.text)
             is Compiled.Failure -> obj("failure" to compiled.reason)

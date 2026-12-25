@@ -10,7 +10,7 @@ import type { Snapshot } from './snapshot';
  */
 
 /** Linguagens em que inteiro / inteiro dá inteiro. */
-const INT_DIVISION = /\.(java|c|h|cpp|cc|cxx|hpp|cs|go|rs|kt|scala)$/i;
+const INT_DIVISION = /\.(java|c|h|cpp|cc|cxx|hpp|cs|go|rs|rb|kt|scala)$/i;
 /** O maior int de 32 bits: passar dele dá a volta para o negativo. */
 const INT_MAX = 2147483647;
 
@@ -21,8 +21,8 @@ export function numberNotes(prev: Snapshot | undefined, next: Snapshot, language
   const code = prev.code ?? '';
 
   // Divisão: a linha que acabou de rodar divide duas coisas que o passo anterior sabia calcular.
-  // Comentário sai antes: no Python é #, e // é divisão; nas outras, // começa comentário.
-  const bare = /\.py$/i.test(next.file) ? code.replace(/#.*$/, '') : code.replace(/\/\/.*$/, '');
+  // Comentário sai antes: no Python é # e no Lua é --, e nos dois // é divisão; nas outras, // começa comentário.
+  const bare = /\.(?:py|rb)$/i.test(next.file) ? code.replace(/#.*$/, '') : /\.lua$/i.test(next.file) ? code.replace(/--.*$/, '') : code.replace(/\/\/.*$/, '');
   const div = /([\p{L}\p{N}_.[\]()]+)\s*(\/\/|\/)(?!=)\s*([\p{L}\p{N}_.[\]()]+)/u.exec(bare);
   if (div) {
     const a = evalIndex(div[1], prev);

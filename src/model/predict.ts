@@ -1,4 +1,4 @@
-import type { ConditionInfo } from './condition';
+import { isLoop, runsBody, type ConditionInfo } from './condition';
 import { evalIndex } from './indexExpr';
 import { loopsAt } from './loops';
 import type { Snapshot } from './snapshot';
@@ -33,15 +33,15 @@ export function questionFor(past: readonly Snapshot[]): Question | undefined {
   if (line !== undefined) return { kind: 'rounds', line };
   const c = s.condition;
   if (c?.result !== undefined) {
-    const loop = c.keyword === 'while' || c.keyword === 'for';
-    return loop ? { kind: 'again', line: c.line, text: c.text, answer: c.result } : { kind: 'enter', keyword: c.keyword, text: c.text, answer: c.result };
+    const answer = runsBody(c.keyword, c.result);
+    return isLoop(c.keyword) ? { kind: 'again', line: c.line, text: c.keyword === 'until' ? `until ${c.text}` : c.text, answer } : { kind: 'enter', keyword: c.keyword, text: c.text, answer };
   }
   const value = predictionFor(s);
   return value && { kind: 'value', ...value };
 }
 
 /** Palavras que começam linha mas não são atribuição. */
-const NOT_ASSIGNMENT = /^(if|else|for|while|return|print|console|System|def|class|switch|case|do|try|catch|elif)\b/;
+const NOT_ASSIGNMENT = /^(if|else|for|while|return|print|console|System|def|class|switch|case|do|try|catch|elif|elsif|elseif|unless|until|repeat|local\s+function|puts|echo|fn|match|loop)\b/;
 
 /** A variável (ou posição) que a linha vai mudar, se der para saber só lendo. */
 export function predictionFor(s: Snapshot): Prediction | undefined {
@@ -53,7 +53,8 @@ export function predictionFor(s: Snapshot): Prediction | undefined {
   if (cell) {
     const arr = s.arrays.find((a) => a.name === cell[1] && !a.rows);
     const i = arr ? evalIndex(cell[2], s) : undefined;
-    return arr && i !== undefined && i >= 0 && i < arr.length ? { target: `${cell[1]}[${i}]` } : undefined;
+    const first = arr?.first ?? 0;
+    return arr && i !== undefined && i >= first && i - first < arr.length ? { target: `${cell[1]}[${i}]` } : undefined;
   }
   // i++, ++i, i--.
   const step = /^(?:([\p{L}_$][\p{L}\p{N}_$]*)\s*(\+\+|--)|(\+\+|--)\s*([\p{L}_$][\p{L}\p{N}_$]*))$/u.exec(code);
@@ -72,7 +73,7 @@ export function answers(s: Snapshot): Record<string, string> {
   const out: Record<string, string> = Object.fromEntries(traceValues(s));
   for (const a of s.arrays) {
     if (a.rows) continue;
-    a.values.forEach((v, i) => (out[`${a.name}[${i}]`] = v));
+    a.values.forEach((v, i) => (out[`${a.name}[${i + (a.first ?? 0)}]`] = v));
   }
   return out;
 }

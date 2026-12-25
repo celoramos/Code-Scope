@@ -42,6 +42,8 @@ export interface CollectOptions {
   userTypes?: (file: string) => Promise<ReadonlySet<string> | undefined>;
   /** Enums declarados no arquivo parado: aparecem como a constante (Cor.AZUL). */
   enumTypes?: (file: string) => Promise<ReadonlySet<string> | undefined>;
+  /** Texto do arquivo parado, para os leitores que precisam olhar o código (translated.ts). */
+  lines?: (file: string) => Promise<readonly string[] | undefined>;
   /** Passo anterior: objetos sem identidade no debugger herdam o id pelos caminhos. */
   previous?: Snapshot;
   /**
@@ -55,7 +57,7 @@ export interface CollectOptions {
   /** Tamanho de cada ponteiro que é array, achado no código ("v" => "n"): o int v[] do C. */
   pointerLengths?: (file: string, line: number) => Promise<ReadonlyMap<string, string> | undefined>;
   /** Nomes que o debugger já mostra e que ainda não têm valor: o C lista a variável antes de a linha dela rodar. */
-  notYetDeclared?: (at: FramePlace, names: string[], adapter: LanguageAdapter) => Promise<ReadonlySet<string> | undefined>;
+  notYetDeclared?: (at: FramePlace, vars: DapVariable[], adapter: LanguageAdapter) => Promise<ReadonlySet<string> | undefined>;
   /** O nome foi criado pelo catch em que a linha está? undefined sem o texto do arquivo. */
   inCatch?: (file: string, line: number, name: string, adapter: LanguageAdapter) => Promise<boolean | undefined>;
 }
@@ -71,6 +73,8 @@ export interface FramePlace {
 export interface Outer {
   used: ReadonlySet<string>;
   declared: readonly string[];
+  /** Quantas ler. No topo de um programa em Lua, as globais são as variáveis do próprio programa. */
+  max?: number;
 }
 
 /** Variáveis de fora da função lidas por passo: uma função que usa vinte globais não pode travar o F10. */
@@ -94,25 +98,32 @@ export async function collectSnapshot(
   // do primeiro quadro com arquivo (o erro lançado no System.arraycopy aparece na linha do aluno).
   // Sem nenhum, não há passo: um F11 depois do fim do main cai no encerramento da JVM, e o painel
   // desenhava Thread, ClassLoader e companhia.
-  const top = stackFrames.findIndex((f) => !!(f.source?.path || f.source?.name));
+  // O CodeLLDB dá um nome ("@core::ops...") ao que só existe em assembly.
+  const top = stackFrames.findIndex((f) => !!(f.source?.path || (f.source?.name && !f.source.name.startsWith('@') && f.presentationHint !== 'subtle')));
   if (top < 0) return undefined;
   // O mesmo vale para a pilha toda dentro do próprio Node: é onde ele para num erro de sintaxe do arquivo.
-  if (stackFrames.every((f) => f.source?.presentationHint === 'deemphasize')) return undefined;
+  // Vale olhar só daqui para baixo: no Node 22 do macOS, o quadro de cima vem sem arquivo.
   if (top > 0) stackFrames = stackFrames.slice(top);
+  if (stackFrames.every((f) => f.source?.presentationHint === 'deemphasize')) return undefined;
+  const fileOf = (f: DapStackFrame) => f.source?.path ?? f.source?.name ?? '';
+  const adapter = typeof pick === 'function' ? pick(fileOf(stackFrames[0])) : pick;
+  if (adapter.frames) stackFrames = adapter.frames(stackFrames);
+  // Só sobrou código da biblioteca: o main do aluno já voltou.
+  if (stackFrames.length === 0) return undefined;
   const frame = stackFrames[0];
-  const file = frame.source?.path ?? frame.source?.name ?? '';
-  const adapter = typeof pick === 'function' ? pick(file) : pick;
+  const file = fileOf(frame);
+  const lines = (await opts.lines?.(file).catch(() => undefined)) ?? [];
   // Daqui em diante toda resposta de "variables" já vem arrumada pelo adaptador.
-  session = normalizing(session, adapter);
+  session = adapter.translate?.(session, lines) ?? normalizing(session, adapter);
 
   const user = userFrames(stackFrames);
   /** As locais de um quadro que já têm valor. */
   const born = async (f: DapStackFrame, vars: DapVariable[]) => {
     const at = { file: f.source?.path ?? file, line: f.line, name: functionName(f.name).name, height: user.length - 1 - user.indexOf(f) };
-    const unborn = await opts.notYetDeclared?.(at, vars.map((v) => v.name), adapter).catch(() => undefined);
+    const unborn = await opts.notYetDeclared?.(at, vars, adapter).catch(() => undefined);
     return unborn?.size ? vars.filter((v) => !unborn.has(v.name)) : vars;
   };
-  const { scopes, locals: allLocals, hidden } = await readLocals(session, adapter, frame);
+  const { scopes, locals: allLocals, hidden, missing } = await readLocals(session, adapter, frame);
   const frameLocals = await born(frame, allLocals);
   const locals: DapVariable[] = [];
   let returned: Snapshot['returned'];
@@ -140,12 +151,15 @@ export async function collectSnapshot(
     enums: await opts.enumTypes?.(file),
     // Campo que guarda um array (a pilha dentro de uma classe Stack): os itens, como na chamada de baixo.
     sequenceText: (v, shape) => itemsText(session, adapter, v, shape, frame.id),
+    indirectText: (v) => indirectText(session, adapter, v, frame.id),
   });
   const arrays: ArrayVar[] = [];
   const arrayVars: { array: ArrayVar; v: DapVariable }[] = [];
   const pointers: Pointer[] = [];
   const scalars: Scalar[] = [];
   const maps: MapVar[] = [];
+  /** O que existe no programa e o painel não sabe desenhar. */
+  const unread: NonNullable<Snapshot['unread']> = [];
   const elements: Record<string, DapVariable[]> = {};
   let caught: Snapshot['caught'];
   const lengths = adapter.pointerSequence ? await opts.pointerLengths?.(file, frame.line).catch(() => undefined) : undefined;
@@ -228,6 +242,13 @@ export async function collectSnapshot(
         if (!shape.callable) scalars.push({ name: v.name, value: clip(shape.value) });
         else if (!adapter.isOwnName?.(v)) scalars.push({ name: v.name, value: clip(shape.value), callable: true });
         break;
+      case 'object':
+        // Objeto de uma classe que não é do aluno: o heapReader não desenha.
+        if (adapter.saysUnread && userTypes && !userTypes.has(shape.type)) unread.push({ name: v.name, type: shape.type });
+        break;
+      case 'skip':
+        if (adapter.saysUnread) unread.push({ name: v.name, ...(v.type ? { type: v.type } : {}) });
+        break;
     }
   }
 
@@ -240,6 +261,9 @@ export async function collectSnapshot(
   };
   if (returned) snapshot.returned = returned;
   if (maps.length > 0) snapshot.maps = maps;
+  if (unread.length > 0) snapshot.unread = unread;
+  const unanswered = missing.length > 0 ? await born(frame, missing) : [];
+  if (unanswered.length > 0) snapshot.missing = unanswered.map((v) => v.name);
   if (caught) snapshot.caught = caught;
   const shadowed = hidden.flatMap((v) => summarize(adapter, v));
   if (shadowed.length > 0) snapshot.shadowed = shadowed;
@@ -252,7 +276,7 @@ export async function collectSnapshot(
   if (refs.length > 0) snapshot.refs = refs;
   alignHeap(opts.previous, snapshot);
 
-  const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, locals: frameLocals, scopes, born });
+  const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, lines, locals: frameLocals, scopes, born });
   if (calls.length > 0) snapshot.calls = calls;
   if (below) snapshot.callsBelow = below;
 
@@ -267,17 +291,18 @@ export async function collectSnapshot(
 async function readOuter(session: Session, adapter: LanguageAdapter, scopes: DapScope[], frameId: number, taken: Set<string>, outer?: Outer): Promise<DapVariable[]> {
   if (!outer) return [];
   const found: DapVariable[] = [];
+  const max = outer.max ?? MAX_OUTER;
   for (const scope of adapter.outerScopes?.(scopes) ?? []) {
     if (scope.expensive) continue;
     for (const v of await variables(session, scope.variablesReference)) {
-      if (found.length >= MAX_OUTER) return found;
+      if (found.length >= max) return found;
       if (!outer.used.has(v.name) || taken.has(v.name)) continue;
       taken.add(v.name);
       found.push(v);
     }
   }
   for (const name of outer.declared) {
-    if (found.length >= MAX_OUTER) break;
+    if (found.length >= max) break;
     if (!outer.used.has(name) || taken.has(name)) continue;
     try {
       const res = (await session.customRequest('evaluate', { expression: name, frameId, context: 'watch' })) as {
@@ -289,7 +314,9 @@ async function readOuter(session: Session, adapter: LanguageAdapter, scopes: Dap
       };
       if (res?.result === undefined) continue;
       taken.add(name);
-      found.push({ name, value: res.result, type: res.type, variablesReference: res.variablesReference ?? 0, indexedVariables: res.indexedVariables, namedVariables: res.namedVariables, evaluateName: name });
+      // O resto da resposta segue junto: o endereço (memoryReference) e o que o tradutor já descobriu dela.
+      const { result, ...rest } = res;
+      found.push({ ...rest, name, value: result, variablesReference: res.variablesReference ?? 0, evaluateName: name });
     } catch {
       // Não existe neste quadro (static de outra classe, nome que só aparece num comentário): fica de fora.
     }
@@ -342,16 +369,21 @@ async function readLocals(
   session: Session,
   adapter: LanguageAdapter,
   frame: DapStackFrame,
-): Promise<{ scopes: DapScope[]; locals: DapVariable[]; hidden: DapVariable[] }> {
+): Promise<{ scopes: DapScope[]; locals: DapVariable[]; hidden: DapVariable[]; missing: DapVariable[] }> {
   const { scopes } = (await session.customRequest('scopes', { frameId: frame.id })) as { scopes: DapScope[] };
   // Alguns debuggers dividem as locais em vários escopos (JavaScript tem "Local" e "Block").
   const locals: DapVariable[] = [];
   // Variáveis de fora com o mesmo nome de uma de dentro: existem, mas o código não alcança.
   const hidden: DapVariable[] = [];
+  const missing = new Map<string, DapVariable>();
   const seenNames = new Set<string>();
   for (const scope of adapter.localScopes(scopes)) {
     const found = await variables(session, scope.variablesReference);
     for (const v of [...found, ...(await grouped(session, adapter, found))]) {
+      if (adapter.unavailable !== undefined && v.value === adapter.unavailable) {
+        missing.set(v.name, v);
+        continue;
+      }
       // O escopo mais interno vem primeiro e esconde o de fora, como no próprio código.
       if (seenNames.has(v.name)) {
         hidden.push(v);
@@ -361,7 +393,7 @@ async function readLocals(
       locals.push(v);
     }
   }
-  return { scopes, locals, hidden };
+  return { scopes, locals, hidden, missing: [...missing.values()].filter((v) => !seenNames.has(v.name)) };
 }
 
 /**
@@ -421,6 +453,8 @@ const NOT_OWNERS = new Set(['global', 'Object', 'Module', '<anonymous>', 'export
 
 interface CallContext extends Pick<CollectOptions, 'functionAt'> {
   userTypes?: ReadonlySet<string>;
+  /** Linhas do arquivo parado. */
+  lines: readonly string[];
   /** Locais e escopos do quadro parado, já lidos. */
   locals: DapVariable[];
   scopes: DapScope[];
@@ -434,6 +468,9 @@ const NODE_MODULE = new Set(['require', '__filename', '__dirname']);
 function isModuleFrame(scopes: DapScope[], locals: DapVariable[]): boolean {
   return locals.some((v) => NODE_MODULE.has(v.name)) || !scopes.some((s) => /^local/i.test(s.name));
 }
+
+/** O objeto dono do método: this, self e o $this do PHP. */
+const isSelf = (name: string) => /^\$?(?:self|this)$/.test(name);
 
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 
@@ -471,7 +508,7 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
       if (program && name !== '<module>' && !isModuleFrame(ctx.scopes, ctx.locals)) [program, kind] = [false, 'anonymous'];
       vars = [...top.pointers.map((p) => ({ name: p.name, value: String(p.value) })), ...(top.scalars ?? []).filter((v) => passed(v, place))];
       // No Python o nome não traz a classe; o tipo do self traz.
-      const self = top.refs?.find((r) => r.name === 'self' || r.name === 'this');
+      const self = top.refs?.find((r) => isSelf(r.name));
       owner = top.heap?.find((o) => o.id === self?.ref)?.type ?? owner;
     } else {
       // Uma chamada que falha em responder não deve esconder as outras.
@@ -484,12 +521,13 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
         if (vars.length >= MAX_CALL_VARS) break;
         vars.push(...(await summarizeCall(session, adapter, v, f.id, userTypes)).filter((x) => passed(x, place)));
       }
-      const self = locals.find((v) => v.name === 'self' || v.name === 'this');
+      const self = locals.find((v) => isSelf(v.name));
       const shape = self ? adapter.shape(self) : undefined;
       if (shape?.kind === 'object') owner = shape.type;
     }
     const resumed = place?.pauses && !place.classBody && (f.line > place.body ? place.pausesBefore : adapter.id === 'python' && [...own].some((n) => !n.startsWith('(return)') && !isParameter(place, n)));
-    const args = vars.filter((v) => own.has(v.name) && (!place || resumed || isParameter(place, v.name))).map((v) => v.name);
+    const params = kind === 'anonymous' ? adapter.blockParams?.(ctx.lines, f.line) : undefined;
+    const args = vars.filter((v) => own.has(v.name) && (params ? params.includes(v.name) : !place || resumed || isParameter(place, v.name))).map((v) => v.name);
     // O debugpy dá as variáveis em ordem alfabética; a frase segue a ordem dos parâmetros.
     if (place && !resumed) args.sort((x, y) => parameterOrder(place, x) - parameterOrder(place, y));
     const fn = program ? baseName(f.source?.path ?? '') : kind === 'anonymous' ? undefined : identity(f, name, place);
@@ -533,7 +571,7 @@ async function summarizeCall(session: Session, adapter: LanguageAdapter, v: DapV
   const shape = adapter.shape(v);
   // Objeto de uma classe do aluno: o tipo e os primeiros campos. Na recursão sobre uma árvore,
   // cada chamada guarda um nó diferente. O this e o self já aparecem como dono da chamada.
-  if (shape.kind === 'object' && v.name !== 'this' && v.name !== 'self' && (!userTypes || userTypes.has(shape.type))) {
+  if (shape.kind === 'object' && !isSelf(v.name) && (!userTypes || userTypes.has(shape.type))) {
     const text = await objectText(session, adapter, v, shape.type).catch(() => undefined);
     return text ? [{ name: v.name, value: clip(text) }] : [];
   }
@@ -745,7 +783,7 @@ async function readSequence(
       values.push(clip(blank ? await fieldsText(session, c) : text));
     }
   }
-  const array: ArrayVar = { name, values, length };
+  const array: ArrayVar = { name, values, length, ...(shape.first ? { first: shape.first } : {}) };
   if (refs.some((r) => r !== null)) array.refs = refs;
   if (shape.collection === 'list') array.kind = 'list';
   else if (shape.collection === 'set') array.kind = 'set';
@@ -758,13 +796,13 @@ async function readSequence(
       const rowShape = rowShapes[i];
       // Linha vazia ou nula: comum numa lista de adjacência, e não muda que o resto é matriz.
       if (rowShape?.kind !== 'sequence') {
-        array.rows.push({ name: `${name}[${i}]`, values: [], length: 0 });
+        array.rows.push({ name: `${name}[${i + (array.first ?? 0)}]`, values: [], length: 0 });
         continue;
       }
       // Só as primeiras camadas de um cubo abrem: 50 x 50 x 50 posições travariam o F10.
       const below = i < MAX_LAYERS ? depth - 1 : 0;
       // frameId vai junto: no gdb sem pretty-printers, cada linha de um vector<vector<int>> também é lida por expressões.
-      const row = (await readSequence(session, adapter, byIndex[i], `${name}[${i}]`, rowShape, max, below, objects, frameId)).array;
+      const row = (await readSequence(session, adapter, byIndex[i], `${name}[${i + (array.first ?? 0)}]`, rowShape, max, below, objects, frameId)).array;
       array.rows.push(row);
       // O texto da linha é o dela, não o do debugger ("ArrayList@1452 size=3"): a frase do passo e a tabela usam este.
       array.values[i] = row.rows ? '[…]' : `[${row.values.join(', ')}${row.length > row.values.length ? ', …' : ''}]`;

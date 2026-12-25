@@ -100,6 +100,23 @@ describe('collectSnapshot', () => {
     assert.equal(await collectSnapshot(session, 1, javaAdapter), undefined);
   });
 
+  it('nem quando o quadro de cima é do Node e vem sem arquivo', async () => {
+    // Node 22 no macOS, no passo depois da última linha: o SafeMap não tem arquivo, e o resto da pilha é do Node.
+    const internal = (path: string) => ({ name: path, path, presentationHint: 'deemphasize' });
+    const stackFrames = [
+      { id: 158, name: 'SafeMap', line: 408, presentationHint: 'normal' },
+      { id: 159, name: 'processPromiseRejections', line: 453, source: internal('<node_internals>/internal/process/promises') },
+      { id: 160, name: 'process.processTicksAndRejections', line: 104, source: internal('<node_internals>/internal/process/task_queues') },
+    ];
+    const session: Session = {
+      customRequest(command: string) {
+        assert.equal(command, 'stackTrace', 'não há o que ler');
+        return Promise.resolve({ stackFrames });
+      },
+    };
+    assert.equal(await collectSnapshot(session, 1, javaAdapter), undefined);
+  });
+
   it('para no primeiro quadro que não é do aluno e tira o valor devolvido das variáveis', async () => {
     const frames = [
       { id: 1, name: 'global.main', line: 5, source: { path: '/x/a.js' }, presentationHint: 'normal' },

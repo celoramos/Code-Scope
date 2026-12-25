@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { StopSequence } from '../src/core/stopSequence';
+import { StopSequence, waitsForUser } from '../src/core/stopSequence';
 
 describe('StopSequence: paradas que chegam durante a leitura', () => {
   it('leitura que termina antes da próxima parada não perde nada', () => {
@@ -50,5 +50,17 @@ describe('StopSequence: paradas que chegam durante a leitura', () => {
     s.finish(a);
     s.start();
     assert.equal(s.takeLost(), 0);
+  });
+});
+
+describe('waitsForUser', () => {
+  it('as paradas em que o debugger do Dart segue sozinho não são passos', () => {
+    assert.equal(waitsForUser('dart', 'entry'), false, 'ele para na entrada, manda os breakpoints e continua');
+    assert.equal(waitsForUser('dart', 'exit'), false, 'ele para para sair, e a conexão fecha');
+    for (const reason of ['breakpoint', 'step', 'exception', undefined]) assert.equal(waitsForUser('dart', reason), true, String(reason));
+  });
+
+  it('nas outras linguagens, parar na entrada é o stopOnEntry que a pessoa pediu', () => {
+    for (const type of ['python', 'java', 'cppdbg']) assert.equal(waitsForUser(type, 'entry'), true, type);
   });
 });

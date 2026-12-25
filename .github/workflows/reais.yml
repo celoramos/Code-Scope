@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         # A maioria de quem aprende usa Windows: os mesmos programas rodam nos três sistemas.
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-15]
         lang: [Python, Java, JavaScript]
         include:
           - lang: Python
@@ -52,7 +52,8 @@ jobs:
           cache: npm
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          # No chip Apple o Temurin não vem na máquina, e em 24/12/2026 a API do Adoptium saiu do ar.
+          distribution: ${{ runner.os == 'macOS' && 'microsoft' || 'temurin' }}
           java-version: 21
       - uses: actions/setup-python@v7
         id: python

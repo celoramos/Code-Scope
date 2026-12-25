@@ -1,5 +1,5 @@
 {
-  "description": "Shows your code running, visually, while you debug, to teach programming. Java, JavaScript, TypeScript, Python and any language with a debugger in VS Code.",
+  "description": "Shows your code running, visually, while you debug, to teach programming. Java, JavaScript, TypeScript, Python, C#, C, C++, Go, PHP, Ruby, Rust, Dart and Lua.",
   "view.name": "Visualization",
   "command.show": "Show panel",
   "command.run": "Watch it run (stops at the first line)",

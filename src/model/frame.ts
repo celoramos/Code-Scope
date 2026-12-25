@@ -4,7 +4,7 @@ import { callerBefore } from './callerLine';
 import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
 import { diff, type Change } from './diff';
-import { explain } from './explain';
+import { explain, missingNote, nothingShown, unreadNote } from './explain';
 import { explainCondition, storesNote } from './condition';
 import { explainError, explainHandled, type ErrorView } from './errors';
 import { explainFlow } from './flow';
@@ -144,10 +144,12 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     const note = skipped > 0 ? [MESSAGES[options.language].skipped(skipped)] : jumped ? [MESSAGES[options.language].jumped(snapshot.line)] : [];
     const ran = () => {
       if (!prev) return MESSAGES[options.language].firstStop(snapshot.line, variableNames(snapshot));
-      return executed ? ranNote(prev, snapshot, older, options.language) : undefined;
+      return (executed && ranNote(prev, snapshot, older, options.language)) ?? nothingShown(snapshot, options.language);
     };
     explanation = explainLine({ prev, snapshot, changes, executed, error, notes: note, ran }, options.language);
   }
+  // Na chamada e na primeira parada, a frase do passo não passa por explainLine com as notas.
+  if (options.beginnerMode && !error && (switched || !prev)) explanation.push(...[unreadNote(prev, snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
   if (options.beginnerMode && snapshot.finished) explanation.push(MESSAGES[options.language].finished(snapshot.line));
   return {
     snapshot,
@@ -226,11 +228,13 @@ function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: L
       peekNote(executed?.code, snapshot, changes, language),
       executed && inputNote(prev, snapshot, language),
       returnNote(snapshot, prev, language),
-      explainFlow(executed && { ...executed, block: prev?.block, here: prev?.here, breaks: prev?.breaks }, snapshot, language, prev?.condition?.result),
+      explainFlow(executed && { ...executed, block: prev?.block, here: prev?.here, breaks: prev?.breaks, condition: prev?.condition }, snapshot, language),
       rangeNote(prev, snapshot, language),
       ...explainCondition(snapshot.condition, language),
       storesNote(snapshot.code, snapshot.file, language),
       ...samenessNotes(snapshot, language),
+      prev && !error ? unreadNote(prev, snapshot, language) : undefined,
+      prev && !error ? missingNote(snapshot, language) : undefined,
     ].filter(isText),
     language,
     ran,

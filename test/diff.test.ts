@@ -151,3 +151,20 @@ describe('diff', () => {
     ]);
   });
 });
+
+describe('a variável que troca de tipo', () => {
+  const none: Snapshot = { line: 1, file: '/x/a.py', arrays: [], pointers: [], scalars: [{ name: 'x', value: 'None' }] };
+  const five: Snapshot = { line: 2, file: '/x/a.py', arrays: [], pointers: [{ name: 'x', value: 5 }], scalars: [] };
+  const text: Snapshot = { ...none, scalars: [{ name: 'x', value: "'a'" }] };
+  const list: Snapshot = { line: 3, file: '/x/a.py', arrays: [{ name: 'x', values: ['1'], length: 1, kind: 'list' }], pointers: [], scalars: [] };
+
+  it('é uma mudança de valor, e não uma que nasce e outra que some', () => {
+    assert.deepEqual(diff(none, five), [{ kind: 'scalar', name: 'x', from: 'None', to: '5' }]);
+    assert.deepEqual(diff(five, text), [{ kind: 'scalar', name: 'x', from: '5', to: "'a'" }]);
+  });
+
+  it('a que vira lista, ou deixa de ser uma, não sai de escopo', () => {
+    assert.deepEqual(diff(five, list), [{ kind: 'array-added', array: 'x', length: 1, structure: 'list' }]);
+    assert.deepEqual(diff(list, five), [{ kind: 'pointer', name: 'x', from: undefined, to: 5 }]);
+  });
+});

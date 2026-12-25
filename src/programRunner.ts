@@ -5,10 +5,12 @@ import * as vscode from 'vscode';
 import { readSettings, uiLanguage } from './config';
 import { blockingJava, findProblem } from './core/brokenProgram';
 import { ProgramPanel } from './core/programPanel';
-import { onDisk, outsideProgram } from './core/programPhase';
+import { nextOutside, onDisk, outsideProgram, sameRun } from './core/programPhase';
 import { canRun, runConfig } from './core/runConfig';
+import { seenEditor } from './core/seenEditor';
 import { missingDebugger } from './debuggers';
 import type { History } from './model/history';
+import type { Snapshot } from './model/snapshot';
 import { explainBlocked, explainSyntax, explainTwin, explainWaiting, javaProblem, nodeProblem, samePath, stopsJava, type SyntaxProblem } from './model/syntaxErrors';
 import type { FromWebview, ToWebview } from './webview/scopeViewProvider';
 import { runStrings } from './webview/strings';
@@ -58,6 +60,12 @@ const wait = (fn: () => void, ms: number) => {
   return () => clearTimeout(timer);
 };
 
+/** O editor do arquivo que está na tela. */
+export function currentEditor(): vscode.TextEditor | undefined {
+  const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+  return seenEditor(vscode.window.activeTextEditor, vscode.window.visibleTextEditors, tab instanceof vscode.TabInputText ? tab.uri.toString() : undefined);
+}
+
 /** O mesmo arquivo, mesmo escrito de dois jeitos (nome curto do Windows, atalho de pasta do macOS). */
 async function sameFile(a: string, b: string): Promise<boolean> {
   try {
@@ -93,6 +101,10 @@ export class ProgramRunner implements vscode.Disposable {
   /** O arquivo Java que o botão pediu, até o debugger parar nele pela primeira vez. */
   private asked?: string;
   private terminalPid?: number;
+  /** Onde o programa que o painel mostra está parado. */
+  private at?: { session: vscode.DebugSession; threadId: number };
+  /** Paradas fora do programa desde o último passo que o painel mostrou. */
+  private outside?: { last: Snapshot | undefined; times: number };
 
   constructor(private readonly host: RunnerHost) {
     this.panel = new ProgramPanel({
@@ -102,7 +114,7 @@ export class ProgramRunner implements vscode.Disposable {
       show: () => host.show(),
       speed: () => readSettings().animationSpeed,
       program: () => this.program && path.basename(this.program.fileName),
-      step: (kind) => void vscode.commands.executeCommand(`workbench.action.debug.${kind === 'into' ? 'stepInto' : 'stepOver'}`),
+      step: (kind) => void this.command(kind === 'into' ? 'stepInto' : 'stepOver'),
       source: (file) => vscode.workspace.textDocuments.find((d) => d.fileName === file)?.getText(),
       keyboard: async () => {
         const terminal = await this.findTerminal();
@@ -110,13 +122,13 @@ export class ProgramRunner implements vscode.Disposable {
       },
       wait,
     });
-    this.remember(vscode.window.activeTextEditor);
+    this.remember();
   }
 
   // ---------- O que o controlador avisa ----------
 
-  editorChanged(editor: vscode.TextEditor | undefined) {
-    this.remember(editor);
+  editorChanged() {
+    this.remember();
     this.panel.sendControls();
   }
 
@@ -125,9 +137,25 @@ export class ProgramRunner implements vscode.Disposable {
     this.panel.sessionStarted(!session.parentSession);
   }
 
+  /** A parada chegou, e é dela que o painel vai mostrar as variáveis. */
+  stopped(session: vscode.DebugSession, threadId: number | undefined) {
+    this.at = threadId === undefined ? undefined : { session, threadId };
+    this.panel.stopped();
+  }
+
+  /**
+   * Pede um passo ao editor, no programa que o painel mostra. Sem dizer qual, ele anda na sessão em foco, que com
+   * dois programas abertos é a primeira. O id da thread é o que o VS Code monta (debugModel.ts, Thread.getId);
+   * se ele não reconhecer, vale o foco.
+   */
+  private command(name: 'stepOver' | 'stepInto' | 'continue'): Thenable<unknown> {
+    const at = this.at && { sessionId: this.at.session.id, threadId: `thread:${this.at.session.id}:${this.at.threadId}` };
+    return vscode.commands.executeCommand(`workbench.action.debug.${name}`, undefined, at);
+  }
+
   sessionEnded(session: vscode.DebugSession) {
     if (session === this.own) this.own = undefined;
-    // Só aqui: o terminal abre antes de o editor avisar que a sessão começou.
+    if (session === this.at?.session) this.at = undefined;
     if (!session.parentSession) this.terminalPid = undefined;
     this.panel.sessionEnded();
     if (!session.parentSession && !this.panel.everStopped) void this.explainEnd(session, this.panel.errors);
@@ -160,6 +188,7 @@ export class ProgramRunner implements vscode.Disposable {
   /** Começa o arquivo aberto, parado na primeira linha, sem breakpoint nem launch.json. */
   async run(): Promise<boolean> {
     const t = runStrings(uiLanguage());
+    this.remember();
     let doc = this.program;
     if (!doc) {
       void vscode.window.showInformationMessage(t.cannotRun);
@@ -167,7 +196,7 @@ export class ProgramRunner implements vscode.Disposable {
     }
     if ((doc.isDirty || doc.isUntitled) && !(await doc.save())) return false;
     // Um arquivo novo só ganha nome e extensão ao salvar, e o editor troca de documento.
-    if (doc.isUntitled) doc = vscode.window.activeTextEditor?.document ?? doc;
+    if (doc.isUntitled) doc = currentEditor()?.document ?? doc;
     const file = doc.fileName;
     const config = runConfig(file, doc.getText());
     if (!config) {
@@ -230,15 +259,21 @@ export class ProgramRunner implements vscode.Disposable {
   }
 
   /**
-   * Depois do } do main, o debugger do Java ainda para dentro do encerramento da JVM, que não é passo de
-   * ninguém: o programa que o botão abriu segue até o fim.
+   * Depois da última linha, o debugger do Java ainda para dentro do encerramento da JVM, e o do JavaScript, às
+   * vezes, dentro do Node. Não é passo de ninguém: quem pergunta chama leaveOutside em seguida.
    */
-  async finishOutside(session: vscode.DebugSession, threadId: number | undefined): Promise<boolean> {
-    if (session !== this.own) return false;
+  async isOutside(session: vscode.DebugSession, threadId: number | undefined): Promise<boolean> {
+    if (!sameRun(session, this.own)) return false;
     const stack = (await session.customRequest('stackTrace', { threadId })) as { stackFrames?: { source?: { path?: string } }[] } | undefined;
-    if (!outsideProgram(stack?.stackFrames ?? [])) return false;
-    await vscode.commands.executeCommand('workbench.action.debug.continue');
-    return true;
+    return outsideProgram(stack?.stackFrames ?? []);
+  }
+
+  /** O programa que o botão abriu sai da parada que não é dele. */
+  leaveOutside(session: vscode.DebugSession): Thenable<unknown> {
+    const last = this.host.history.last();
+    const times = this.outside && this.outside.last === last ? this.outside.times + 1 : 0;
+    this.outside = { last, times };
+    return this.command(nextOutside(session.type, times));
   }
 
   /**
@@ -349,10 +384,10 @@ export class ProgramRunner implements vscode.Disposable {
     void vscode.window.showTextDocument(doc, { selection: new vscode.Range(line.range.end, line.range.end), preview: false });
   }
 
-  private remember(editor: vscode.TextEditor | undefined) {
-    const doc = editor?.document;
-    // Sem editor (o foco está no painel) ou no painel de saída, vale o programa de antes.
-    if (!doc || (doc.uri.scheme !== 'file' && !doc.isUntitled)) return;
+  private remember() {
+    const doc = currentEditor()?.document;
+    // Sem arquivo na tela (o tour, uma imagem), vale o programa de antes.
+    if (!doc) return;
     this.program = canRun(doc.fileName) || (doc.isUntitled && RUNNABLE_LANGUAGES.has(doc.languageId)) ? doc : undefined;
   }
 

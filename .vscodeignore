@@ -8,6 +8,11 @@ out-test/**
 samples/c/**
 samples/csharp/**
 samples/go/**
+samples/php/**
+samples/ruby/**
+samples/rust/**
+samples/dart/**
+samples/lua/**
 samples/exemplos.code-workspace
 samples/.vscode/**
 samples/java/bin/**

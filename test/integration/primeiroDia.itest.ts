@@ -24,10 +24,10 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-scope-dia1-'));
 type Waiting = Extract<ToWebview, { type: 'waiting' }>;
 type Controls = Extract<ToWebview, { type: 'controls' }>;
 
-async function open(name: string, source: string) {
+async function open(name: string, source: string, preserveFocus = false) {
   const file = path.join(dir, name);
   fs.writeFileSync(file, source);
-  await vscode.window.showTextDocument(vscode.Uri.file(file));
+  await vscode.window.showTextDocument(vscode.Uri.file(file), { preserveFocus });
   const cs = await api();
   let waiting: Waiting | undefined;
   let controls: Controls | undefined;
@@ -121,6 +121,59 @@ describe('Primeiro dia: só os botões do painel', () => {
     assert.match(saved?.sources['ola.js'] ?? '', /console\.log\("Olá,", nome\)/);
     assert.equal(saved?.snapshots.length, said.length);
     assert.ok(!page.includes(path.basename(dir)));
+  });
+
+  // Uma extensão abre a aba Saída sozinha, e o VS Code passa a dar ela como o editor ativo: o clique no
+  // Explorador mostra o arquivo sem tirar o foco de onde está.
+  it('com a aba Saída aberta, roda o arquivo que está na tela', async () => {
+    const notes = path.join(dir, 'notas.txt');
+    fs.writeFileSync(notes, 'nada para rodar\n');
+    await vscode.window.showTextDocument(vscode.Uri.file(notes));
+    const output = vscode.window.createOutputChannel('Teste do Code Scope');
+    output.appendLine('aberta por uma extensão');
+    output.show();
+    try {
+      await waitFor('a aba Saída virar o editor ativo', () => vscode.window.activeTextEditor?.document.uri.scheme === 'output' || undefined);
+      const run = await open('saida.js', 'const x = 1;\nconsole.log(x);\n', true);
+      assert.ok(run.cs.snapshots()[0].file.endsWith('saida.js'), run.cs.snapshots()[0].file);
+      assert.equal((await walk(run, [])).screen, '1\n');
+    } finally {
+      output.dispose();
+      await vscode.commands.executeCommand('workbench.action.closePanel');
+    }
+  });
+
+  // Depois da última linha, o debugger pode parar dentro do Node: o painel sai dali sem passar por cima do que falta.
+  it('JavaScript: o que vem depois do await e no setTimeout ainda roda, e o programa termina', async () => {
+    const run = await open('espera.js', 'async function busca() {\n  await null;\n  console.log("achou");\n}\nbusca();\nsetTimeout(() => {\n  console.log("depois");\n}, 20);\nconsole.log("antes");\n');
+    const { screen } = await walk(run, []);
+    assert.equal(screen, 'antes\nachou\ndepois\n');
+    assert.ok(run.cs.snapshots().every((s) => s.file.endsWith('espera.js')), run.cs.snapshots().map((s) => `${s.file}:${s.line}`).join(' '));
+  });
+
+  // O editor mantém o foco na sessão que já estava aberta: o F10 dele anda nela, e o botão do painel andava junto.
+  it('com outro programa parado no F5, os botões andam no que o painel mostra', async () => {
+    const other = path.join(dir, 'parado.js');
+    fs.writeFileSync(other, 'let a = 1;\na = 2;\na = 3;\na = 4;\nconsole.log(a);\n');
+    const cs = await api();
+    await vscode.debug.startDebugging(undefined, { type: 'node', request: 'launch', name: 'F5', program: other, stopOnEntry: true });
+    await waitFor('o outro programa parar', () => cs.snapshots()[0]?.file.endsWith('parado.js') || undefined, 60_000);
+    const run = await open('ao_lado.js', 'let x = 1;\nx = 2;\nconsole.log(x);\n');
+    try {
+      for (let k = 0; k < 10 && !cs.snapshots().at(-1)?.finished; k++) {
+        const n = cs.snapshots().length;
+        cs.click({ type: 'next' });
+        await waitFor(`o passo ${k + 2}`, () => cs.snapshots().length > n || cs.snapshots().at(-1)?.finished || undefined);
+      }
+      assert.deepEqual([...new Set(cs.snapshots().map((s) => path.basename(s.file)))], ['ao_lado.js']);
+      assert.deepEqual(cs.snapshots().slice(0, 3).map((s) => s.line), [1, 2, 3]);
+      assert.ok(cs.snapshots().at(-1)?.finished, 'o programa não chegou ao fim');
+      assert.ok(vscode.debug.activeDebugSession, 'o outro programa continua como estava');
+    } finally {
+      run.listener.dispose();
+      await vscode.debug.stopDebugging();
+      await waitFor('o fim das sessões', () => !vscode.debug.activeDebugSession || undefined, 30_000);
+    }
   });
 
   it('Java: System.out.println sem launch.json', async function () {

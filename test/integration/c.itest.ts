@@ -2,10 +2,9 @@ import * as assert from 'node:assert/strict';
 import * as cp from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as vscode from 'vscode';
 import { heapView } from '../../src/model/heap';
 import type { Snapshot } from '../../src/model/snapshot';
-import { allChanges, debugFile, samplesRoot } from './helpers';
+import { allChanges, cDebugger, debugFile, samplesRoot } from './helpers';
 
 /*
  * C pela extensão C/C++ (cppdbg) com gdb. Precisa de gcc e gdb no PATH: o
@@ -13,17 +12,6 @@ import { allChanges, debugFile, samplesRoot } from './helpers';
  * os testes são pulados.
  */
 const dir = path.join(samplesRoot, 'c');
-
-/** Caminho completo do gdb: o cppdbg não procura no PATH sozinho. */
-function gdbPath(): string | undefined {
-  for (const d of (process.env.PATH ?? '').split(path.delimiter)) {
-    for (const ext of ['.exe', '']) {
-      const p = path.join(d, `gdb${ext}`);
-      if (fs.existsSync(p)) return p;
-    }
-  }
-  return undefined;
-}
 
 function debugC(name: string, breakpointLine: number, steps: number, step: 'stepOver' | 'stepInto' = 'stepOver', until?: (s: Snapshot) => boolean): Promise<Snapshot[]> {
   return debugFile({
@@ -33,27 +21,23 @@ function debugC(name: string, breakpointLine: number, steps: number, step: 'step
     step,
     until,
     config: {
-      type: 'cppdbg',
+      ...(cDebugger() as { type: string }),
       request: 'launch',
       name: `C ${name}`,
       program: path.join(dir, 'build', `${name}.exe`),
       cwd: dir,
-      MIMode: 'gdb',
-      miDebuggerPath: gdbPath(),
-      externalConsole: false,
     },
     dump: `c-${name}`,
   });
 }
 
-describe('C (gdb) real', function () {
+describe('C real', function () {
   // No fim da suíte completa, o cppdbg às vezes não conecta no gdb ("Pipe hasn't been connected yet"); sozinho, nunca.
   this.retries(1);
 
   before(function () {
-    const gdb = gdbPath();
-    if (!gdb || !vscode.extensions.getExtension('ms-vscode.cpptools')) {
-      console.warn('C: sem gdb ou sem a extensão C/C++; testes pulados.');
+    if (!cDebugger()) {
+      console.warn('C: sem debugger ou sem a extensão C/C++; testes pulados.');
       this.skip();
     }
     fs.mkdirSync(path.join(dir, 'build'), { recursive: true });

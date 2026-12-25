@@ -9,6 +9,28 @@ import type { Snapshot } from '../../src/model/snapshot';
 export const samplesRoot = path.resolve(__dirname, '..', 'samples');
 const dumpDir = path.resolve(__dirname);
 
+function onPath(name: string): string | undefined {
+  for (const d of (process.env.PATH ?? '').split(path.delimiter)) {
+    for (const ext of ['.exe', '']) {
+      const p = path.join(d, name + ext);
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Como debugar C e C++ aqui: o gdb do PATH (o cppdbg pede o caminho completo) ou, no macOS, que não tem gdb,
+ * o lldb que vem na extensão C/C++. CODE_SCOPE_C=codelldb troca pela extensão CodeLLDB. Sem debugger, undefined.
+ */
+export function cDebugger(): Record<string, unknown> | undefined {
+  if (process.env.CODE_SCOPE_C === 'codelldb') return vscode.extensions.getExtension('vadimcn.vscode-lldb') && { type: 'lldb' };
+  if (!vscode.extensions.getExtension('ms-vscode.cpptools')) return undefined;
+  if (process.platform === 'darwin') return { type: 'cppdbg', MIMode: 'lldb', externalConsole: false };
+  const gdb = onPath('gdb');
+  return gdb ? { type: 'cppdbg', MIMode: 'gdb', miDebuggerPath: gdb, externalConsole: false } : undefined;
+}
+
 /** Se o painel estava visível na primeira parada do último debugFile. */
 export let visibleAtFirstStop = false;
 /** Se o programa do último debugFile terminou sozinho, antes de acabarem os passos. */
@@ -23,7 +45,7 @@ export const invisibleDetails = new Map<string, string>();
 
 type RawVar = { name: string; value: string; type?: string; variablesReference: number; indexedVariables?: number };
 /** Pedido, resposta ou evento do Debug Adapter Protocol, só com os campos que o diagnóstico usa. */
-type DapMessage = { type?: string; seq?: number; command?: string; arguments?: unknown; request_seq?: number; success?: boolean; message?: string; event?: string; body?: { output?: string; variables?: unknown[] } };
+type DapMessage = { type?: string; seq?: number; command?: string; arguments?: unknown; request_seq?: number; success?: boolean; message?: string; event?: string; body?: { output?: string; reason?: string; variables?: unknown[] } };
 
 async function probeInvisible(raw: unknown, snap: Snapshot): Promise<void> {
   const session = vscode.debug.activeDebugSession;
@@ -66,6 +88,8 @@ export interface DebugRun {
   /** Arquivo a abrir e onde pôr o breakpoint. */
   file: string;
   breakpointLine: number;
+  /** Outras linhas do mesmo arquivo, para o F10 parar também dentro das funções. */
+  moreBreakpoints?: number[];
   steps: number;
   /** Nome de uma configuração do launch.json da pasta aberta, ou a configuração inteira. */
   config: string | vscode.DebugConfiguration;
@@ -90,9 +114,7 @@ export async function debugFile(run: DebugRun): Promise<Snapshot[]> {
   await run.before?.();
 
   vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
-  vscode.debug.addBreakpoints([
-    new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(run.breakpointLine - 1, 0))),
-  ]);
+  vscode.debug.addBreakpoints([run.breakpointLine, ...(run.moreBreakpoints ?? [])].map((line) => new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line - 1, 0)))));
 
   // Guarda o que o debugger escreveu no Debug Console e avisa se a sessão acabou antes de parar,
   // para a falha dizer o motivo em vez de esperar o tempo todo.
@@ -121,7 +143,7 @@ export async function debugFile(run: DebugRun): Promise<Snapshot[]> {
         onDidSendMessage: (m: DapMessage) => {
           if (m.type === 'event' && m.event === 'output' && m.body?.output) output.push(m.body.output);
           else if (m.type === 'response') note(`<- ${m.request_seq} ${m.command} ${m.success ? 'ok' : `erro: ${m.message}`}${m.body?.variables ? `, ${m.body.variables.length} itens` : ''}`);
-          else if (m.type === 'event') note(`evento ${m.event}`);
+          else if (m.type === 'event') note(`evento ${m.event}${m.event === 'stopped' ? ` (${m.body?.reason})` : ''}`);
         },
         onError: (e: Error) => output.push(`erro do adaptador: ${e.message}\n`),
       }),

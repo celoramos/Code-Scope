@@ -1,0 +1,24 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "compilar conta.rs",
+      "type": "process",
+      "command": "rustc",
+      "args": [
+        "-g",
+        "--edition",
+        "2021",
+        "--out-dir",
+        "build",
+        "conta.rs"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [
+        "$rustc"
+      ]
+    }
+  ]
+}

@@ -27,7 +27,9 @@ function identifiers(expr: string): string[] {
 }
 
 export function indexNames(source: string): Set<string> {
-  const code = source.replace(/\/\/.*$|#.*$/gm, '').replace(/(["'])(?:\\.|(?!\1).)*\1/g, '""');
+  // Do texto fica só o código que ele traz dentro: f"{v[i]}", "#{v[i]}", '${v[i]}'.
+  const inText = (s: string) => [...s.matchAll(/\{([^{}]*)\}/g)].map((m) => ` ${m[1]} `).join(';') || '""';
+  const code = source.replace(/\/\/.*$|#.*$/gm, '').replace(/(["'])(?:\\.|(?!\1).)*\1/g, inText);
   const names = new Set<string>();
   // Dentro de colchetes de acesso (v[i], v[i + 1]); "int[] v" e "[1, 2]" não têm nome antes do "[".
   for (const m of code.matchAll(/[\p{L}\p{N}_$\])]\s*\[([^[\]]+)\]/gu)) for (const id of identifiers(m[1])) names.add(id);
@@ -43,7 +45,7 @@ export function indexNames(source: string): Set<string> {
   const comparisons: [string, string][] = [];
   for (const m of code.matchAll(COMPARISON)) {
     comparisons.push([m[1], m[2]]);
-    if (/\.length\b|\blen\(|\.size\(\)/.test(m[2])) names.add(m[1]);
+    if (/\.(?:length|size)\b|\b(?:len|count)\(/.test(m[2])) names.add(m[1]);
   }
   // Quem entra na conta de uma posição também é posição; repete até parar de crescer.
   let grew = true;

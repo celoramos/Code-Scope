@@ -13,7 +13,7 @@ const DEFINES = {
   arrow: new RegExp(`(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:async\\s*)?(?:function\\b|\\([^()]*\\)\\s*=>|${IDENT}\\s*=>)`, 'gu'),
 };
 /** Começo de uma definição: a linha cria a função, não chama. */
-const DEFINITION = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:def|class|function|func)\b/;
+const DEFINITION = /^\s*(?:export\s+)?(?:default\s+)?(?:pub\s+)?(?:local\s+)?(?:async\s+)?(?:def|class|function|func|fn)\b/;
 
 let last: { source: string; names: Set<string> } | undefined;
 

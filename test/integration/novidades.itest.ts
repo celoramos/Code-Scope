@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 import { checkExercise } from '../../src/model/annotations';
 import { heapView } from '../../src/model/heap';
 import type { Snapshot } from '../../src/model/snapshot';
-import { api, debugFile, samplesRoot } from './helpers';
+import { api, cDebugger, debugFile, samplesRoot } from './helpers';
 
 /*
  * Exercícios, novas estruturas, Go e C++ nos debuggers reais. Go precisa da
@@ -127,7 +127,7 @@ describe('Novidades C++ real', function () {
   const dir = path.join(samplesRoot, 'c');
 
   before(function () {
-    if (!findTool('gdb') || !findTool('g++') || !vscode.extensions.getExtension('ms-vscode.cpptools')) this.skip();
+    if (!findTool('g++') || !cDebugger()) this.skip();
     fs.mkdirSync(path.join(dir, 'build'), { recursive: true });
     for (const name of ['vetor', 'colecoes']) {
       const r = cp.spawnSync('g++', ['-g', '-O0', `${name}.cpp`, '-o', `build/${name}.exe`], { cwd: dir, shell: process.platform === 'win32', encoding: 'utf-8' });
@@ -138,17 +138,14 @@ describe('Novidades C++ real', function () {
   it('colecoes.cpp: std::stack, std::queue, std::set, std::map e std::string', async function () {
     const snaps = await debugFile({
       file: path.join(dir, 'colecoes.cpp'),
-      breakpointLine: 10,
-      steps: 16,
+      breakpointLine: 16,
+      steps: 11,
       config: {
-        type: 'cppdbg',
+        ...(cDebugger() as { type: string }),
         request: 'launch',
         name: 'C++ colecoes',
         program: path.join(dir, 'build', 'colecoes.exe'),
         cwd: dir,
-        MIMode: 'gdb',
-        miDebuggerPath: findTool('gdb'),
-        externalConsole: false,
         setupCommands: [{ text: '-enable-pretty-printing', ignoreFailures: true }],
       },
       dump: 'cpp-colecoes',
@@ -172,17 +169,14 @@ describe('Novidades C++ real', function () {
   it('vetor.cpp: std::vector mostra os itens', async () => {
     const snaps = await debugFile({
       file: path.join(dir, 'vetor.cpp'),
-      breakpointLine: 9,
+      breakpointLine: 13,
       steps: 7,
       config: {
-        type: 'cppdbg',
+        ...(cDebugger() as { type: string }),
         request: 'launch',
         name: 'C++ vetor',
         program: path.join(dir, 'build', 'vetor.exe'),
         cwd: dir,
-        MIMode: 'gdb',
-        miDebuggerPath: findTool('gdb'),
-        externalConsole: false,
         setupCommands: [{ text: '-enable-pretty-printing', ignoreFailures: true }],
       },
       dump: 'cpp-vetor',

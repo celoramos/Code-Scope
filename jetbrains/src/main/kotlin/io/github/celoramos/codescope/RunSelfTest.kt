@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import com.intellij.execution.runners.ExecutionUtil
 import com.intellij.execution.ui.RunContentManager
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -12,10 +13,17 @@ import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.projectRoots.ProjectJdkTable
 import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.wm.WindowManager
 import com.intellij.util.ui.UIUtil
+import com.intellij.xdebugger.XDebuggerManager
+import com.intellij.xdebugger.XDebuggerUtil
+import com.intellij.xdebugger.breakpoints.XLineBreakpoint
+import com.intellij.xdebugger.evaluation.XDebuggerEvaluator
+import com.intellij.xdebugger.frame.XValue
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import javax.swing.JList
@@ -39,7 +47,9 @@ public class Ola {
     }
 }
 """
-private const val DOBRO = "public class Dobro {\n    int valor;\n\n    Dobro(int n) {\n        valor = n * 2;\n    }\n}\n"
+// O toString demorado dá tempo de ler o programa enquanto a IDE o executa (readWhileEvaluating).
+private const val DOBRO = "public class Dobro {\n    int valor;\n\n    Dobro(int n) {\n        valor = n * 2;\n    }\n\n" +
+    "    public String toString() {\n        try { Thread.sleep(1500); } catch (InterruptedException e) { }\n        return \"dobro \" + valor;\n    }\n}\n"
 
 internal fun checkRun(project: Project) {
     // Fora do projeto, numa pasta com acento; no projeto há outro Ola.java, que não pode ser confundido com este.
@@ -77,8 +87,12 @@ internal fun checkRun(project: Project) {
         panel.click("next")
         panel.stop(10)
         panel.waitFor("o texto na tela do programa", "document.getElementById('screen-text').textContent.includes('Olá, Zoé!')")
+        // O F8 que cai num breakpoint andou uma linha: não é "o programa correu até o breakpoint".
+        toggleBreakpoint(project, ola, 11)
         panel.click("next")
-        panel.stop(11)
+        check(!panel.stop(11).has("jumped")) { "o passo que caiu num breakpoint virou um salto" }
+        toggleBreakpoint(project, ola, 11)
+        readWhileEvaluating(project)
         panel.click("next")
         panel.stop(12)
         panel.click("next")
@@ -105,6 +119,10 @@ internal fun checkRun(project: Project) {
             val line = FileEditorManager.getInstance(project).selectedTextEditor?.caretModel?.logicalPosition?.line
             check(line == 4) { "o cursor ficou na linha ${line?.plus(1)}, e o erro é na 5" }
         }
+        // O arquivo mudou fora da IDE, com nada rodando: o javac lê o disco, e o painel tem de mostrar a mesma linha.
+        ola.writeText(OLA.replace("int idade = 18;", "int idade = 1900"))
+        project.service<CodeScopeService>().command("run")
+        panel.waitFor("a linha que mudou fora da IDE", "document.getElementById('broken-code').textContent.includes('int idade = 1900')")
 
         panel.click("trail-go")
         panel.waitFor("a lição", "!document.getElementById('lesson').hidden")
@@ -121,6 +139,46 @@ internal fun checkRun(project: Project) {
         throw IllegalStateException("${e.message}\npainel: ${panel.describe()}\nerros: ${project.service<CodeScopeService>().panelErrors}", e)
     } finally {
         folder.parentFile.deleteRecursively()
+    }
+}
+
+/**
+ * A IDE chama o toString dos objetos para mostrá-los nas variáveis dela, e enquanto ele roda o programa não
+ * está parado: a leitura do painel tem de esperar, e não falhar com "Couldn't evaluate expression after 'Pause Program'".
+ */
+private fun readWhileEvaluating(project: Project) {
+    val dap = project.service<CodeScopeService>().dap ?: error("o programa não está parado")
+    val evaluator = XDebuggerManager.getInstance(project).currentSession?.currentStackFrame?.evaluator ?: error("sem avaliador")
+    val answer = CompletableFuture<Long>()
+    evaluator.evaluate("d.toString()", object : XDebuggerEvaluator.XEvaluationCallback {
+        override fun evaluated(result: XValue) { answer.complete(System.nanoTime()) }
+        override fun errorOccurred(errorMessage: String) { answer.completeExceptionally(IllegalStateException(errorMessage)) }
+    }, null)
+    Thread.sleep(500)
+    val before = !answer.isDone
+    val frames = dap.handle("stackTrace", null).asJsonObject.getAsJsonArray("stackFrames")
+    check(frames.size() > 0) { "a pilha veio vazia" }
+    answer.get(20, TimeUnit.SECONDS)
+    check(before) { "o toString acabou antes da leitura: o teste não provou nada" }
+}
+
+/**
+ * Põe ou tira o breakpoint, e só volta quando ele mudou: a IDE faz isso em segundo plano, e numa máquina lenta
+ * o programa passaria pela linha antes de o breakpoint existir.
+ */
+internal fun toggleBreakpoint(project: Project, source: File, line: Int) {
+    val file = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(source) ?: error(source.path)
+    val exists = {
+        ReadAction.computeBlocking<Boolean, Throwable> {
+            XDebuggerManager.getInstance(project).breakpointManager.allBreakpoints.any { it is XLineBreakpoint<*> && it.fileUrl == file.url && it.line == line - 1 }
+        }
+    }
+    val before = exists()
+    ApplicationManager.getApplication().invokeAndWait { XDebuggerUtil.getInstance().toggleLineBreakpoint(project, file, line - 1) }
+    val until = System.currentTimeMillis() + 60_000
+    while (exists() == before) {
+        check(System.currentTimeMillis() < until) { "o breakpoint da linha $line não mudou" }
+        Thread.sleep(100)
     }
 }
 
@@ -189,6 +247,6 @@ private class PanelProbe(private val project: Project) {
     }
 
     fun describe() = runCatching {
-        eval("['empty-title','counter','explanation','status','next','broken-title','broken-raw','screen-text'].map(function (id) { var e = document.getElementById(id); return id + '=' + (e ? e.textContent.trim() : '?') }).join(' | ')")
+        eval("['empty-title','counter','explanation','status','next','broken-title','broken-code','broken-raw','screen-text'].map(function (id) { var e = document.getElementById(id); return id + '=' + (e ? e.textContent.trim() : '?') }).join(' | ') + ' | broken=' + !document.getElementById('broken').hidden")
     }.getOrElse { it.message }
 }

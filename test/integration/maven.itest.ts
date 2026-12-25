@@ -24,24 +24,29 @@ describe('Projeto Maven: o erro está em outra classe', () => {
     await waitFor('o editor achar o erro', () => vscode.languages.getDiagnostics(bad).some((d) => d.severity === vscode.DiagnosticSeverity.Error) || undefined, 180_000);
     const cs = await api();
     let problem: BrokenView | undefined;
+    let starting = false;
     const listener = cs.onPost((m) => {
       if (m.type === 'broken') problem = m.problem;
+      if (m.type === 'controls') starting = m.starting === true;
     });
     cs.click({ type: 'run' });
     const shown = await waitFor('o painel explicar a pergunta', () => problem, 60_000);
-    listener.dispose();
     assert.match(shown.title, /Quebrado\.java/);
     assert.equal(shown.line, 3);
     assert.equal(shown.code, 'return "a";');
     assert.match(shown.fix ?? '', /Continue/);
     // A pessoa continua no arquivo dela.
     assert.equal(vscode.window.activeTextEditor?.document.uri.fsPath, good.fsPath);
-    // Com o pacote Java inteiro, outro aviso pode estar por cima do da pergunta: aceita um por vez.
-    for (let k = 0; k < 20 && !cs.snapshots()[0]; k++) {
-      await vscode.commands.executeCommand('notification.acceptPrimaryAction');
-      await new Promise((r) => setTimeout(r, 2000));
+    // Com o pacote Java inteiro, outro aviso pode estar por cima do da pergunta: aceita um por vez. Enquanto compila,
+    // o de cima é o do progresso, e o botão dele é Cancel: se o clique caiu nele, começa de novo. A espera muda a
+    // cada volta, para não cair sempre no mesmo ponto.
+    for (let k = 0; k < 24 && !cs.snapshots()[0]; k++) {
+      if (!starting) cs.click({ type: 'run' });
+      else await vscode.commands.executeCommand('notification.acceptPrimaryAction');
+      await new Promise((r) => setTimeout(r, 1500 + (k % 5) * 300));
     }
     await waitFor('a primeira linha', () => cs.snapshots()[0], 30_000);
+    listener.dispose();
     assert.equal(path.basename(cs.snapshots()[0].file), 'Certo.java');
     assert.equal(cs.snapshots()[0].line, 3);
   });

@@ -30,6 +30,10 @@ export interface Messages {
   firstStop(line: number, names: string[]): string;
   firstStep(description: string): string;
   nothingChanged: string;
+  /** Variáveis que o painel não sabe desenhar. */
+  unread(names: string[]): string;
+  nothingChangedShown(names: string[]): string;
+  valueMissing(names: string[]): string;
   /* O que a linha fez, quando nenhuma variável mudou. */
   ranFunction(name: string): string;
   /** creates: como se cria um objeto dela, new Conta(...) ou Conta(...); sem ele, de um Enum ou de uma classe abstrata. */
@@ -126,20 +130,24 @@ export interface Messages {
   flowIfFalse(line: number): string;
   flowLoopEnter(line: number): string;
   flowLoopExit(line: number): string;
+  /** again: a condição do until ainda é falsa, e o corpo roda. */
+  flowUntil(line: number, again: boolean): string;
+  flowUnless(line: number, entered: boolean): string;
 
   peekStack(array: string, value: string): string;
   peekQueue(array: string, value: string): string;
 
   errorTitle(type: string): string;
   /** arr[expr] pediu uma posição que não existe; last é a última que existe. */
-  errorIndex(array: string, expr: string, index: number, last: number): string;
+  /** start: a primeira posição da linguagem, 0 ou 1. */
+  errorIndex(array: string, expr: string, index: number, last: number, start: number): string;
   errorIndexEmpty(array: string, expr: string, index: number): string;
   errorIndexTip(length: number): string;
-  /** JavaScript: a posição inexistente vira undefined, e o erro vem ao usar esse undefined. */
-  errorUndefinedFromIndex(array: string, index: number): string;
+  /** A posição inexistente vira undefined, nil ou null, e o erro vem ao usar esse valor. */
+  errorUndefinedFromIndex(array: string, index: number, language: string, empty: string): string;
   errorKind(kind: ErrorKindName, message: string): string;
   handledTitle(type: string): string;
-  handledJump(line: number, name: string, word: 'catch' | 'except'): string;
+  handledJump(line: number, name: string, word: 'catch' | 'except' | 'rescue'): string;
 
   /** vars já vem como "n = 3, i = 0". */
   /** name undefined, aqui e abaixo: a função não tem nome (arrow, lambda). */
@@ -168,6 +176,8 @@ export interface Messages {
   moduleEnded(file: string): string;
   /** A função parada chegou ao return e já sabe o que vai devolver. */
   callReturning(name: string | undefined, value: string): string;
+  /** A função acabou sem um return: o Ruby devolve o valor da última linha. */
+  callEnding(name: string, value: string): string;
   /** Uma chamada inteira aconteceu dentro do passo (F10 por cima dela). */
   callGaveBack(name: string, value: string): string;
   callPolymorphic(method: string, owner: string, base: string): string;
@@ -202,7 +212,7 @@ export interface Messages {
   shadowField(name: string, owner: string): string;
   rangeNarrowed(array: string, from: number, to: number, dropped: number): string;
   rangeEmpty(array: string): string;
-  /** keyword: if, elif, while, for. */
+  /** keyword: if, elif, unless, while, until, for. */
   /** first: o laço está começando, nenhuma volta rodou. */
   conditionResult(keyword: string, line: number, result: boolean, first?: boolean): string;
   /** No for, o começo (int i = 0) ou o passo (i++) rodam antes de a condição ser testada. */
@@ -283,6 +293,9 @@ const pt: Messages = {
     `O programa parou antes da linha ${line}, que ainda não rodou. ${names.length === 0 ? 'Nenhuma variável foi criada até aqui.' : names.length === 1 ? `Até aqui existe a variável ${names[0]}.` : `Até aqui existem as variáveis ${ptList(names)}.`}`,
   firstStep: (d) => `Primeiro passo: ${d}.`,
   nothingChanged: 'Nada mudou neste passo.',
+  unread: (names) => `O painel ainda não sabe desenhar ${ptList(names)}. O valor está em Variáveis, no painel de execução do VS Code.`,
+  nothingChangedShown: (names) => `Nada mudou no que o painel mostra. Ele ainda não sabe desenhar ${ptList(names)}.`,
+  valueMissing: (names) => `O debugger não informou o valor de ${ptList(names)} nesta linha.`,
   ranFunction: (name) => `A função ${name} foi criada. O código dela só roda quando alguém a chamar.`,
   ranClass: (name, creates) => `A classe ${name} foi criada.${creates ? ` Ela é o molde: um objeto só existe quando alguém usar ${creates}.` : ''}`,
   ranClassBody: (name) => `O corpo da classe ${name} começa agora.`,
@@ -377,22 +390,24 @@ const pt: Messages = {
   flowIfFalse: (line) => `A condição da linha ${line} foi falsa: o programa pulou o bloco do if.`,
   flowLoopEnter: (line) => `A condição do laço na linha ${line} é verdadeira: o programa entra no corpo do laço.`,
   flowLoopExit: (line) => `A condição do laço na linha ${line} ficou falsa: o laço terminou.`,
+  flowUntil: (line, again) => `A condição do until na linha ${line} ${again ? 'ainda é falsa: o programa entra no corpo do laço' : 'ficou verdadeira: o laço terminou'}.`,
+  flowUnless: (line, entered) => `A condição da linha ${line} foi ${entered ? 'falsa: o programa entrou no unless' : 'verdadeira: o programa pulou o bloco do unless'}.`,
 
   peekStack: (arr, v) => `peek() só olhou o topo de ${arr}: ${v} continua lá.`,
   peekQueue: (arr, v) => `peek() só olhou a frente da fila ${arr}: ${v} continua lá.`,
 
   errorTitle: (type) => (type ? `Erro: ${type}` : 'Erro'),
-  errorIndex: (arr, expr, i, last) =>
-    `${arr}[${expr}] tentou usar a posição ${i}, mas ${arr} só tem as posições de 0 a ${last}.`,
+  errorIndex: (arr, expr, i, last, start) =>
+    `${arr}[${expr}] tentou usar a posição ${i}, mas ${arr} só tem as posições de ${start} a ${last}.`,
   errorIndexEmpty: (arr, expr, i) => `${arr}[${expr}] tentou usar a posição ${i}, mas ${arr} está vazio: não tem nenhuma posição.`,
   errorIndexTip: (n) =>
     `Com ${ptPositions(n)}, a última é a ${Math.max(n - 1, 0)}. Se o laço usa <= com o tamanho, ele passa uma vez a mais: troque por <.`,
-  errorUndefinedFromIndex: (arr, i) =>
-    `Em JavaScript, ler uma posição que não existe não dá erro na hora: ${arr}[${i}] vale undefined, e o erro aparece ao usar esse undefined.`,
+  errorUndefinedFromIndex: (arr, i, language, empty) =>
+    `Em ${language}, ler uma posição que não existe não dá erro na hora: ${arr}[${i}] vale ${empty}, e o erro aparece ao usar esse ${empty}.`,
   errorKind: (kind, msg) =>
     ({
       index: 'O programa tentou usar uma posição que não existe na coleção.',
-      null: 'O programa tentou usar um valor vazio (null, undefined ou None) como se fosse um objeto: não dá para ler campos nem chamar métodos de algo que não existe.',
+      null: 'O programa tentou usar um valor vazio (null, undefined, None ou nil) como se fosse um objeto: não dá para ler campos nem chamar métodos de algo que não existe.',
       zero: 'Divisão por zero: nenhum número pode ser dividido por 0. Confira o valor do divisor antes de dividir.',
       key: `A chave ${msg} não existe no dicionário. Confira se ela está lá antes de ler, ou use um valor padrão.`,
       format: 'Um texto que não é número foi convertido para número.',
@@ -439,6 +454,7 @@ const pt: Messages = {
   moduleEntered: (file) => `O programa começou a rodar o arquivo ${file}, que foi importado.`,
   moduleEnded: (file) => `O arquivo ${file} terminou de rodar. Quem importou continua de onde parou.`,
   callReturning: (name, value) => `${name ?? 'A função sem nome'} chegou ao return: vai devolver ${value} para quem chamou.`,
+  callEnding: (name, value) => `${name} chegou ao fim. Sem um return, o Ruby devolve o valor da última linha que rodou: ${value}.`,
   callGaveBack: (name, value) => `A chamada de ${name} rodou inteira neste passo e devolveu ${value}.`,
   callPolymorphic: (method, owner, base) =>
     `O objeto é um ${owner}, então rodou o ${method} de ${owner}, e não o de ${base}: cada classe pode ter a sua versão do mesmo método (polimorfismo).`,
@@ -489,19 +505,12 @@ const pt: Messages = {
     return `Primeiro roda o ${code}${values ? `, que deixa ${values}` : ''}; só depois a condição é testada.`;
   },
   conditionResult: (kw, line, result, first) => {
-    const loop = kw === 'while' || kw === 'for';
-    const then = loop
-      ? result
-        ? first
-          ? 'o laço roda'
-          : 'o laço roda mais uma vez'
-        : first
-          ? 'o laço não roda nenhuma vez'
-          : 'o laço termina'
-      : result
-        ? `o programa vai entrar no ${kw}`
-        : `o programa vai pular o bloco do ${kw}`;
-    return `A condição da linha ${line} vai dar ${result ? 'verdadeiro' : 'falso'}: ${then}.`;
+    const loop = (runs: boolean) => (runs ? (first ? 'o laço roda' : 'o laço roda mais uma vez') : first ? 'o laço não roda nenhuma vez' : 'o laço termina');
+    const gives = `A condição da linha ${line} vai dar ${result ? 'verdadeiro' : 'falso'}`;
+    if (kw === 'until') return `${gives}. O until repete até ela ser verdadeira: ${loop(!result)}.`;
+    if (kw === 'unless') return `${gives}. O unless é o contrário do if: o programa vai ${result ? 'pular o bloco dele' : 'entrar nele'}.`;
+    const then = kw === 'while' || kw === 'for' ? loop(result) : `o programa vai ${result ? 'entrar no' : 'pular o bloco do'} ${kw}`;
+    return `${gives}: ${then}.`;
   },
   shortCircuit: (part, value) =>
     `Como ${part} deu ${value ? 'verdadeiro' : 'falso'}, o resto da condição nem é testado: o resultado já está decidido.`,
@@ -551,6 +560,9 @@ const en: Messages = {
     `The program stopped before line ${line}, which has not run yet. ${names.length === 0 ? 'No variable has been created so far.' : names.length === 1 ? `So far there is one variable: ${names[0]}.` : `So far these variables exist: ${enList(names)}.`}`,
   firstStep: (d) => `First step: ${d}.`,
   nothingChanged: 'Nothing changed in this step.',
+  unread: (names) => `The panel cannot draw ${enList(names)} yet. The value is under Variables, in the Run view of VS Code.`,
+  nothingChangedShown: (names) => `Nothing changed in what the panel shows. It cannot draw ${enList(names)} yet.`,
+  valueMissing: (names) => `The debugger did not give the value of ${enList(names)} on this line.`,
   ranFunction: (name) => `The function ${name} was created. Its code only runs when someone calls it.`,
   ranClass: (name, creates) => `The class ${name} was created.${creates ? ` It is the mold: an object only exists when someone uses ${creates}.` : ''}`,
   ranClassBody: (name) => `The body of the class ${name} starts now.`,
@@ -642,22 +654,24 @@ const en: Messages = {
   flowIfFalse: (line) => `The condition on line ${line} was false: the program skipped the if block.`,
   flowLoopEnter: (line) => `The loop condition on line ${line} is true: the program enters the loop body.`,
   flowLoopExit: (line) => `The loop condition on line ${line} became false: the loop ended.`,
+  flowUntil: (line, again) => `The until condition on line ${line} ${again ? 'is still false: the program enters the loop body' : 'became true: the loop ended'}.`,
+  flowUnless: (line, entered) => `The condition on line ${line} was ${entered ? 'false: the program entered the unless' : 'true: the program skipped the unless block'}.`,
 
   peekStack: (arr, v) => `peek() only looked at the top of ${arr}: ${v} is still there.`,
   peekQueue: (arr, v) => `peek() only looked at the front of the queue ${arr}: ${v} is still there.`,
 
   errorTitle: (type) => (type ? `Error: ${type}` : 'Error'),
-  errorIndex: (arr, expr, i, last) =>
-    `${arr}[${expr}] tried to use position ${i}, but ${arr} only has positions 0 to ${last}.`,
+  errorIndex: (arr, expr, i, last, start) =>
+    `${arr}[${expr}] tried to use position ${i}, but ${arr} only has positions ${start} to ${last}.`,
   errorIndexEmpty: (arr, expr, i) => `${arr}[${expr}] tried to use position ${i}, but ${arr} is empty: it has no positions.`,
   errorIndexTip: (n) =>
     `With ${enPositions(n)}, the last one is ${Math.max(n - 1, 0)}. If the loop uses <= with the length, it runs one extra time: change it to <.`,
-  errorUndefinedFromIndex: (arr, i) =>
-    `In JavaScript, reading a position that does not exist is not an error right away: ${arr}[${i}] is undefined, and the error shows up when that undefined is used.`,
+  errorUndefinedFromIndex: (arr, i, language, empty) =>
+    `In ${language}, reading a position that does not exist is not an error right away: ${arr}[${i}] is ${empty}, and the error shows up when that ${empty} is used.`,
   errorKind: (kind, msg) =>
     ({
       index: 'The program tried to use a position that does not exist in the collection.',
-      null: 'The program tried to use an empty value (null, undefined or None) as if it were an object: you cannot read fields or call methods on something that does not exist.',
+      null: 'The program tried to use an empty value (null, undefined, None or nil) as if it were an object: you cannot read fields or call methods on something that does not exist.',
       zero: 'Division by zero: no number can be divided by 0. Check the divisor before dividing.',
       key: `The key ${msg} is not in the dictionary. Check that it is there before reading it, or use a default value.`,
       format: 'A text that is not a number was converted to a number.',
@@ -703,6 +717,7 @@ const en: Messages = {
   moduleEntered: (file) => `The program started running the file ${file}, which was imported.`,
   moduleEnded: (file) => `The file ${file} finished running. Whoever imported it continues where it stopped.`,
   callReturning: (name, value) => `${name ?? 'The unnamed function'} reached the return: it will give ${value} back to the caller.`,
+  callEnding: (name, value) => `${name} reached its end. Without a return, Ruby gives back the value of the last line that ran: ${value}.`,
   callGaveBack: (name, value) => `The call of ${name} ran entirely in this step and returned ${value}.`,
   callPolymorphic: (method, owner, base) =>
     `The object is a ${owner}, so ${owner}'s ${method} ran, not ${base}'s: each class can have its own version of the same method (polymorphism).`,
@@ -753,19 +768,12 @@ const en: Messages = {
     return `First ${code} runs${values ? `, which leaves ${values}` : ''}; only then is the condition tested.`;
   },
   conditionResult: (kw, line, result, first) => {
-    const loop = kw === 'while' || kw === 'for';
-    const then = loop
-      ? result
-        ? first
-          ? 'the loop runs'
-          : 'the loop runs once more'
-        : first
-          ? 'the loop never runs'
-          : 'the loop ends'
-      : result
-        ? `the program will enter the ${kw}`
-        : `the program will skip the ${kw} block`;
-    return `The condition on line ${line} will be ${result ? 'true' : 'false'}: ${then}.`;
+    const loop = (runs: boolean) => (runs ? (first ? 'the loop runs' : 'the loop runs once more') : first ? 'the loop never runs' : 'the loop ends');
+    const gives = `The condition on line ${line} will be ${result ? 'true' : 'false'}`;
+    if (kw === 'until') return `${gives}. The until repeats until it is true: ${loop(!result)}.`;
+    if (kw === 'unless') return `${gives}. The unless is the opposite of the if: the program will ${result ? 'skip its block' : 'enter it'}.`;
+    const then = kw === 'while' || kw === 'for' ? loop(result) : `the program will ${result ? `enter the ${kw}` : `skip the ${kw} block`}`;
+    return `${gives}: ${then}.`;
   },
   shortCircuit: (part, value) =>
     `Since ${part} was ${value ? 'true' : 'false'}, the rest of the condition is not even tested: the result is already decided.`,

@@ -21,7 +21,6 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.wm.WindowManager
 import java.awt.Frame
 import com.intellij.xdebugger.XDebuggerManager
-import com.intellij.xdebugger.XDebuggerUtil
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -35,6 +34,8 @@ class SelfTest : ProjectActivity {
     override suspend fun execute(project: Project) {
         val spec = System.getProperty("codescope.selfTest") ?: return
         val (name, line, steps, out) = spec.split(":", limit = 4)
+        // O CI procura esta linha: sem ela, foi a IDE que não abriu, e ele tenta mais uma vez.
+        println("Autoteste do Code Scope: $name")
         // -PselfTest=Settings:0:0 monta Settings > Tools > Code Scope, muda os valores pela tela,
         // aplica, confere o que ficou salvo e escreve {"ok":true} (ou ERRO) na saída.
         if (name == "Settings") {
@@ -109,8 +110,6 @@ class SelfTest : ProjectActivity {
                         setCompilerOutputPath("file://$dir/out")
                     }
                 }
-                val file = LocalFileSystem.getInstance().refreshAndFindFileByPath("$dir/$name.java")!!
-                XDebuggerUtil.getInstance().toggleLineBreakpoint(project, file, line - 1)
                 settings = RunManager.getInstance(project).createConfiguration(name, ApplicationConfigurationType::class.java)
                 (settings.configuration as ApplicationConfiguration).apply {
                     mainClassName = name
@@ -121,6 +120,7 @@ class SelfTest : ProjectActivity {
                 }
             }
             compileSamples(dir)
+            toggleBreakpoint(project, File(dir, "$name.java"), line)
             val launch = {
                 ApplicationManager.getApplication().invokeAndWait {
                     ProgramRunnerUtil.executeConfiguration(settings, DefaultDebugExecutor.getDebugExecutorInstance())

@@ -1,4 +1,10 @@
 /**
+ * A parada espera a pessoa? O debugger do Dart para na entrada do programa, manda os breakpoints e segue
+ * sozinho; no fim, avisa que parou para sair e fecha. Ler no meio disso mostrava um erro no painel.
+ */
+export const waitsForUser = (type: string, reason: string | undefined): boolean => reason !== 'exit' && !(type === 'dart' && reason === 'entry');
+
+/**
  * Ordem das paradas do debugger. Se o F10 vem antes de a leitura da parada
  * anterior terminar, essa leitura é descartada: o programa já andou, e o que
  * ela lesse seria de um passo velho. O passo seguinte precisa saber quantas

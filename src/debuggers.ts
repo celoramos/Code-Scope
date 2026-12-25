@@ -21,9 +21,18 @@ export const DEBUGGERS: readonly DebuggerNeed[] = [
   { extensions: ['.go'], ids: ['golang.go'], install: 'golang.go', label: 'Go' },
 ];
 
+/**
+ * No macOS não há gdb, e o lldb que vem na extensão C/C++ não responde quando a função tem um std::vector ou outra
+ * coleção que ainda não foi criada: as variáveis não aparecem nem no próprio editor. Em C ela funciona.
+ */
+const ON_MACOS: readonly DebuggerNeed[] = [
+  { extensions: ['.cpp', '.cc', '.cxx', '.hpp'], ids: ['vadimcn.vscode-lldb'], install: 'vadimcn.vscode-lldb', label: 'CodeLLDB' },
+  { extensions: ['.c', '.h'], ids: ['vadimcn.vscode-lldb', 'ms-vscode.cpptools'], install: 'vadimcn.vscode-lldb', label: 'CodeLLDB' },
+];
+
 /** O debugger que falta para este arquivo, se faltar. */
-export function missingDebugger(file: string, isInstalled: (id: string) => boolean): DebuggerNeed | undefined {
+export function missingDebugger(file: string, isInstalled: (id: string) => boolean, platform: string = process.platform): DebuggerNeed | undefined {
   const lower = file.toLowerCase();
-  const need = DEBUGGERS.find((d) => d.extensions.some((ext) => lower.endsWith(ext)));
+  const need = [...(platform === 'darwin' ? ON_MACOS : []), ...DEBUGGERS].find((d) => d.extensions.some((ext) => lower.endsWith(ext)));
   return need && !need.ids.some(isInstalled) ? need : undefined;
 }

@@ -14,6 +14,7 @@ export const VALUE_NAMES: ReadonlySet<string> = new Set([
 
 export interface Arrow {
   name: string;
+  /** A caixa do desenho, a partir de 0: no Lua, i = 1 aponta para a 0. */
   index: number;
 }
 
@@ -36,9 +37,10 @@ export function matrixAxesFor(matrix: ArrayVar, pointers: Pointer[], codes: (str
   const rows = matrix.rows ?? [];
   const cols = Math.max(0, ...rows.map((r) => r.values.length));
 
-  const arrow = (n: string | undefined, limit: number): Arrow | undefined => {
+  const arrow = (n: string | undefined, limit: number, first = 0): Arrow | undefined => {
     const v = n === undefined ? undefined : value.get(n);
-    return n !== undefined && v !== undefined && v >= 0 && v < limit ? { name: n, index: v } : undefined;
+    const at = v === undefined ? undefined : v - first;
+    return n !== undefined && at !== undefined && at >= 0 && at < limit ? { name: n, index: at } : undefined;
   };
 
   let rowName: string | undefined;
@@ -53,7 +55,7 @@ export function matrixAxesFor(matrix: ArrayVar, pointers: Pointer[], codes: (str
     rowName ??= rowOnly.exec(code)?.[1];
     if (rowName && colName) break;
   }
-  return { row: arrow(rowName, rows.length), col: arrow(colName, cols) };
+  return { row: arrow(rowName, rows.length, matrix.first), col: arrow(colName, cols, rows.find((r) => r.first)?.first) };
 }
 
 /**
@@ -61,9 +63,10 @@ export function matrixAxesFor(matrix: ArrayVar, pointers: Pointer[], codes: (str
  * (o que o código usa como posição), só esses; sem, todo inteiro que caiba.
  */
 export function arrowsFor(array: ArrayVar, pointers: Pointer[], valueNames: ReadonlySet<string> = VALUE_NAMES, indexNames?: readonly string[]): Arrow[] {
+  const first = array.first ?? 0;
   return pointers
     .filter((p) => !valueNames.has(p.name.toLowerCase()))
     .filter((p) => !indexNames || indexNames.includes(p.name))
-    .filter((p) => Number.isInteger(p.value) && p.value >= 0 && p.value < array.values.length)
-    .map((p) => ({ name: p.name, index: p.value }));
+    .filter((p) => Number.isInteger(p.value) && p.value >= first && p.value - first < array.values.length)
+    .map((p) => ({ name: p.name, index: p.value - first }));
 }

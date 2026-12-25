@@ -1,4 +1,4 @@
-import { pythonColon } from './block';
+import { NEGATED, openBrace, pythonColon } from './block';
 import type { Ahead } from './forHeader';
 import { evalIndex } from './indexExpr';
 import { MESSAGES, type Language } from './messages';
@@ -15,7 +15,8 @@ import type { Snapshot } from './snapshot';
 export type Syntax = 'c' | 'python' | 'go';
 
 export interface ParsedCondition {
-  keyword: 'if' | 'elif' | 'while' | 'for';
+  /** until e unless (Ruby e Lua) são o contrário do while e do if: o corpo roda com a condição falsa. */
+  keyword: 'if' | 'elif' | 'unless' | 'while' | 'until' | 'for';
   /** A condição inteira, como está no código. */
   text: string;
   parts: string[];
@@ -73,6 +74,11 @@ export function explainCondition(c: ConditionInfo | undefined, language: Languag
   return out;
 }
 
+/** O corpo vai rodar? Só no until e no unless é o contrário do que a condição dá. */
+export const runsBody = (keyword: ParsedCondition['keyword'], result: boolean): boolean => (keyword === 'until' || keyword === 'unless' ? !result : result);
+
+export const isLoop = (keyword: ParsedCondition['keyword']): boolean => keyword === 'while' || keyword === 'until' || keyword === 'for';
+
 /** Acha a condição da linha; undefined se a linha não testa nada. */
 export function parseCondition(code: string | undefined, syntax: Syntax): ParsedCondition | undefined {
   if (!code) return undefined;
@@ -88,15 +94,17 @@ export function parseCondition(code: string | undefined, syntax: Syntax): Parsed
     text = line.slice(m[0].length, colon).trim();
   } else if (syntax === 'go') {
     // Sem parênteses: if x > 0 {, for i < n {, for i := 0; i < n; i++ {, if v := f(); v > 0 {.
-    const m = /^(?:\}\s*)?(?:else\s+)?(if|for)\s+(.+?)\s*\{\s*(\/\/.*)?$/.exec(line);
-    if (!m || /\brange\b/.test(m[2])) return undefined;
+    // O while e o "for x in v" são do Rust; if let Some(x) = y abre o valor, em vez de testar um.
+    const brace = openBrace(line);
+    const m = brace < 0 ? null : /^(?:\}\s*)?(?:else\s+)?(if|for|while)\s+(.+)$/.exec(line.slice(line.startsWith('}') ? 1 : 0, brace).trim());
+    if (!m || /\brange\b|^let\b/.test(m[2]) || (m[1] === 'for' && /\sin\s/.test(m[2]))) return undefined;
     keyword = m[1] as ParsedCondition['keyword'];
     const pieces = splitTop(m[2], [';']).parts;
     text = (pieces.length === 3 ? pieces[1] : pieces.at(-1))?.trim();
   } else {
-    const m = /^(?:\}\s*)?(?:else\s+)?(if|while|for)\s*\(/.exec(line);
+    const m = /^(?:\}\s*)?(?:else\s*)?(if|while|for|(?:until|unless)\uE001)\s*\(/.exec(line);
     if (!m) return undefined;
-    keyword = m[1] as ParsedCondition['keyword'];
+    keyword = m[1].replace(NEGATED, '') as ParsedCondition['keyword'];
     const inside = balanced(line, m[0].length - 1);
     if (inside === undefined) return undefined;
     if (keyword === 'for') {
@@ -109,7 +117,8 @@ export function parseCondition(code: string | undefined, syntax: Syntax): Parsed
     }
   }
   if (!text) return undefined;
-  const { parts, ops } = splitTop(text, syntax === 'python' ? [' and ', ' or '] : ['&&', '||']);
+  // and e or também valem em C++, PHP, Ruby e Lua.
+  const { parts, ops } = splitTop(text, syntax === 'python' ? [' and ', ' or '] : ['&&', '||', ' and ', ' or ']);
   return {
     keyword,
     text,
@@ -126,8 +135,10 @@ const PURE_CALL =
 const STRINGS = /(["'`])(?:\\.|(?!\1).)*\1/g;
 /** Texto que roda código dentro: `${f()}` do JavaScript, f"{f()}" do Python e $"{f()}" do C#. */
 const INTERPOLATED = /`[^`]*\$\{|(?<![\p{L}\p{N}_$])(?:[ft]r?|r[ft])["']|\$@?"|@\$"/iu;
+/** Texto comum com código dentro: "${f()}" do Dart, "{$x->f()}" do PHP e "#{f()}" do Ruby. */
+const CODE_IN_TEXT = /["'][^"']*(?:\$\{|\{\$|#\{)/;
 /** Comparações que têm "=" no nome. Em >>= e <<= o "=" é atribuição, e o sinal antes dele denuncia. */
-const COMPARISON = /[=!]==?|(?<![<>])[<>]=/g;
+const COMPARISON = /[=!~]==?|(?<![<>])[<>]=/g;
 /** Conversão de tipo: em "(double)(a + b)", o segundo parêntese não chama nada. */
 const CAST_WORD = '(?:unsigned|signed|const|int|long|short|char|byte|sbyte|float|double|bool|boolean|decimal|uint|ulong|ushort|Integer|Long|Double|\\w+_t)';
 const CAST = new RegExp(`(?<![\\p{L}\\p{N}_$)\\]>]\\s*)\\(\\s*${CAST_WORD}(?:\\s+${CAST_WORD})*\\s*\\)(?=\\s*\\()`, 'gu');
@@ -146,7 +157,8 @@ const TAGGED = /[\p{L}\p{N}_$)\]]`/u;
  * do programa do aluno, então na dúvida a resposta é não: o painel diz que não
  * dá para saber antes, em vez de mudar o resultado do programa.
  */
-export function isSafe(part: string): boolean {
+export function isSafe(part: string, pure?: RegExp): boolean {
+  if (CODE_IN_TEXT.test(part)) return false;
   const bare = part.replace(STRINGS, '$1$1');
   if (TAGGED.test(bare)) return false;
   // Num texto interpolado há código: ele fica inteiro para ser examinado.
@@ -158,7 +170,7 @@ export function isSafe(part: string): boolean {
   if (/\.get\s*\(\s*\)/.test(code)) return false;
   for (const m of code.matchAll(NAMED_CALL)) {
     const callee = m[1];
-    if (NOT_CALLED.test(callee)) continue;
+    if (NOT_CALLED.test(callee) || pure?.test(callee)) continue;
     const method = callee.includes('.') ? `.${callee.split('.').pop()}` : callee;
     if (!PURE_CALL.test(method) && !PURE_CALL.test(callee)) return false;
   }
@@ -168,11 +180,34 @@ export function isSafe(part: string): boolean {
 // Nomes com acento (números, posição): o \w e o \b só conhecem letras sem acento.
 const INDEXED = new RegExp(`(${IDENT})\\s*\\[([^[\\]]+)\\]`, 'gu');
 const ROW_LENGTH = new RegExp(
-  `${NAME_START}len\\s*\\(\\s*(${IDENT})\\s*\\[([^[\\]]+)\\]\\s*\\)|(${IDENT})\\s*\\[([^[\\]]+)\\]\\s*\\.\\s*(?:length${NAME_END}(?!\\s*\\()|size\\s*\\(\\s*\\))`,
+  `(?:${NAME_START}(?:len|count)\\s*\\(\\s*)(${IDENT})\\s*\\[([^[\\]]+)\\]\\s*\\)|(${IDENT})\\s*\\[([^[\\]]+)\\]\\s*\\.\\s*(?:(?:length|size)${NAME_END}(?!\\s*\\()|(?:size|len)\\s*\\(\\s*\\))`,
   'gu',
 );
-const LENGTH = new RegExp(`${NAME_START}len\\s*\\(\\s*(${IDENT})\\s*\\)|(${IDENT})\\s*\\.\\s*(?:length${NAME_END}(?!\\s*\\()|size\\s*\\(\\s*\\))`, 'gu');
-const TEXT_OR_NAME = new RegExp(`(["'\`])(?:\\\\.|(?!\\1).)*\\1|${IDENT}`, 'gu');
+// len(v) do Python, count($v) do PHP, #v do Lua, v.size do Ruby e v.len() do Rust.
+const LENGTH = new RegExp(`(?:${NAME_START}(?:len|count)\\s*\\(\\s*)(${IDENT})\\s*\\)|(?<![\\w.$])#(${IDENT})(?!\\s*[[.(])|(${IDENT})\\s*\\.\\s*(?:(?:length|size)${NAME_END}(?!\\s*\\()|(?:size|len)\\s*\\(\\s*\\))`, 'gu');
+/** v.is_empty() do Rust. */
+const EMPTY = new RegExp(`(${IDENT})\\s*\\.\\s*is_empty\\s*\\(\\s*\\)`, 'gu');
+/** Um texto entre aspas, um nome ou o caminho até um campo: c.saldo, $this->saldo, @saldo. */
+const TEXT_OR_NAME = new RegExp(`(["'\`])(?:\\\\.|(?!\\1).)*\\1|@?${IDENT}(?:(?:\\.|->)${IDENT})*`, 'gu');
+/** O nome é de outra coisa: o campo em f(x).saldo, o membro em Cor::Azul. O 1..n do Ruby e o ...v do JavaScript são outra coisa. */
+const MEMBER = /(?:(?<!\.)\.|->|::|@)\s*$/;
+
+/** O valor de um campo simples, seguindo as setas: "self.dona.idade". undefined quando o caminho não acaba num valor. */
+function fieldValue(path: string, called: boolean, s: Snapshot): string | undefined {
+  const [root, ...names] = path.startsWith('@') ? ['self', ...path.split(/\.|->/)] : path.split(/\.|->/);
+  let id = s.refs?.find((r) => r.name === root)?.ref;
+  for (const [k, name] of names.entries()) {
+    const field = id ? s.heap?.find((o) => o.id === id)?.fields.find((f) => f.name === name) : undefined;
+    if (!field) return undefined;
+    id = field.ref;
+    if (id) continue;
+    const rest = names.slice(k + 1);
+    // "c.saldo()" chama um método: o campo de mesmo nome não é o resultado dele.
+    if ((rest.length === 0 && called) || !field.value || field.value === '?') return undefined;
+    return [field.value, ...rest].join('.');
+  }
+  return undefined;
+}
 
 /** O texto da parte com os valores conhecidos no lugar dos nomes: "numeros[j] > numeros[j + 1]" vira "5 > 1". */
 export function substitute(part: string, s: Snapshot): string | undefined {
@@ -194,21 +229,33 @@ export function substitute(part: string, s: Snapshot): string | undefined {
   });
   out = out.replace(INDEXED, (whole, name: string, expr: string) => {
     const arr = arrays.get(name);
-    const i = arr ? evalIndex(expr, s) : undefined;
+    const at = arr ? evalIndex(expr, s) : undefined;
+    // A posição 1 de uma lista do Lua é a primeira.
+    const i = at === undefined ? undefined : at - (arr?.first ?? 0);
     if (!arr || i === undefined || i < 0 || i >= arr.values.length) return whole;
     changed = true;
     return arr.values[i];
   });
-  out = out.replace(LENGTH, (whole, a?: string, b?: string) => {
-    const n = lengths.get((a ?? b) as string);
+  out = out.replace(LENGTH, (whole, a?: string, b?: string, c?: string) => {
+    const n = lengths.get((a ?? b ?? c) as string);
     if (n === undefined) return whole;
     changed = true;
     return String(n);
   });
-  out = out.replace(TEXT_OR_NAME, (token) => {
-    if (/^["'`]/.test(token) || !values.has(token)) return token;
+  out = out.replace(EMPTY, (whole, name: string) => {
+    const n = lengths.get(name);
+    if (n === undefined) return whole;
     changed = true;
-    return values.get(token) as string;
+    return String(n === 0);
+  });
+  out = out.replace(TEXT_OR_NAME, (token, _quote: string | undefined, offset: number, all: string) => {
+    if (/^["'`]/.test(token) || MEMBER.test(all.slice(0, offset))) return token;
+    const field = /[.@]|->/.test(token) ? fieldValue(token, /^\s*[([]/.test(all.slice(offset + token.length)), s) : undefined;
+    const root = /^[^.@-]+/.exec(token)?.[0] ?? token;
+    const value = field ?? values.get(root);
+    if (value === undefined) return token;
+    changed = true;
+    return field ?? value + token.slice(root.length);
   });
   return changed && out !== part ? out : undefined;
 }

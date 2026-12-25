@@ -3,13 +3,15 @@ import * as vscode from 'vscode';
 import { readSettings, uiLanguage } from './config';
 import { missingDebugger } from './debuggers';
 import { collectStep, toSource, type Source, type Step } from './core/collectStep';
-import { onDisk } from './core/programPhase';
+import { MOVES, onDisk } from './core/programPhase';
+import type { Collected } from './debug/dapCollector';
 import { registerPauseOnErrors } from './debug/pauseOnErrors';
 import { registerDebugTracker } from './debug/trackerFactory';
 import { makeFrame } from './model/frame';
 import { History } from './model/history';
+import { stopsAgain } from './model/sameStop';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
-import { ProgramRunner } from './programRunner';
+import { currentEditor, ProgramRunner } from './programRunner';
 import type { LessonTrail } from './core/lessonTrail';
 import { editorTrail } from './trail';
 import { saveFile, type FromWebview, type ScopeViewProvider } from './webview/scopeViewProvider';
@@ -19,6 +21,9 @@ import { viewerHtml } from './webview/viewerPage';
 import { FEEDBACK_URL, invalidSession, pickSession, readError } from './webview/strings';
 
 type SessionState = 'idle' | 'running' | 'ended';
+
+/** Quantas paradas iguais seguidas o painel passa por conta própria: um laço vazio não pode andar sem fim. */
+const MAX_REPEATED = 8;
 
 /** Liga o debug ao painel: cada "stopped" vira um passo no histórico. */
 export class ScopeController implements vscode.Disposable {
@@ -34,10 +39,17 @@ export class ScopeController implements vscode.Disposable {
   /** O último erro ao montar um passo, com a pilha, para os testes de integração mostrarem. */
   lastError: string | undefined;
   private state: SessionState = 'idle';
+  /** O último passo pedido, para repetir quando o debugger para de novo no mesmo ponto. */
+  private lastStep?: 'next' | 'stepIn';
+  private repeated = 0;
+  /** Quantas vezes o debugger jogou fora as referências das variáveis. */
+  private renewals = 0;
   /** Cada parada ganha um número; uma coleta só publica se ainda for a mais recente. */
   private readonly stops = new StopSequence();
   /** Abrir o painel na próxima parada (configuração codeScope.revealOnDebug). */
   private revealPending = false;
+  /** O arquivo que estava na tela na última vez que o painel soube. */
+  private seen?: vscode.TextDocument;
   /** Sessão salva ao lado da atual, depois de "Comparar". */
   private compared?: SessionSummary;
   /** Os botões de rodar e andar, a tela do programa e o input(). */
@@ -73,15 +85,19 @@ export class ScopeController implements vscode.Disposable {
     this.disposables.push(
       this.runner,
       registerDebugTracker({
+        starting: (session) => this.onSessionStart(session),
         stopped: (session, threadId, reason) => void this.onStopped(session, threadId, reason),
-        request: (command) => this.runner.panel.request(command),
+        request: (command) => {
+          if (MOVES.has(command)) this.lastStep = command === 'next' || command === 'stepIn' ? command : undefined;
+          this.runner.panel.request(command);
+        },
+        renewed: () => void this.renewals++,
         event: (name, exitCode) => this.runner.panel.event(name, exitCode),
         output: (category, text) => this.runner.panel.printed(category, text),
         terminal: (pid) => this.runner.openedTerminal(pid),
       }),
       registerPauseOnErrors(() => readSettings().pauseOnErrors, log),
       view.onMessage((msg) => this.onMessage(msg)),
-      vscode.debug.onDidStartDebugSession((s) => void this.onSessionStart(s)),
       vscode.debug.onDidTerminateDebugSession((session) => {
         this.stops.reset();
         this.setState('ended');
@@ -92,11 +108,10 @@ export class ScopeController implements vscode.Disposable {
         this.sendSettings();
         this.showCurrent();
       }),
-      vscode.window.onDidChangeActiveTextEditor((editor) => {
-        this.sendMissingDebugger();
-        this.runner.editorChanged(editor);
-        this.trail.send();
-      }),
+      vscode.window.onDidChangeActiveTextEditor(() => this.editorChanged()),
+      // Com a aba Saída aberta, trocar de arquivo não muda o editor ativo: só a aba e os editores visíveis.
+      vscode.window.onDidChangeVisibleTextEditors(() => this.fileChanged()),
+      vscode.window.tabGroups.onDidChangeTabs(() => this.fileChanged()),
       vscode.extensions.onDidChange(() => this.sendMissingDebugger()),
       vscode.commands.registerCommand('codeScope.show', () => this.reveal()),
       vscode.commands.registerCommand('codeScope.run', () => this.runner.run()),
@@ -116,10 +131,10 @@ export class ScopeController implements vscode.Disposable {
     this.runner.panel.cleared();
   }
 
-  private async onSessionStart(session: vscode.DebugSession) {
+  private onSessionStart(session: vscode.DebugSession) {
     this.log.info(`sessão iniciada: ${session.name} (type=${session.type})`);
     // O histórico da sessão anterior fica disponível até aqui. Aqui não se descarta leitura nenhuma:
-    // o js-debug abre uma sessão filha, e o início dela pode chegar com a primeira parada já sendo lida.
+    // um programa que abre outro começa uma sessão filha, e a parada do primeiro pode estar sendo lida.
     this.history.clear();
     this.declarations.clear();
     this.setState('running');
@@ -141,7 +156,7 @@ export class ScopeController implements vscode.Disposable {
 
   private async onStopped(session: vscode.DebugSession, threadId: number | undefined, reason?: string) {
     const gen = this.stops.start();
-    this.runner.panel.stopped();
+    this.runner.stopped(session, threadId);
     const started = Date.now();
     try {
       let step: Step | undefined;
@@ -154,18 +169,26 @@ export class ScopeController implements vscode.Disposable {
           previous: this.history.last(),
           missed: this.stops.missed,
           reason,
+          stepped: this.lastStep !== undefined,
+          renewed: () => this.renewals,
         });
       } finally {
         // Sem await daqui até o push: quem olha vê o contador e o passo novo juntos, nunca um sem o outro.
         this.stopsRead++;
       }
-      if (reason === 'step' && !onDisk(step?.snapshot.file) && this.stops.isCurrent(gen) && (await this.runner.finishOutside(session, threadId))) return;
+      if (reason === 'step' && !onDisk(step?.snapshot.file) && this.stops.isCurrent(gen) && (await this.runner.isOutside(session, threadId))) {
+        // A leitura acabou: a parada que vem agora não pode contar esta como perdida.
+        this.stops.finish(gen);
+        await this.runner.leaveOutside(session);
+        return;
+      }
       if (!step) {
         if (reason === 'exception' && !this.history.last()) await this.runner.pausedOutside(session, threadId);
         return;
       }
       const collected = step.collected;
       if (!this.stops.isCurrent(gen)) return;
+      if ((reason === 'step' || reason === 'breakpoint') && this.walksOn(session, threadId, collected, gen)) return;
       if (await this.runner.openedTwin(session, collected.snapshot.file)) return;
       const lost = this.stops.takeLost();
       if (lost > 0) collected.snapshot.skipped = lost;
@@ -187,6 +210,21 @@ export class ScopeController implements vscode.Disposable {
       if (this.stops.isCurrent(gen)) this.runner.panel.readDone();
       this.stops.finish(gen);
     }
+  }
+
+  /** Parou de novo na mesma linha sem nada mudar: pede o mesmo passo outra vez, em vez de mostrar dois iguais. */
+  private walksOn(session: vscode.DebugSession, threadId: number | undefined, { adapter, snapshot }: Collected, gen: number): boolean {
+    const same = threadId !== undefined && !this.stops.missed && stopsAgain(adapter.repeatsStops, this.history.last(), snapshot);
+    if (!same || !this.lastStep || this.repeated >= MAX_REPEATED) {
+      this.repeated = 0;
+      return false;
+    }
+    this.repeated++;
+    this.stopsRead--;
+    // A leitura acabou: a parada que vem agora não pode contar esta como perdida.
+    this.stops.finish(gen);
+    session.customRequest(this.lastStep, { threadId }).then(undefined, (err) => this.log.warn('não repetiu o passo', String(err)));
+    return true;
   }
 
   private onMessage(msg: FromWebview) {
@@ -292,9 +330,20 @@ export class ScopeController implements vscode.Disposable {
     this.view.post({ type: 'session', state });
   }
 
+  private editorChanged() {
+    this.seen = currentEditor()?.document;
+    this.sendMissingDebugger();
+    this.runner.editorChanged();
+    this.trail.send();
+  }
+
+  private fileChanged() {
+    if (currentEditor()?.document !== this.seen) this.editorChanged();
+  }
+
   /** Na tela inicial, avisa se o arquivo aberto precisa de um debugger que não está instalado. */
   private sendMissingDebugger() {
-    const file = vscode.window.activeTextEditor?.document.fileName ?? '';
+    const file = currentEditor()?.document.fileName ?? '';
     const need = missingDebugger(file, (id) => vscode.extensions.getExtension(id) !== undefined);
     this.view.post({ type: 'debugger', missing: need && { id: need.install, label: need.label } });
   }

@@ -30,8 +30,9 @@ export interface BraceFunction {
   header: string;
 }
 
-const CONTROL = /^\s*(?:\}\s*)?(?:else\s+)?(?:if|for|while|switch|catch|try|do|else|synchronized|foreach|using|lock)\b/;
-const FUNCTION_HEADER = /(?:\)\s*(?:throws\s+[\w.,\s]+|const|noexcept|override|final|:\s*[\w<>[\]|.,\s]+)*\s*$|=>\s*$|^\s*func\b)/;
+// O if pode ser um valor: x = if (a > b) { do Ruby, let x = match f(y) { do Rust.
+const CONTROL = /^\s*(?:\}\s*)?(?:[^(){}]*=\s*|return\s+)?(?:else\s*)?(?:if|for|while|switch|catch|try|do|else|synchronized|foreach|using|lock|unless|until|loop|match|unsafe)\b/;
+const FUNCTION_HEADER = /(?:\)\s*(?:throws\s+[\w.,\s]+|const|noexcept|override|final|async\*?|sync\*|:\s*[\w<>[\]|.,?\\&\s]+)*\s*$|=>\s*$|^\s*(?:func\b|(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe)\s+)*fn\b))/;
 const PAUSE = /\b(?:yield|await)\b/;
 /** Linhas de um cabeçalho quebrado em várias. */
 const MAX_HEADER = 12;

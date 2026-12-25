@@ -25,7 +25,12 @@ import { cGlobals } from '../../model/outer';
 
 const INTEGER = /^(?:const )?(?:unsigned |signed )?(?:int|short|long|long long|long int|short int|size_t|ssize_t|u?int\d+_t)$/;
 const SCALAR = /^(?:const )?(?:float|double|long double|bool|_Bool|char|unsigned char|signed char)$/;
-const ARRAY = /\[(\d+)\]$/;
+/** "int [2][3]": a primeira medida é a das linhas. "int (*)[3]" é um ponteiro para a linha, e não um array. */
+const ARRAY = /^[^[(]*\[(\d+)\]/;
+/** O int m[][3] que a função recebe. */
+const ROW_POINTER = /\(\*\)(?:\[\d+\])+$/;
+/** AZUL ou, no enum class, Cor::AZUL. */
+const CONSTANT = /^[\p{L}_][\p{L}\p{N}_]*(?:::[\p{L}_][\p{L}\p{N}_]*)*$/u;
 const VECTOR = /^(?:const )?std::(?:__\w+::)?vector</;
 const VECTOR_BOOL = /^(?:const )?std::(?:__\w+::)?vector<bool\b/;
 /**
@@ -41,6 +46,8 @@ const MAP = /^(?:const )?std::(?:__\w+::)?(?:unordered_)?map</;
 const STRUCT_VALUE = /^(?:const\s+|volatile\s+)*(?:struct\s+|class\s+|union\s+)?([\p{L}_][\p{L}\p{N}_]*)(?:\s*<.*>)?\s*&?$/u;
 /** Quantos itens o valor diz ter: "of length 3", "with 2 elements", "{ size=3 }". */
 const COUNT = /(?:of length |with |size=)(\d+)/;
+/** Até o primeiro \0: "\000" no gdb, "\0" no lldb. "\033" é outro caractere, e "\\0" é uma barra seguida de zero. */
+const TEXT_UNTIL_NUL = /^(?:[^\\]|\\(?!0(?:00|(?![0-7])))[\s\S])*/;
 /** char nome[20]: num campo de struct, é um texto. */
 const CHAR_ARRAY = /^(?:const\s+)?(?:unsigned\s+|signed\s+)?char\s*\[\d+\]$/;
 
@@ -71,7 +78,7 @@ function isOpaqueVector(v: DapVariable): boolean {
 export const cAdapter: LanguageAdapter = {
   id: 'c',
   label: 'C/C++',
-  debugTypes: ['cppdbg', 'cppvsdbg', 'lldb'],
+  debugTypes: ['cppdbg', 'cppvsdbg'],
   extensions: ['.c', '.h', '.cpp', '.cc', '.cxx', '.hpp', '.hh'],
 
   localScopes(scopes: DapScope[]) {
@@ -80,11 +87,12 @@ export const cAdapter: LanguageAdapter = {
   },
   // O gdb não lista as globais: o int v[100] declarado fora das funções vem por evaluate.
   outerNames: cGlobals,
-  // O que o compilador cria para o for (x : v), e os nomes de classe que o gdb lista sem saber mostrar.
-  normalize: (vars) => vars.filter((v) => !/^__for_(?:range|begin|end)\d*$/.test(v.name) && !v.value.startsWith('-var-create:')),
+  // O que o compilador cria para o for (x : v), e os nomes de classe que o gdb e o lldb listam sem saber mostrar.
+  normalize: (vars) => vars.filter((v) => !/^__for_(?:range|begin|end)\d*$/.test(v.name) && !v.value.startsWith('-var-create:') && (v.type || v.value !== 'unknown error')),
 
   shape(v): VariableShape {
-    const type = (v.type ?? '').trim();
+    // int &a: o valor é o da variável de fora, e se mostra como qualquer outro.
+    const type = (v.type ?? '').trim().replace(/\s*&$/, '');
     // Com os pretty-printers, o texto já vem entre aspas; sem eles, indirectText lê.
     if (STRING.test(type)) return v.value.startsWith('"') ? { kind: 'scalar', value: v.value } : { kind: 'skip' };
     if (VECTOR.test(type)) {
@@ -140,8 +148,8 @@ export const cAdapter: LanguageAdapter = {
       const e = v.evaluateName ?? v.name;
       return { kind: 'object', type: value[1], id: `=${e}`, address: `&${e}`, inline: true };
     }
-    // Constante de enum: o gdb mostra o nome ("AZUL").
-    if (type && v.variablesReference === 0 && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(v.value) && /^(?:enum\s+)?[\p{L}_][\p{L}\p{N}_]*$/u.test(type)) return { kind: 'scalar', value: v.value };
+    // Constante de enum: o gdb mostra o nome.
+    if (type && v.variablesReference === 0 && CONSTANT.test(v.value) && /^(?:enum\s+)?[\p{L}_][\p{L}\p{N}_]*$/u.test(type)) return { kind: 'scalar', value: v.value };
     return { kind: 'skip' };
   },
 
@@ -159,29 +167,32 @@ export const cAdapter: LanguageAdapter = {
     }
     return { length: `${e}._M_impl._M_finish - ${e}._M_impl._M_start`, items: (n) => `*${e}._M_impl._M_start@${n}` };
   },
-  // int v[] recebido pela função (vira int *) ou vetor de malloc: o gdb lê n itens a partir do endereço com *v@n.
+  // int v[] recebido pela função (vira int *) ou vetor de malloc: lido como um array de n itens. O *v@n é só do gdb;
+  // o cast vale também no lldb do macOS e no debugger do Visual Studio.
   pointerSequence(v, length) {
     const type = (v.type ?? '').trim();
-    if (!/\*$/.test(type) || /\bchar\s*\*$/.test(type) || /\*\s*\*$/.test(type)) return undefined;
+    if (!/\*$/.test(type) && !ROW_POINTER.test(type)) return undefined;
+    if (/\bchar\s*\*$/.test(type) || /\*\s*\*$/.test(type)) return undefined;
     const address = v.value.split(' ')[0].toLowerCase();
     if (!plausibleAddress(address)) return undefined;
     const e = v.evaluateName ?? v.name;
-    return { length, items: (n) => `*${e}@${n}` };
+    return { length, items: (n) => `*(${type.includes('(*)') ? type.replace('(*)', `(*)[${n}]`) : `${type.replace(/\s*\*$/, '')} (*)[${n}]`})${e}` };
   },
   // char nome[20] num campo: o gdb manda '"ana", '\000' <repeats 16 times>'; vale o texto até o primeiro \0.
   fieldText(v) {
     if (!CHAR_ARRAY.test((v.type ?? '').trim())) return undefined;
     const m = /^"((?:[^"\\]|\\.)*)"/.exec(v.value);
-    return m ? `"${m[1].split('\\000')[0]}"` : undefined;
+    return m ? `"${TEXT_UNTIL_NUL.exec(m[1])?.[0] ?? ''}"` : undefined;
   },
-  // O gdb real (CI, Windows e Linux) manda o campo só pelo tamanho ("[10]"): o texto sai dos itens, "97 'a'".
+  // O gdb real (CI, Windows e Linux) e o lldb do macOS mandam o campo só pelo tamanho ("[10]"): o texto sai dos
+  // itens, "97 'a'", até o '\000' de um ou o '\0' do outro.
   fieldTextFromItems(v, items) {
     if (!CHAR_ARRAY.test((v.type ?? '').trim())) return undefined;
     let text = '';
     for (const item of items) {
       const m = /^-?\d+ '(.*)'$/.exec(item.value);
       if (!m) return undefined;
-      if (m[1] === '\\000') break;
+      if (m[1] === '\\000' || m[1] === '\\0') break;
       text += m[1];
     }
     return `"${text}"`;

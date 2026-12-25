@@ -6,12 +6,13 @@
 #include <string>
 
 int main() {
-    // Coloque um breakpoint na linha abaixo e use F10 (step over).
+    // As coleções são criadas antes do breakpoint: o gdb pode travar ao ler um std::map que ainda não existe.
     std::stack<int> pratos;
     std::queue<std::string> fila;
     std::set<int> vistos;
     std::map<std::string, int> idades;
     std::string nome = "Ana";
+    // Coloque um breakpoint na linha abaixo e use F10 (step over).
     pratos.push(1);
     pratos.push(2);
     fila.push("Bia");

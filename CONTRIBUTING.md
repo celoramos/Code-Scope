@@ -53,7 +53,7 @@ If you changed something visual, check it in VS Code with a light theme and a da
 
 | Folder | What it has |
 |---|---|
-| `src/debug` | Talks to the debugger through the Debug Adapter Protocol. `adapters/` has one file per language (`java.ts`, `javascript.ts`, `python.ts`), the generic mode (`generic.ts`), the shared interface (`adapter.ts`) and the registry that picks the adapter (`index.ts`). `dapCollector.ts` builds each step; `heapCollector.ts` reads objects; `conditionEval.ts` asks the program for the value of each part of a condition; `pauseOnErrors.ts` turns on pausing on uncaught exceptions. |
+| `src/debug` | Talks to the debugger through the Debug Adapter Protocol. `adapters/` has one file per language (`java.ts`, `python.ts`, `rust.ts`...), the generic mode (`generic.ts`), the shared interface (`adapter.ts`) and the registry that picks the adapter (`index.ts`). `dapCollector.ts` builds each step; `heapCollector.ts` reads objects; `conditionEval.ts` asks the program for the value of each part of a condition; `pauseOnErrors.ts` turns on pausing on uncaught exceptions. |
 | `src/model` | The language-neutral model: `Snapshot`, step diff, history, arrows, explanation texts, and one module per concept: `calls.ts` and `callTree.ts` (call stack and call tree), `heap.ts` and `heapIdentity.ts` (objects, linked lists, trees), `graph.ts`, `classes.ts` (inheritance), `errors.ts` (errors and try/catch), `condition.ts`, `focus.ts` (comparisons and search range), `scope.ts`, `text.ts`, `numbers.ts`, `predict.ts` (guess mode), `trace.ts` (trace table). It imports nothing from VS Code. |
 | `src/model` (new features) | `annotations.ts` reads `@exercise`, `@expect` and `@note` comments; `details.ts` is the technical view of a step; `session.ts` saves, reopens, compares and searches runs; `priority.ts` explains priority queues. |
 | `src/core` | `collectStep.ts`: one debugger stop turned into a `Snapshot`, shared by the VS Code extension and the JetBrains plugin. |
@@ -90,13 +90,14 @@ The sentences live in `src/model/messages.ts`, in Portuguese and English side by
 
 ### Support another language
 
-With no work at all, the language already uses the generic mode. To give it its own adapter:
+With no work at all, the language already uses the generic mode, which shows little and is not listed in the README. To give it its own adapter:
 
 1. Debug a short program in the language with the panel open and the **Output > Code Scope** channel at the *Debug* level: the `scopes` and `locals` lines show the debugger's format. The discovery test above shows even more.
 2. Create `src/debug/adapters/<language>.ts` implementing `LanguageAdapter` (see `adapter.ts`). The comment at the top should list the observed formats, as in `java.ts` and `javascript.ts`.
 3. Register the adapter in `ADAPTERS`, in `src/debug/adapters/index.ts`, with the session types (`session.type`) and file extensions.
 4. If the language has its own stacks and queues, implement `collectionRole` by looking at the methods used in the code (`methodsCalledOn` helps).
-5. Cover the adapter in `test/adapters.test.ts` with real debugger values and, if you can, add samples in `samples/` and an integration test.
+   When the debugger writes values in a very different way, as in PHP, Ruby, Rust, Dart and Lua, translate them first: `translated.ts` has the shared part.
+5. Cover the adapter in a test of its own (`test/php.test.ts` is an example) with real debugger values, and add the language to `test/integration/linguagens.itest.ts`, with the same program in `samples/<language>`. Only then does it go into the README table.
 
 The model, the history and the panel do not change. The flow explanation (`flow.ts`) understands `if`, `for` and `while` at the start of a line, so it works for most languages.
 

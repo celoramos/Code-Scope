@@ -1,5 +1,6 @@
 import { cFunctions } from './cDeclarations';
-import { IDENT, NAME_START } from './names';
+import { braceFunctions } from './functionAt';
+import { IDENT, NAME_START, usesName } from './names';
 import type { Snapshot } from './snapshot';
 
 /*
@@ -39,6 +40,25 @@ export function notYetDeclared(source: string, line: number, names: string[], be
     else if (at.filledAt !== undefined && line <= at.filledAt && !had.has(name) && !(before.line !== undefined && before.line >= at.filledAt)) out.add(name);
   }
   return out;
+}
+
+/**
+ * Ruby: toda variável do método já existe desde a primeira linha, valendo nil. A que o código só cita na
+ * linha parada ou abaixo dela ainda não foi criada. braced é o texto com chaves (braced.ts). A função que
+ * começa na própria linha (f = ->(x) { x + 1 }) está sendo criada, e o programa não está dentro dela.
+ */
+export function notYetAssigned(braced: string, line: number, names: string[]): Set<string> {
+  const functions = braceFunctions(braced);
+  const around = functions.filter((f) => f.start < line && f.end >= line).sort((a, b) => b.start - a.start)[0];
+  const lines = braced.split('\n');
+  const from = around?.start ?? 1;
+  const before = lines
+    .slice(from - 1, line - 1)
+    // Outra função no meio do caminho tem as variáveis dela.
+    .filter((_, i) => !functions.some((f) => f !== around && f.start <= from + i && f.end >= from + i && !(f.start <= line && f.end >= line)))
+    .join('\n')
+    .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/.*$/gm, '');
+  return new Set(names.filter((n) => !usesName(before, n)));
 }
 
 /** Variáveis que o cabeçalho de um for nesta linha cria. */
@@ -118,7 +138,7 @@ export function definedFunctions(source: string, python: boolean): Set<string> {
   }
   return new Set([
     ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(?:function\\s*\\*?|class)\\s+(${IDENT})`, 'gu')),
-    ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(${IDENT})\\s*(?::[^=;\\n]+)?=\\s*(?:async\\s*)?(?:function\\b|class\\b|(?:\\((?:[^()]|\\([^()]*\\))*\\)|${IDENT})\\s*(?::[^=;\\n]+)?=>)`, 'gu')),
+    ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(${IDENT})\\s*(?::[^=;\\n]+)?=\\s*(?:async\\s*)?(?:function\\b|class\\b|(?:\\((?:[^()]|\\([^()]*\\))*\\)|${IDENT})\\s*(?::[^=;\\n]+)?=>|->|(?:lambda|proc|Proc\\.new)\\b|(?:move\\s+)?\\|)`, 'gu')),
     ...all(/(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?(?:require|import)\s*\(/g).flatMap(LISTED),
     ...all(/\bimport\s*(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\b/g).flatMap(LISTED),
   ]);

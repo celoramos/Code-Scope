@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { collectStep, toSource } from '../src/core/collectStep';
 import type { Session } from '../src/debug/dapCollector';
-import { blockOf } from '../src/model/block';
+import { blockOf, inSameLoop } from '../src/model/block';
 import { makeFrame } from '../src/model/frame';
 import { History } from '../src/model/history';
 
@@ -144,5 +144,13 @@ describe('o caminho que o programa tomou', () => {
     const js = 'if (i < 3) { i++; j++; }\nfim();\n';
     assert.deepEqual(await phrases('/a.js', js, [{ line: 1, column: 5 }, { line: 1, column: 14 }], () => 'true'), ['A condição da linha 1 foi verdadeira: o programa entrou no if.']);
     assert.deepEqual(await phrases('/a.js', js, [{ line: 1, column: 5 }, { line: 1, column: 14 }, { line: 2, column: 1 }], () => 'true'), ['Nada mudou neste passo.']);
+  });
+});
+
+describe('duas paradas no mesmo laço', () => {
+  it('sem o texto do arquivo não dá para dizer que é um laço, e a leitura não quebra', () => {
+    // Código que só existe na memória do programa (o eval, os internos do Node): o painel não tem as linhas.
+    assert.equal(inSameLoop([], 453, 453, 'c'), false);
+    assert.equal(inSameLoop(['for (;;) {', '  a++;', '}'], 2, 2, 'c'), true);
   });
 });

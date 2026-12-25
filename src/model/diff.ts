@@ -6,21 +6,26 @@ import type { ArrayVar, Snapshot } from './snapshot';
 
 export type Structure = 'array' | 'list' | 'stack' | 'queue' | 'matrix' | 'text' | 'set' | 'deque' | 'heap';
 
+/** first 1: na linguagem do programa a primeira posição é a 1 (Lua). index conta sempre a partir de 0, como o desenho. */
+interface Based {
+  first?: 1;
+}
+
 /*
  * Em matrizes, "array" é o nome da linha ("grade[1]"), então as mudanças de
  * células reaproveitam os mesmos tipos de um array simples.
  */
 export type Change =
-  | { kind: 'set'; array: string; index: number; from: string; to: string }
+  | ({ kind: 'set'; array: string; index: number; from: string; to: string } & Based)
   /** steps 2: a troca terminou agora, mas começou no passo anterior (via variável auxiliar). */
-  | { kind: 'swap'; array: string; a: number; b: number; steps: 1 | 2 }
+  | ({ kind: 'swap'; array: string; a: number; b: number; steps: 1 | 2 } & Based)
   /** Lista ganhou um item; shifted diz se havia itens depois dele, que andaram para a direita. */
-  | { kind: 'insert'; array: string; index: number; value: string; shifted: boolean; structure: Structure }
+  | ({ kind: 'insert'; array: string; index: number; value: string; shifted: boolean; structure: Structure } & Based)
   /** Lista perdeu um item; shifted diz se os itens seguintes voltaram uma posição. */
-  | { kind: 'remove'; array: string; index: number; value: string; shifted: boolean; structure: Structure }
+  | ({ kind: 'remove'; array: string; index: number; value: string; shifted: boolean; structure: Structure } & Based)
   /** Lista ganhou ou perdeu um bloco de itens vizinhos num passo só (addAll, extend, splice, del a[1:3]). */
-  | { kind: 'insert-many'; array: string; index: number; values: string[]; shifted: boolean; structure: Structure }
-  | { kind: 'remove-many'; array: string; index: number; values: string[]; shifted: boolean; structure: Structure }
+  | ({ kind: 'insert-many'; array: string; index: number; values: string[]; shifted: boolean; structure: Structure } & Based)
+  | ({ kind: 'remove-many'; array: string; index: number; values: string[]; shifted: boolean; structure: Structure } & Based)
   /** Conjunto ganhou ou perdeu um item; num conjunto não há posição. */
   | { kind: 'set-add'; array: string; value: string }
   | { kind: 'set-remove'; array: string; value: string }
@@ -71,7 +76,30 @@ export function diff(prev: Snapshot | undefined, next: Snapshot, older?: Snapsho
   }
 
   changes.push(...dictionaryChanges(prev, next, ran), ...pointerChanges(prev, next), ...scalarChanges(prev, next));
-  return changes;
+  const fromOne = new Set(next.arrays.flatMap((a) => [a, ...(a.rows ?? [])]).filter((a) => a.first).map((a) => a.name));
+  return sameVariable(changes, prev, next).map((c) => (('index' in c || c.kind === 'swap') && fromOne.has(c.array) ? { ...c, first: 1 } : c));
+}
+
+/**
+ * x = None e depois x = 5: o painel guarda números, textos e listas em lugares diferentes, mas para o
+ * aluno é a mesma variável. Sem isto, a frase diria que x foi criada e que x saiu de escopo. O mesmo vale
+ * para a que o debugger deixou de informar num dos dois passos.
+ */
+function sameVariable(changes: Change[], prev: Snapshot, next: Snapshot): Change[] {
+  const nameOf = (c: Change) => ('name' in c ? c.name : 'array' in c ? c.array : c.map);
+  const isBorn = (c: Change) => ((c.kind === 'pointer' || c.kind === 'scalar') && c.from === undefined) || c.kind === 'array-added' || c.kind === 'map-added';
+  const born = new Set(changes.filter(isBorn).map(nameOf));
+  const gone = new Map(
+    changes.filter((c) => ((c.kind === 'pointer' || c.kind === 'scalar') && c.to === undefined) || c.kind === 'array-removed' || c.kind === 'map-removed').map((c) => [nameOf(c), c]),
+  );
+  return changes
+    .filter((c) => gone.get(nameOf(c)) !== c || !(born.has(nameOf(c)) || next.missing?.includes(nameOf(c))))
+    .filter((c) => !isBorn(c) || !prev.missing?.includes(nameOf(c)))
+    .map((c) => {
+      const old = gone.get(nameOf(c));
+      if ((c.kind !== 'pointer' && c.kind !== 'scalar') || c.from !== undefined || (old?.kind !== 'pointer' && old?.kind !== 'scalar')) return c;
+      return { kind: 'scalar', name: c.name, from: String(old.from), to: String(c.to) };
+    });
 }
 
 /** O que mudou dentro da mesma lista, do mesmo conjunto ou da mesma matriz. */

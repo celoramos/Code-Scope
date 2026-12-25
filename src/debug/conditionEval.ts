@@ -1,5 +1,7 @@
 import { combine, isSafe, substitute, type ConditionInfo, type ConditionPart, type ParsedCondition } from '../model/condition';
 import { afterAhead, replaceNames, type Ahead, type Assignment } from '../model/forHeader';
+import { variableNames } from '../model/declared';
+import { compute } from '../model/compute';
 import { usesName } from '../model/names';
 import type { Snapshot } from '../model/snapshot';
 
@@ -15,6 +17,9 @@ export interface Asking {
   constants?: ReadonlyMap<string, string>;
   truth?: LanguageAdapter['truth'];
   truthy?: LanguageAdapter['truthy'];
+  readsOnly?: LanguageAdapter['readsOnly'];
+  computes?: LanguageAdapter['computes'];
+  expression?: LanguageAdapter['expression'];
 }
 
 /** O valor já é verdadeiro ou falso: comparação, negação. O que está entre parênteses e colchetes não conta. */
@@ -47,12 +52,12 @@ export async function evaluateCondition(
   parsed: ParsedCondition,
   snapshot: Snapshot,
   run?: HeaderRun,
-  { constants = new Map(), truth, truthy }: Asking = {},
+  { constants = new Map(), truth, truthy, readsOnly = (part) => isSafe(part), computes, expression: written = (e) => e }: Asking = {},
 ): Promise<ConditionInfo> {
   // Os valores que o começo ou o passo vão deixar: quem faz a conta é o programa, com os tipos dele.
   const ahead: Ahead | undefined = run && { ...run, vars: [] };
   for (const { name, expr } of run?.vars ?? []) {
-    const value = await evalNumber(session, frameId, replaceNames(expr, constants));
+    const value = await evalNumber(session, frameId, written(replaceNames(expr, constants)));
     ahead?.vars.push({ name, ...(value !== undefined ? { value } : {}) });
   }
   const names = new Map([...constants, ...(run?.vars ?? []).map((v): [string, string] => [v.name, replaceNames(v.expr, constants)])]);
@@ -60,6 +65,7 @@ export async function evaluateCondition(
   // v < N aparece como 0 < 4.
   const numbers = [...constants].filter(([name, value]) => /^\d/.test(value) && !WORDS.has(name)).map(([name, value]) => ({ name, value }));
   const then = numbers.length > 0 ? { ...now, scalars: [...(now.scalars ?? []), ...numbers] } : now;
+  const known = new Set(variableNames(snapshot));
   const parts: ConditionPart[] = [];
   const values: (boolean | undefined)[] = [];
   let groupFailed = false;
@@ -76,7 +82,8 @@ export async function evaluateCondition(
     }
     const part: ConditionPart = { text };
     const shown = substitute(text, then);
-    if (shown) part.values = shown;
+    // O * e o & de quem é referência já foram seguidos: o que aparece é o valor.
+    if (shown) part.values = computes ? shown.replace(/(^|[\s(!])[*&]+(?=["'\d-])/g, '$1') : shown;
     if (decided || groupFailed) {
       part.skipped = true;
       values.push(undefined);
@@ -84,7 +91,8 @@ export async function evaluateCondition(
       continue;
     }
     const expression = replaceNames(text, names);
-    const value = isSafe(text) && !spends(text, snapshot) ? await evalBoolean(session, frameId, truthy && !isBoolean(expression) ? truthy(expression) : expression, truth) : undefined;
+    let value = computes ? compute(shown ?? text) : readsOnly(text, known) && !spends(text, snapshot) ? await evalBoolean(session, frameId, written(truthy && !isBoolean(expression) ? truthy(expression) : expression), truth) : undefined;
+    if (value === undefined && !computes && shown && readsOnly(text, known)) value = compared(shown);
     if (value !== undefined) part.value = value;
     if (value === false) groupFailed = true;
     if (value === undefined) groupUnknown = true;
@@ -102,6 +110,15 @@ export async function evaluateCondition(
     ...(result !== undefined ? { result } : {}),
     ...(ahead ? { ahead } : {}),
   };
+}
+
+/** "0 < 3": o debugger não sabe chamar v.len() (Rust), mas os dois números já estão no passo. */
+function compared(shown: string): boolean | undefined {
+  const [, a, op, b] = /^(-?\d+(?:\.\d+)?)\s*(<=|>=|==|!=|<|>)\s*(-?\d+(?:\.\d+)?)$/.exec(shown) ?? [];
+  if (!op) return undefined;
+  const [x, y] = [Number(a), Number(b)];
+  if (!Number.isSafeInteger(Math.trunc(x)) || !Number.isSafeInteger(Math.trunc(y))) return undefined;
+  return { '<': x < y, '>': x > y, '<=': x <= y, '>=': x >= y, '==': x === y, '!=': x !== y }[op];
 }
 
 /** Constantes que todo aluno lê melhor pelo nome. */

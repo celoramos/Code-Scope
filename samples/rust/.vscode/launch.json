@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "lldb",
+      "name": "conta.rs",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/conta",
+      "cwd": "${workspaceFolder}",
+      "sourceLanguages": [
+        "rust"
+      ],
+      "preLaunchTask": "compilar conta.rs"
+    }
+  ]
+}

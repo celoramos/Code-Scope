@@ -1,4 +1,5 @@
 import type { CallChange } from './calls';
+import { alignHeap } from './heapIdentity';
 import type { Snapshot } from './snapshot';
 
 const depthOf = (s: Snapshot) => (s.callsBelow?.total ?? 0) + (s.calls?.length ?? 0);
@@ -20,7 +21,11 @@ export function callerBefore(past: readonly Snapshot[], snapshot: Snapshot, call
   while (k >= 0 && depthOf(past[k]) > depth) k--;
   const before = past[k];
   if (!before || depthOf(before) !== depth || before.line !== waiting.line || before.file !== snapshot.file) return undefined;
-  return { ...before, arrays: before.arrays.map((a) => shownInside(a, snapshot, inside)), ...mergedHeap(before, inside) };
+  const state = { ...before, arrays: before.arrays.map((a) => shownInside(a, snapshot, inside)), ...mergedHeap(before, inside) };
+  // Enquanto a função rodava, o painel não via os objetos de quem chamou, e eles voltam com outro id inventado.
+  const same = structuredClone(state);
+  alignHeap(snapshot, same);
+  return same;
 }
 
 /** O array que a função deixou assim já foi contado lá dentro, com o nome que ele tinha lá. */
