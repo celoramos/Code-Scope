@@ -305,7 +305,16 @@ jobs:
           # O macOS não tem o comando timeout.
           command -v timeout > /dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           # ide <segundos> <teste> [opção]
-          ide() { timeout "$1" ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ./gradlew runIde -PselfTest="$2" $3 --console=plain > "build/runIde-${2%%:*}.log" 2>&1 || true; }
+          run_ide() { timeout "$1" ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ./gradlew runIde -PselfTest="$2" $3 --console=plain > "build/runIde-${2%%:*}.log" 2>&1 || true; }
+          # No Mac do CI, o navegador embutido da IDE às vezes morre ao abrir (SIGTRAP), antes de pedir a nossa página.
+          # Só nesse caso abre a IDE de novo, uma vez, e avisa: qualquer outra falha continua sendo falha.
+          ide() {
+            run_ide "$@"
+            grep -q 'dispatching signal SIGTRAP' "build/runIde-${2%%:*}.log" || return 0
+            echo "::warning title=${2%%:*}::o navegador da IDE morreu ao abrir (SIGTRAP); abrindo a IDE de novo"
+            mv "build/runIde-${2%%:*}.log" "build/runIde-${2%%:*}-sigtrap.log"
+            run_ide "$@"
+          }
           # Resultado de cada exemplo vira anotação na página do run (o log só abre com login).
           compare() {
             out=$(cd .. && npx tsx jetbrains/self-test.ts "$1" 2>&1) && { echo "::notice title=$1::$(echo "$out" | tail -1)"; return 0; }
