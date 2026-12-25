@@ -11,6 +11,9 @@ export function sameStop(prev: Snapshot | undefined, next: Snapshot): boolean {
   return prev !== undefined && prev.line === next.line && JSON.stringify(shown(prev)) === JSON.stringify(shown(next));
 }
 
+/** O mesmo erro de novo: o Xdebug para no erro fatal antes e depois de o PHP escrever a mensagem dele. */
+export const sameError = (prev: Snapshot | undefined, next: Snapshot): boolean => next.exception !== undefined && sameStop(prev, next);
+
 /** A mesma parada de novo, numa linha em que o debugger desta linguagem faz isso. */
 export function stopsAgain(rule: true | RegExp | undefined, prev: Snapshot | undefined, next: Snapshot): boolean {
   return rule !== undefined && (rule === true || rule.test(next.code ?? '')) && sameStop(prev, next);

@@ -2,7 +2,7 @@ import { collectSnapshot, type Collected, type FramePlace, type Limits, type Ses
 import { applyCollectionRoles, applyEmptyMaps, pickAdapter } from '../debug/adapters';
 import { declaredClasses, declaredEnums } from '../debug/adapters/adapter';
 import { evaluateCondition, type HeaderRun } from '../debug/conditionEval';
-import { readExceptionInfo, type ExceptionInfoBody } from '../debug/exceptionFilters';
+import { readErrorText, readExceptionInfo, type ExceptionInfoBody } from '../debug/exceptionFilters';
 import { parseAnnotations } from '../model/annotations';
 import { blockOf, breaksOut, headerAt, inCatch, inSameLoop } from '../model/block';
 import { ownCall } from '../model/callee';
@@ -54,6 +54,8 @@ export interface StepOptions {
   projectDeclarations?: (file: string, extensions: readonly string[]) => Promise<Declarations> | undefined;
   previous?: Snapshot;
   reason?: string;
+  /** O erro que parou o programa, como o debugger ou o próprio programa o escreveu. */
+  errorText?: string;
   /** Foi um passo pedido (F10 ou F11) que chegou aqui, e não o Continuar. */
   stepped?: boolean;
   /** Houve paradas que o painel não leu entre previous e esta. */
@@ -192,7 +194,7 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
     if (here?.length) snap.notes = here;
     if (exercise) snap.exercise = exercise;
   }
-  if (opts.reason === 'exception') snap.exception = await readException(session, thread);
+  if (opts.reason === 'exception') snap.exception = await readException(session, thread, opts.errorText);
   const enters = shaped && !snap.exception ? ownCall(shaped.lines[snap.line - 1]?.trim(), shaped.text, collected.adapter.id === 'python') : undefined;
   if (enters) snap.enters = enters;
   const syntax = conditionSyntax(collected.adapter.id);
@@ -336,10 +338,12 @@ async function firstThread(session: Session): Promise<number | undefined> {
 }
 
 /**
- * Tipo e mensagem do erro que parou o programa. Todos os debuggers testados
- * respondem exceptionInfo; se algum não responder, fica só o aviso genérico.
+ * Tipo e mensagem do erro que parou o programa. Quem não responde ao exceptionInfo conta o erro por escrito; sem
+ * nenhum dos dois, fica só o aviso genérico.
  */
-async function readException(session: Session, threadId: number): Promise<Snapshot['exception']> {
+async function readException(session: Session, threadId: number, text = ''): Promise<Snapshot['exception']> {
+  const written = readErrorText(text);
+  if (written) return written;
   try {
     return readExceptionInfo((await session.customRequest('exceptionInfo', { threadId })) as ExceptionInfoBody);
   } catch {

@@ -9,7 +9,7 @@ import { registerPauseOnErrors } from './debug/pauseOnErrors';
 import { registerDebugTracker } from './debug/trackerFactory';
 import { makeFrame } from './model/frame';
 import { History } from './model/history';
-import { stopsAgain } from './model/sameStop';
+import { sameError, stopsAgain } from './model/sameStop';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
 import { currentEditor, ProgramRunner } from './programRunner';
 import type { LessonTrail } from './core/lessonTrail';
@@ -189,6 +189,11 @@ export class ScopeController implements vscode.Disposable {
       const collected = step.collected;
       if (!this.stops.isCurrent(gen)) return;
       if ((reason === 'step' || reason === 'breakpoint') && this.walksOn(session, threadId, collected, gen)) return;
+      if (session.type === 'php' && sameError(this.history.last(), collected.snapshot)) {
+        this.stops.finish(gen);
+        await session.customRequest('continue', { threadId });
+        return;
+      }
       if (await this.runner.openedTwin(session, collected.snapshot.file)) return;
       const lost = this.stops.takeLost();
       if (lost > 0) collected.snapshot.skipped = lost;
