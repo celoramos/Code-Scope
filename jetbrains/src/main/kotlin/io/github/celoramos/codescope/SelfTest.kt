@@ -21,7 +21,6 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.wm.WindowManager
 import java.awt.Frame
 import com.intellij.xdebugger.XDebuggerManager
-import com.intellij.xdebugger.XDebuggerUtil
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -109,8 +108,6 @@ class SelfTest : ProjectActivity {
                         setCompilerOutputPath("file://$dir/out")
                     }
                 }
-                val file = LocalFileSystem.getInstance().refreshAndFindFileByPath("$dir/$name.java")!!
-                XDebuggerUtil.getInstance().toggleLineBreakpoint(project, file, line - 1)
                 settings = RunManager.getInstance(project).createConfiguration(name, ApplicationConfigurationType::class.java)
                 (settings.configuration as ApplicationConfiguration).apply {
                     mainClassName = name
@@ -121,6 +118,7 @@ class SelfTest : ProjectActivity {
                 }
             }
             compileSamples(dir)
+            toggleBreakpoint(project, File(dir, "$name.java"), line)
             val launch = {
                 ApplicationManager.getApplication().invokeAndWait {
                     ProgramRunnerUtil.executeConfiguration(settings, DefaultDebugExecutor.getDebugExecutorInstance())

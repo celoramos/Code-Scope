@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import com.intellij.execution.runners.ExecutionUtil
 import com.intellij.execution.ui.RunContentManager
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -17,6 +18,7 @@ import com.intellij.openapi.wm.WindowManager
 import com.intellij.util.ui.UIUtil
 import com.intellij.xdebugger.XDebuggerManager
 import com.intellij.xdebugger.XDebuggerUtil
+import com.intellij.xdebugger.breakpoints.XLineBreakpoint
 import com.intellij.xdebugger.evaluation.XDebuggerEvaluator
 import com.intellij.xdebugger.frame.XValue
 import java.io.File
@@ -160,9 +162,24 @@ private fun readWhileEvaluating(project: Project) {
     check(before) { "o toString acabou antes da leitura: o teste não provou nada" }
 }
 
-private fun toggleBreakpoint(project: Project, source: File, line: Int) = ApplicationManager.getApplication().invokeAndWait {
+/**
+ * Põe ou tira o breakpoint, e só volta quando ele mudou: a IDE faz isso em segundo plano, e numa máquina lenta
+ * o programa passaria pela linha antes de o breakpoint existir.
+ */
+internal fun toggleBreakpoint(project: Project, source: File, line: Int) {
     val file = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(source) ?: error(source.path)
-    XDebuggerUtil.getInstance().toggleLineBreakpoint(project, file, line - 1)
+    val exists = {
+        ReadAction.computeBlocking<Boolean, Throwable> {
+            XDebuggerManager.getInstance(project).breakpointManager.allBreakpoints.any { it is XLineBreakpoint<*> && it.fileUrl == file.url && it.line == line - 1 }
+        }
+    }
+    val before = exists()
+    ApplicationManager.getApplication().invokeAndWait { XDebuggerUtil.getInstance().toggleLineBreakpoint(project, file, line - 1) }
+    val until = System.currentTimeMillis() + 60_000
+    while (exists() == before) {
+        check(System.currentTimeMillis() < until) { "o breakpoint da linha $line não mudou" }
+        Thread.sleep(100)
+    }
 }
 
 /** Escolhe um item da lista que a IDE abriu por cima do editor. */
