@@ -138,8 +138,8 @@ describe('Novidades C++ real', function () {
   it('colecoes.cpp: std::stack, std::queue, std::set, std::map e std::string', async function () {
     const snaps = await debugFile({
       file: path.join(dir, 'colecoes.cpp'),
-      breakpointLine: 10,
-      steps: 16,
+      breakpointLine: 16,
+      steps: 11,
       config: {
         ...(cDebugger() as { type: string }),
         request: 'launch',
@@ -169,7 +169,7 @@ describe('Novidades C++ real', function () {
   it('vetor.cpp: std::vector mostra os itens', async () => {
     const snaps = await debugFile({
       file: path.join(dir, 'vetor.cpp'),
-      breakpointLine: 9,
+      breakpointLine: 13,
       steps: 7,
       config: {
         ...(cDebugger() as { type: string }),
