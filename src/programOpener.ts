@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readSettings } from './config';
 import { cargoProgram, dartMainLine, rustFailure, rustProblem, type Compiled } from './core/compiled';
-import { RUBY_SCREEN, RUBY_SCREEN_ENV, rubyArgs, rubyConfig, runConfig, rustConfig, type RunConfig } from './core/runConfig';
+import { RUBY_SCREEN, RUBY_SCREEN_ENV, rubyArgs, rubyConfig, rubyUtf8, runConfig, rustConfig, type RunConfig } from './core/runConfig';
 import { ScreenFile } from './core/screenFile';
 import { findTool, runTool } from './core/tools';
 import { dartProblem, phpProblem, rubyProblem } from './model/compilerErrors';
@@ -136,7 +136,7 @@ async function openRuby(doc: vscode.TextDocument): Promise<Opening | NotOpened> 
   const file = doc.fileName;
   // Na pasta do programa: o rbenv e o asdf escolhem a versão do Ruby por ela.
   const cwd = path.dirname(file);
-  const [check, gem] = await Promise.all([runTool(ruby, ['-c', file], { cwd }), runTool(ruby, ['-e', RUBY_FINDS_RDBG], { cwd })]);
+  const [check, gem] = await Promise.all([runTool(ruby, rubyUtf8(['-c', file], file, process.platform), { cwd }), runTool(ruby, ['-e', RUBY_FINDS_RDBG], { cwd })]);
   const problem = rubyProblem(check.errors, file);
   if (problem) return { problem };
   const [binary, rdbg] = gem.out.trim().split(/\r?\n/).slice(-2);

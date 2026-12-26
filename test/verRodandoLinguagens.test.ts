@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { cargoProgram, dartMainLine, rustFailure, rustProblem } from '../src/core/compiled';
 import { findProblem } from '../src/core/brokenProgram';
 import { nextOutside, outsideProgram } from '../src/core/programPhase';
-import { canRun, RUBY_SCREEN, rubyArgs, rubyConfig, runConfig, rustConfig, withoutFolder } from '../src/core/runConfig';
+import { canRun, RUBY_SCREEN, rubyArgs, rubyConfig, rubyUtf8, runConfig, rustConfig, withoutFolder } from '../src/core/runConfig';
 import { rustWrote } from '../src/core/compiled';
 import { dartWrote } from '../src/core/dartScreen';
 import { ScreenFile } from '../src/core/screenFile';
@@ -96,7 +96,11 @@ describe('ver rodando nas outras linguagens: a configuração', () => {
     const accent = args('C:\\Área de Trabalho\\ola.rb', 'win32');
     assert.equal(accent[0], '-e');
     assert.match(accent[1], /chcp 65001.*exec/);
-    assert.deepEqual(accent.slice(2), [...plain.slice(0, -1), 'C:\\Área de Trabalho\\ola.rb']);
+    assert.deepEqual(accent.slice(2), ['--', ...plain.slice(0, -1), 'C:\\Área de Trabalho\\ola.rb']);
+    // A conferência também: no Windows em inglês, o ruby -c não achava o arquivo. O "--" deixa o -c para o segundo Ruby.
+    const check = (file: string) => rubyUtf8(['-c', file], file, 'win32');
+    assert.deepEqual(check('C:\\aula\\ola.rb'), ['-c', 'C:\\aula\\ola.rb']);
+    assert.deepEqual(check('C:\\lição\\ola.rb').slice(2), ['--', '-c', 'C:\\lição\\ola.rb']);
     // No Linux e no macOS o nome já é UTF-8.
     assert.equal(args('/home/ana/lição/ola.rb', 'linux')[0], 'C:\\r\\rdbg');
   });
