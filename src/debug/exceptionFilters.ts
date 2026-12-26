@@ -7,6 +7,9 @@ const QUALIFIED = `(?:${NAME_CHAR}|\\.)+`;
 const TYPE_AND_MESSAGE = new RegExp(`^(${QUALIFIED}):\\s*(.*)$`, 'u');
 const TYPE_PREFIX = new RegExp(`^(${QUALIFIED}):\\s*`, 'u');
 
+/** "Uncaught DivisionByZeroError: Division by zero in C:\\p\\erro.php:4" */
+const PHP_UNCAUGHT = /^Uncaught ([\w\\]+)(?:: (.*))? in .+:\d+$/;
+
 export interface ExceptionFilter {
   filter: string;
   label?: string;
@@ -19,7 +22,10 @@ export interface SetExceptionBreakpointsArgs {
 }
 
 /** O filtro de exceções não tratadas que o debugger oferece, se houver. */
-export function uncaughtFilter(filters: readonly ExceptionFilter[]): string | undefined {
+export function uncaughtFilter(filters: readonly ExceptionFilter[], type?: string): string | undefined {
+  // Os filtros do PHP param também no erro que o programa trata. O que ninguém tratou vira este erro fatal, e o
+  // nome vai entre aspas porque a extensão o copia para o comando do Xdebug.
+  if (type === 'php') return '"Fatal error"';
   return (filters.find((f) => f.filter === 'uncaught') ?? filters.find((f) => /uncaught|unhandled/i.test(f.filter) && !/^user/i.test(f.filter)))?.filter;
 }
 
@@ -40,6 +46,30 @@ export interface ExceptionInfoBody {
   details?: { typeName?: string; fullTypeName?: string; message?: string };
 }
 
+/** Com o caminho curto, o Lua põe o lugar na frente: "/aula/ola.lua:2: attempt to index a nil value". */
+const LUA_PLACE = /^.*?\.lua:\d+: /;
+const RUST_PANIC = /panicked at (?:'(.*)', .*|.*:\d+:\d+:\r?\n(.*))/g;
+const RUBY_ERROR = /^#<([\w:]+):\s*([\s\S]*)>$/;
+const DART_ERROR = /^_?(\w+) \(([\s\S]*)\)$/;
+
+/**
+ * Tipo e mensagem de quem não responde ao exceptionInfo: o Dart põe o erro no aviso da parada, o Ruby numa
+ * mensagem antes dela, e o Rust escreve na tela.
+ */
+export function readErrorText(text: string): { type: string; message: string } | undefined {
+  const panic = [...text.matchAll(RUST_PANIC)].pop();
+  if (panic) return { type: 'panic', message: (panic[1] ?? panic[2]).trim() };
+  const ruby = RUBY_ERROR.exec(text.trim());
+  if (ruby) {
+    const message = ruby[2].replace(/^"([\s\S]*)"$/, '$1').replace(/\\n|\s+/g, ' ').trim();
+    // Sem mensagem, o Ruby repete o nome da classe.
+    return { type: ruby[1].split('::').pop() ?? ruby[1], message: message === ruby[1] ? '' : message };
+  }
+  const dart = DART_ERROR.exec(text.trim());
+  // "RangeError (length): Invalid value...": o tipo de novo, às vezes com o nome do que estava errado.
+  return dart ? { type: dart[1], message: dart[2].split('\n')[0].replace(new RegExp(`^${dart[1]}(?: \\([^)]*\\))?: `), '').trim() } : undefined;
+}
+
 /**
  * Tipo curto e mensagem a partir da resposta de exceptionInfo. Cada debugger
  * preenche de um jeito: o Java põe o nome completo da classe em exceptionId;
@@ -47,14 +77,17 @@ export interface ExceptionInfoBody {
  * nas linhas seguintes.
  */
 export function readExceptionInfo(info: ExceptionInfoBody): { type: string; message: string } {
-  let type = (info.details?.typeName ?? info.details?.fullTypeName ?? info.exceptionId ?? '').split('\n')[0].trim();
+  let type = (info.details?.typeName ?? info.details?.fullTypeName ?? info.exceptionId ?? '').split('\n')[0].trim().replace(LUA_PLACE, '');
   let message = (info.details?.message ?? info.description ?? '').split('\n')[0].trim();
   const joined = TYPE_AND_MESSAGE.exec(type);
   if (joined) {
     type = joined[1];
     if (!message || message === info.exceptionId?.split('\n')[0].trim()) message = joined[2];
   }
-  type = type.split(/[.$]/).pop() ?? type;
+  const uncaught = PHP_UNCAUGHT.exec(message);
+  if (uncaught) [type, message] = [uncaught[1].split('\\').pop() ?? type, uncaught[2] ?? ''];
+  // Uma frase não é nome de classe: o ponto dela fica.
+  if (!/\s/.test(type)) type = type.split(/[.$]/).pop() ?? type;
   // O Java põe a mensagem entre aspas; outros repetem o tipo na frente ("TypeError: ...",
   // "java.lang.ArrayIndexOutOfBoundsException: ...").
   message = message.replace(/^"(.*)"$/, '$1');

@@ -24,7 +24,7 @@ Funciona com Java, JavaScript, TypeScript, Python, C#, C, C++, Go, PHP, Ruby, Ru
 
 Quem nunca programou começa por aqui, sem configurar nada:
 
-- **Ver rodando:** abre o arquivo Python, JavaScript ou Java já parado na primeira linha. Não precisa de breakpoint nem de `launch.json`.
+- **Ver rodando:** abre o arquivo Python, JavaScript, Java, PHP, Ruby, Rust, Dart ou Lua já parado na primeira linha. Não precisa de breakpoint nem de `launch.json`.
 - **Próxima linha e Rodar devagar:** o programa anda pelo próprio painel, uma linha por clique, ou sozinho, com tempo para ler cada passo.
 - **Primeiros passos:** dez lições curtas, de escrever na tela até a primeira função. Cada uma tem um desafio que o painel confere, e o progresso fica guardado.
 - **Variáveis como caixas:** nome em cima, valor dentro e o tipo embaixo (inteiro, texto, verdadeiro ou falso).
@@ -144,7 +144,7 @@ Cada linguagem tem um adaptador que traduz os valores do debugger para o painel.
 | Dart | [Extensão Dart](https://marketplace.visualstudio.com/items?itemName=Dart-Code.dart-code) e o Dart ou o Flutter | `List`, `Map`, `Set`, matrizes, pilha, fila, objetos, listas ligadas, árvores | testada com o debugger real |
 | Lua | [Lua Debug](https://marketplace.visualstudio.com/items?itemName=actboy168.lua-debug) | tabelas como lista, dicionário ou objeto, matrizes, pilha, fila, listas ligadas, árvores | testada com o debugger real (Lua 5.4) |
 
-PHP, Ruby, Rust, Dart e Lua ainda não têm o botão **Ver rodando**: ponha um breakpoint e aperte F5. Há um programa pronto de cada uma, com o `launch.json`, em [`samples/`](samples).
+O botão **Ver rodando** funciona em Python, JavaScript, Java, PHP, Ruby, Rust, Dart e Lua. Nas outras, ponha um breakpoint e aperte F5. De PHP, Ruby, Rust, Dart e Lua há também um programa pronto, com o `launch.json`, em [`samples/`](samples).
 
 Com outro debugger do VS Code, o painel ainda abre e mostra números, textos e listas simples, sem garantia: ninguém testou.
 
@@ -166,7 +166,7 @@ code --install-extension code-scope.code-scope
 
 **Nunca programou?** Clique no ícone do Code Scope na barra lateral e em **Começar os primeiros passos**. A primeira lição abre pronta para rodar. Python e Java precisam estar instalados com a extensão da linguagem (veja [Linguagens](#linguagens)); JavaScript só precisa do Node.js.
 
-**Já tem um arquivo?** Abra o arquivo Python, JavaScript ou Java e clique em **Ver rodando** no painel.
+**Já tem um arquivo?** Abra ele no editor e clique em **Ver rodando** no painel. Funciona com Python, JavaScript, Java, PHP, Ruby, Rust, Dart e Lua.
 
 **Outra linguagem, um projeto ou um programa grande:**
 

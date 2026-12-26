@@ -182,6 +182,18 @@ describe('botões do painel, em qualquer editor', () => {
     assert.equal(t.stop({ line: 2 }).printed, 'Nome? Ana \n');
   });
 
+  it('numa máquina lenta, a pergunta que chega depois do campo entra nele', async () => {
+    const t = setup();
+    t.start();
+    t.stop({ line: 1, code: 'nome = input("Nome? ")' });
+    t.panel.request('next');
+    await t.tick();
+    assert.deepEqual(t.last('waiting'), { type: 'waiting', on: true, question: undefined, canType: true });
+    t.panel.printed('stdout', 'Nome? ');
+    await t.tick();
+    assert.deepEqual(t.last('waiting'), { type: 'waiting', on: true, question: 'Nome?', canType: true });
+  });
+
   it('a pergunta pode estar numa função que o passo rodou inteira', async () => {
     const t = setup({ source: 'def ler():\n    return input("Idade? ")\nidade = ler()\n', keyboard: false });
     t.start();
@@ -193,6 +205,32 @@ describe('botões do painel, em qualquer editor', () => {
     t.panel.message({ type: 'type', text: '18' });
     await t.tick();
     assert.deepEqual(t.typed, []);
+  });
+
+  it('a pergunta escrita numa linha aparece quando a linha seguinte lê a resposta', async () => {
+    const t = setup();
+    t.start();
+    t.stop({ line: 1, code: 'System.out.print("Nome? ");', file: '/p/Ola.java' });
+    t.panel.request('next');
+    t.panel.printed('stdout', 'Nome? ');
+    assert.equal(t.stop({ line: 2, code: 'String nome = sc.nextLine();', file: '/p/Ola.java' }).printed, 'Nome? ');
+    t.panel.request('next');
+    await t.tick();
+    assert.deepEqual(t.last('waiting'), { type: 'waiting', on: true, question: 'Nome?', canType: true });
+    // Respondida no terminal, sem passar pelo painel: o que vem depois começa em outra linha.
+    assert.equal(t.stop({ line: 3 }).printed, '\n');
+  });
+
+  it('um texto sem fim de linha não vira pergunta de uma linha que só demora', async () => {
+    const t = setup({ source: 'System.out.print("Carregando");\nespera();\nString nome = sc.nextLine();\n' });
+    t.start();
+    t.stop({ line: 1, code: 'System.out.print("Carregando");', file: '/p/Ola.java' });
+    t.panel.request('next');
+    t.panel.printed('stdout', 'Carregando');
+    t.stop({ line: 2, code: 'espera();', file: '/p/Ola.java' });
+    t.panel.request('next');
+    await t.tick();
+    assert.equal(t.last('waiting'), undefined);
   });
 
   it('o erro que não deixou começar volta quando o painel reabre, até o programa rodar', () => {

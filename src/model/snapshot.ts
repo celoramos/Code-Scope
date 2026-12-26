@@ -140,6 +140,8 @@ export interface Snapshot {
   here?: Command;
   /** O programa parou na chave que fecha a função: dali ele só pode voltar para quem chamou. */
   ends?: true;
+  /** O Lua para no end de uma local function para criar a função: o nome dela. */
+  makes?: string;
   /** De onde sai o break em que o programa parou. */
   breaks?: 'switch' | 'loop';
   /** O que há na pilha embaixo de calls, quando ela não coube. */

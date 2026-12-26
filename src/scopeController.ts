@@ -9,7 +9,7 @@ import { registerPauseOnErrors } from './debug/pauseOnErrors';
 import { registerDebugTracker } from './debug/trackerFactory';
 import { makeFrame } from './model/frame';
 import { History } from './model/history';
-import { stopsAgain } from './model/sameStop';
+import { sameError, stopsAgain } from './model/sameStop';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
 import { currentEditor, ProgramRunner } from './programRunner';
 import type { LessonTrail } from './core/lessonTrail';
@@ -86,13 +86,13 @@ export class ScopeController implements vscode.Disposable {
       this.runner,
       registerDebugTracker({
         starting: (session) => this.onSessionStart(session),
-        stopped: (session, threadId, reason) => void this.onStopped(session, threadId, reason),
+        stopped: (session, threadId, reason, text) => void this.onStopped(session, threadId, reason, text),
         request: (command) => {
           if (MOVES.has(command)) this.lastStep = command === 'next' || command === 'stepIn' ? command : undefined;
           this.runner.panel.request(command);
         },
         renewed: () => void this.renewals++,
-        event: (name, exitCode) => this.runner.panel.event(name, exitCode),
+        event: (name, exitCode, session) => this.runner.event(session, name, exitCode),
         output: (category, text) => this.runner.panel.printed(category, text),
         terminal: (pid) => this.runner.openedTerminal(pid),
       }),
@@ -154,7 +154,7 @@ export class ScopeController implements vscode.Disposable {
     await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
   }
 
-  private async onStopped(session: vscode.DebugSession, threadId: number | undefined, reason?: string) {
+  private async onStopped(session: vscode.DebugSession, threadId: number | undefined, reason?: string, text?: string) {
     const gen = this.stops.start();
     this.runner.stopped(session, threadId);
     const started = Date.now();
@@ -169,6 +169,7 @@ export class ScopeController implements vscode.Disposable {
           previous: this.history.last(),
           missed: this.stops.missed,
           reason,
+          errorText: text ?? (session.type === 'lldb' ? this.runner.panel.errors : undefined),
           stepped: this.lastStep !== undefined,
           renewed: () => this.renewals,
         });
@@ -176,7 +177,8 @@ export class ScopeController implements vscode.Disposable {
         // Sem await daqui até o push: quem olha vê o contador e o passo novo juntos, nunca um sem o outro.
         this.stopsRead++;
       }
-      if (reason === 'step' && !onDisk(step?.snapshot.file) && this.stops.isCurrent(gen) && (await this.runner.isOutside(session, threadId))) {
+      // O Ruby do botão para antes do programa, e chama isso de pausa.
+      if ((reason === 'step' || (reason === 'pause' && session.type === 'rdbg')) && !onDisk(step?.snapshot.file) && this.stops.isCurrent(gen) && (await this.runner.isOutside(session, threadId))) {
         // A leitura acabou: a parada que vem agora não pode contar esta como perdida.
         this.stops.finish(gen);
         await this.runner.leaveOutside(session);
@@ -189,6 +191,11 @@ export class ScopeController implements vscode.Disposable {
       const collected = step.collected;
       if (!this.stops.isCurrent(gen)) return;
       if ((reason === 'step' || reason === 'breakpoint') && this.walksOn(session, threadId, collected, gen)) return;
+      if (session.type === 'php' && sameError(this.history.last(), collected.snapshot)) {
+        this.stops.finish(gen);
+        await session.customRequest('continue', { threadId });
+        return;
+      }
       if (await this.runner.openedTwin(session, collected.snapshot.file)) return;
       const lost = this.stops.takeLost();
       if (lost > 0) collected.snapshot.skipped = lost;

@@ -19,6 +19,11 @@ export const DEBUGGERS: readonly DebuggerNeed[] = [
   { extensions: ['.cs'], ids: ['ms-dotnettools.csharp', 'muhammad-sammy.csharp'], install: 'ms-dotnettools.csharp', label: 'C#' },
   { extensions: ['.c', '.h', '.cpp', '.cc', '.cxx', '.hpp'], ids: ['ms-vscode.cpptools', 'vadimcn.vscode-lldb'], install: 'ms-vscode.cpptools', label: 'C/C++' },
   { extensions: ['.go'], ids: ['golang.go'], install: 'golang.go', label: 'Go' },
+  { extensions: ['.php'], ids: ['xdebug.php-debug'], install: 'xdebug.php-debug', label: 'PHP Debug' },
+  { extensions: ['.rb'], ids: ['koichisasada.vscode-rdbg'], install: 'koichisasada.vscode-rdbg', label: 'VSCode rdbg Ruby Debugger' },
+  { extensions: ['.rs'], ids: ['vadimcn.vscode-lldb'], install: 'vadimcn.vscode-lldb', label: 'CodeLLDB' },
+  { extensions: ['.dart'], ids: ['dart-code.dart-code'], install: 'dart-code.dart-code', label: 'Dart' },
+  { extensions: ['.lua'], ids: ['actboy168.lua-debug'], install: 'actboy168.lua-debug', label: 'Lua Debug' },
 ];
 
 /**

@@ -3,77 +3,20 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../../src/model/frame';
-import { History } from '../../src/model/history';
 import { parseRun } from '../../src/model/session';
 import type { BrokenView } from '../../src/model/syntaxErrors';
 import type { LessonLanguage, TrailView } from '../../src/model/trail';
-import type { ToWebview } from '../../src/webview/scopeViewProvider';
 import { solved } from '../lessonSolutions';
-import { api, waitFor as waitForLong } from './helpers';
+import { openProgram, waitFor, walk } from './buttons';
+import { api } from './helpers';
 
 /*
  * O primeiro dia, no VS Code de verdade: um arquivo solto, sem launch.json nem breakpoint, só com os
  * botões do painel. Confere o que o debugger de verdade manda: a saída, o input() e o fim do programa.
  */
 
-/** Espera curta: um passo parado aqui é defeito, e o teste diz qual. */
-const waitFor = <T>(what: string, check: () => T | undefined, ms = 12_000) => waitForLong(what, check, ms);
-
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-scope-dia1-'));
-type Waiting = Extract<ToWebview, { type: 'waiting' }>;
-type Controls = Extract<ToWebview, { type: 'controls' }>;
-
-async function open(name: string, source: string, preserveFocus = false) {
-  const file = path.join(dir, name);
-  fs.writeFileSync(file, source);
-  await vscode.window.showTextDocument(vscode.Uri.file(file), { preserveFocus });
-  const cs = await api();
-  let waiting: Waiting | undefined;
-  let controls: Controls | undefined;
-  const listener = cs.onPost((m) => {
-    if (m.type === 'waiting') waiting = m;
-    if (m.type === 'render') waiting = undefined;
-    if (m.type === 'controls') controls = m;
-  });
-  vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
-  const before = cs.snapshots();
-  cs.click({ type: 'run' });
-  await waitFor('a primeira linha', () => (cs.snapshots().length === 1 && cs.snapshots()[0] !== before[0]) || undefined, 240_000);
-  return { cs, listener, controls: () => controls, waiting: () => waiting };
-}
-
-type Run = Awaited<ReturnType<typeof open>>;
-
-/** "Próxima linha" até o programa acabar; responde quando ele pergunta. */
-async function walk(run: Run, answers: string[], button: 'next' | 'step-into' = 'next') {
-  const questions: (string | undefined)[] = [];
-  for (let k = 0; k < 40 && vscode.debug.activeDebugSession; k++) {
-    const n = run.cs.snapshots().length;
-    run.cs.click({ type: button });
-    for (;;) {
-      const what = await waitFor(`o passo ${k + 2}`, () => (run.cs.snapshots().length > n ? 'step' : !vscode.debug.activeDebugSession ? 'end' : run.waiting()?.on ? 'ask' : undefined), 60_000);
-      if (what !== 'ask') break;
-      questions.push(run.waiting()?.question);
-      assert.equal(run.waiting()?.canType, true, 'o terminal do programa não foi reconhecido');
-      run.cs.click({ type: 'type', text: answers.shift() ?? '' });
-      await waitFor('a pergunta sumir', () => !run.waiting()?.on || undefined);
-    }
-  }
-  await waitFor('o fim do programa', () => run.cs.snapshots().at(-1)?.finished, 30_000);
-  await new Promise((r) => setTimeout(r, 500));
-  run.listener.dispose();
-  const history = new History();
-  const said = run.cs.snapshots().map((s) => {
-    history.push(s);
-    const step = history.current();
-    return step ? `${s.line}: ${makeFrame(step, DEFAULT_FRAME_OPTIONS).explanation.join(' ')}` : '';
-  });
-  const step = history.current();
-  const output = step && makeFrame(step, DEFAULT_FRAME_OPTIONS).output;
-  fs.writeFileSync(path.join(__dirname, `dia1-${path.basename(run.cs.snapshots()[0].file)}.json`), JSON.stringify({ said, questions, output, snapshots: run.cs.snapshots() }, null, 2));
-  return { said, questions, screen: `${output?.before}${output?.fresh}`, fresh: output?.fresh };
-}
+const open = (name: string, source: string, preserveFocus = false) => openProgram(path.join(dir, name), source, preserveFocus);
 
 const has = (id: string) => vscode.extensions.getExtension(id) !== undefined;
 

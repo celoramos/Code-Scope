@@ -825,12 +825,12 @@ export const VIEWER_STRINGS = {
 export function runStrings(language: Language) {
   return language === 'pt'
     ? {
-        cannotRun: 'O "Ver rodando" funciona com um arquivo .py, .js ou .java aberto no editor. Nas outras linguagens, coloque um breakpoint e aperte F5.',
+        cannotRun: 'O "Ver rodando" funciona com um arquivo Python, JavaScript, Java, PHP, Ruby, Rust, Dart ou Lua aberto no editor. Nas outras linguagens, coloque um breakpoint e aperte F5.',
         needsDebugger: (label: string) => `Para rodar este arquivo, falta instalar a extensão ${label}.`,
         seeExtension: 'Ver a extensão',
       }
     : {
-        cannotRun: '"Watch it run" works with a .py, .js or .java file open in the editor. For other languages, set a breakpoint and press F5.',
+        cannotRun: '"Watch it run" works with a Python, JavaScript, Java, PHP, Ruby, Rust, Dart or Lua file open in the editor. For other languages, set a breakpoint and press F5.',
         needsDebugger: (label: string) => `To run this file, install the ${label} extension.`,
         seeExtension: 'See the extension',
       };

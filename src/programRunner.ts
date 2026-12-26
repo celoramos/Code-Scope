@@ -4,14 +4,18 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readSettings, uiLanguage } from './config';
 import { blockingJava, findProblem } from './core/brokenProgram';
+import { rustWrote } from './core/compiled';
 import { ProgramPanel } from './core/programPanel';
+import { listenDart } from './core/dartScreen';
 import { nextOutside, onDisk, outsideProgram, sameRun } from './core/programPhase';
-import { canRun, runConfig } from './core/runConfig';
+import { canRun, withoutFolder } from './core/runConfig';
 import { seenEditor } from './core/seenEditor';
 import { missingDebugger } from './debuggers';
 import type { History } from './model/history';
 import type { Snapshot } from './model/snapshot';
-import { explainBlocked, explainSyntax, explainTwin, explainWaiting, javaProblem, nodeProblem, samePath, stopsJava, type SyntaxProblem } from './model/syntaxErrors';
+import { explainFailed, explainMissingTool } from './model/missingTools';
+import { explainBlocked, explainSyntax, explainTwin, explainWaiting, javaProblem, nodeProblem, placed, samePath, stopsJava, type SyntaxProblem } from './model/syntaxErrors';
+import { closeOpening, dartError, dartMissing, openProgram, removeBreakpoint, type NotOpened, type Opening } from './programOpener';
 import type { FromWebview, ToWebview } from './webview/scopeViewProvider';
 import { runStrings } from './webview/strings';
 
@@ -33,7 +37,13 @@ export interface RunnerHost {
   reveal(): Promise<void>;
 }
 
-const RUNNABLE_LANGUAGES = new Set(['python', 'javascript', 'java']);
+const RUNNABLE_LANGUAGES = new Set(['python', 'javascript', 'java', 'php', 'ruby', 'rust', 'dart', 'lua']);
+
+/** Passou disso, o debugger antigo não vai avisar que acabou. */
+const STOPS_MS = 5000;
+
+/** De quanto em quanto tempo o painel lê o arquivo com a saída do programa. */
+const SCREEN_MS = 100;
 
 /** O editor analisa o Java enquanto a pessoa digita: depois de salvar, a lista de erros ainda pode ser a de antes. */
 const JAVA_SETTLES_MS = 1000;
@@ -98,6 +108,13 @@ export class ProgramRunner implements vscode.Disposable {
   /** A sessão que o botão abriu: rodar de novo encerra só ela. */
   private own?: vscode.DebugSession;
   private ownName?: string;
+  /** O que foi preparado para o programa que o botão abriu, até ele acabar. */
+  private opening?: Opening;
+  /** Para de ler a saída do programa. */
+  private deafen?: () => void;
+  /** Muda a cada clique: o preparo de um programa que a pessoa já trocou é jogado fora. */
+  private turn = 0;
+  private readonly disposables: vscode.Disposable[] = [];
   /** O arquivo Java que o botão pediu, até o debugger parar nele pela primeira vez. */
   private asked?: string;
   private terminalPid?: number;
@@ -122,6 +139,17 @@ export class ProgramRunner implements vscode.Disposable {
       },
       wait,
     });
+    this.disposables.push(
+      // Este vem depois do provedor da extensão do Lua, que acrescenta o caminho da pasta aberta.
+      vscode.debug.registerDebugConfigurationProvider('*', {
+        resolveDebugConfiguration: (folder, config) => (!folder && config.type === 'lua' && config.name === this.ownName ? withoutFolder(config) : config),
+      }),
+      vscode.debug.onDidReceiveDebugSessionCustomEvent(({ session, event, body }) => {
+        if (event !== 'dart.debuggerUris' || session !== this.own || session.configuration.console !== 'terminal') return;
+        const uri = (body as { vmServiceUri?: unknown } | undefined)?.vmServiceUri;
+        if (typeof uri === 'string') this.deafen = listenDart(uri, (text) => this.panel.printed('stdout', text));
+      }),
+    );
     this.remember();
   }
 
@@ -140,7 +168,46 @@ export class ProgramRunner implements vscode.Disposable {
   /** A parada chegou, e é dela que o painel vai mostrar as variáveis. */
   stopped(session: vscode.DebugSession, threadId: number | undefined) {
     this.at = threadId === undefined ? undefined : { session, threadId };
+    if (this.opening && sameRun(session, this.own)) removeBreakpoint(this.opening);
     this.panel.stopped();
+  }
+
+  /** Evento do debugger: "stopped", "exited", "terminated"... */
+  event(session: vscode.DebugSession, name: string, exitCode: number | undefined) {
+    // Antes de o painel saber da parada: o que a linha escreveu é do passo dela.
+    this.readScreen();
+    // O Ruby não diz como o programa acabou. Só dá para saber que foi bem quando um erro teria parado antes.
+    const unknown = name === 'terminated' && session.type === 'rdbg' && !(session === this.own && readSettings().pauseOnErrors);
+    this.panel.event(name, unknown ? 1 : exitCode);
+    // O terminal é nosso. Se o Ruby sair dele com erro, o editor abre um aviso que só confunde.
+    if (name === 'terminated' && session === this.own) this.opening?.terminal?.dispose();
+  }
+
+  private readScreen() {
+    const { screen, errors } = this.opening ?? {};
+    const text = screen?.read();
+    if (text) this.panel.printed('stdout', text);
+    const failed = errors?.read();
+    if (!failed) return;
+    this.panel.printed('stderr', failed);
+    const wrote = rustWrote(failed);
+    if (wrote) this.panel.printed('stdout', wrote);
+  }
+
+  /** O programa vai abrir: o painel passa a ler o que ele escreve. */
+  private adopt(opening: Opening) {
+    this.opening = opening;
+    this.ownName = opening.config.name;
+    if (!opening.screen) return;
+    const timer = setInterval(() => this.readScreen(), SCREEN_MS);
+    this.deafen = () => clearInterval(timer);
+  }
+
+  private release() {
+    this.deafen?.();
+    this.deafen = undefined;
+    if (this.opening) void closeOpening(this.opening);
+    this.opening = undefined;
   }
 
   /**
@@ -149,12 +216,18 @@ export class ProgramRunner implements vscode.Disposable {
    * se ele não reconhecer, vale o foco.
    */
   private command(name: 'stepOver' | 'stepInto' | 'continue'): Thenable<unknown> {
+    // Depois do erro, o Ruby só aceita seguir, e aí o programa acaba.
+    if (this.at?.session.type === 'rdbg' && this.host.history.last()?.exception) name = 'continue';
     const at = this.at && { sessionId: this.at.session.id, threadId: `thread:${this.at.session.id}:${this.at.threadId}` };
     return vscode.commands.executeCommand(`workbench.action.debug.${name}`, undefined, at);
   }
 
   sessionEnded(session: vscode.DebugSession) {
-    if (session === this.own) this.own = undefined;
+    if (session === this.own) {
+      this.readScreen();
+      this.own = undefined;
+      this.release();
+    }
     if (session === this.at?.session) this.at = undefined;
     if (!session.parentSession) this.terminalPid = undefined;
     this.panel.sessionEnded();
@@ -172,8 +245,16 @@ export class ProgramRunner implements vscode.Disposable {
 
   /** Encerra o programa que o botão começou; o que a pessoa abriu com o F5 fica como está. */
   async stopOwn() {
+    this.turn++;
     this.panel.stop();
-    if (this.own) await vscode.debug.stopDebugging(this.own);
+    const own = this.own;
+    if (!own) return;
+    await vscode.debug.stopDebugging(own);
+    // O aviso do fim chega depois: sem esperar por ele, o fim deste programa apagaria o começo do próximo.
+    for (const start = Date.now(); this.own === own && Date.now() - start < STOPS_MS; ) await new Promise((resolve) => setTimeout(resolve, 20));
+    if (this.own !== own) return;
+    this.own = undefined;
+    this.release();
   }
 
   /** Pedidos dos botões; false quando a mensagem é de outra parte do painel. */
@@ -198,8 +279,7 @@ export class ProgramRunner implements vscode.Disposable {
     // Um arquivo novo só ganha nome e extensão ao salvar, e o editor troca de documento.
     if (doc.isUntitled) doc = currentEditor()?.document ?? doc;
     const file = doc.fileName;
-    const config = runConfig(file, doc.getText());
-    if (!config) {
+    if (!canRun(file)) {
       void vscode.window.showInformationMessage(t.cannotRun);
       return false;
     }
@@ -210,18 +290,22 @@ export class ProgramRunner implements vscode.Disposable {
       return false;
     }
     await this.stopOwn();
+    const turn = this.turn;
     this.program = doc;
-    this.ownName = config.name;
     this.panel.starting = true;
     this.panel.sendControls();
     await this.host.reveal();
     const problem = await this.errorsBefore(doc);
-    if (problem) {
-      this.panel.starting = false;
-      this.host.clear();
-      this.showBroken(problem, doc);
+    const opening = problem ? { problem } : await openProgram(doc).catch((err: unknown) => ({ failed: String(err) }));
+    if (turn !== this.turn) {
+      if ('config' in opening) await closeOpening(opening);
       return false;
     }
+    if (!('config' in opening)) {
+      await this.explainNotOpened(opening, file);
+      return false;
+    }
+    this.adopt(opening);
     const java = /\.java$/i.test(doc.fileName);
     const project = java && (await hasBuildTool());
     if (java && !project) await this.compileJava();
@@ -231,10 +315,14 @@ export class ProgramRunner implements vscode.Disposable {
       ...(java ? [wait(() => void this.explainStuck(file, true), JAVA_STUCK_MS)] : []),
     ];
     // O painel já é a tela do programa: a barra "Executar e Depurar" por cima dele só atrapalha.
-    const started = await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), config, { suppressDebugView: true });
+    const started = await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), opening.config, { suppressDebugView: true });
     notices.forEach((cancel) => cancel());
     if (!started) {
+      this.release();
       if (java) await this.explainStuck(file, false);
+      // O editor analisa o Dart aos poucos: o erro pode ter aparecido depois do clique.
+      const error = /\.dart$/i.test(file) ? (dartError(doc) ?? (dartMissing() ? 'dart' : undefined)) : undefined;
+      if (error) await this.explainNotOpened(error === 'dart' ? { missing: error } : { problem: error }, file);
       this.panel.starting = false;
       this.panel.sendControls();
     }
@@ -265,7 +353,7 @@ export class ProgramRunner implements vscode.Disposable {
   async isOutside(session: vscode.DebugSession, threadId: number | undefined): Promise<boolean> {
     if (!sameRun(session, this.own)) return false;
     const stack = (await session.customRequest('stackTrace', { threadId })) as { stackFrames?: { source?: { path?: string } }[] } | undefined;
-    return outsideProgram(stack?.stackFrames ?? []);
+    return outsideProgram(stack?.stackFrames ?? [], session.type);
   }
 
   /** O programa que o botão abriu sai da parada que não é dele. */
@@ -299,11 +387,15 @@ export class ProgramRunner implements vscode.Disposable {
   private async explainEnd(session: vscode.DebugSession, errors: string) {
     const problem = await findProblem(errors, programOf(session), checkNode);
     if (!problem || this.panel.starting || this.host.running() || this.host.history.last()) return;
-    try {
-      this.showBroken(problem, await vscode.workspace.openTextDocument(vscode.Uri.file(problem.file)));
-    } catch (err) {
-      this.host.log.warn('não abriu o arquivo do erro', String(err));
-    }
+    await this.showBroken(problem);
+  }
+
+  /** O programa não chegou a abrir: diz o que falta ou onde está o erro. */
+  private async explainNotOpened(why: NotOpened, file: string) {
+    this.panel.starting = false;
+    this.host.clear();
+    if ('problem' in why) await this.showBroken(why.problem);
+    else this.panel.showBroken('missing' in why ? explainMissingTool(why.missing, file, uiLanguage()) : explainFailed(why.failed, file, uiLanguage()));
   }
 
   /**
@@ -377,11 +469,18 @@ export class ProgramRunner implements vscode.Disposable {
     return undefined;
   }
 
-  private showBroken(problem: SyntaxProblem, doc: vscode.TextDocument) {
-    this.panel.showBroken(explainSyntax(problem, doc.getText().split(/\r?\n/), uiLanguage()));
-    // O cursor já fica na linha, para a pessoa só corrigir.
-    const line = doc.lineAt(Math.min(problem.line, doc.lineCount) - 1);
-    void vscode.window.showTextDocument(doc, { selection: new vscode.Range(line.range.end, line.range.end), preview: false });
+  private async showBroken(found: SyntaxProblem) {
+    try {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(found.file));
+      const lines = doc.getText().split(/\r?\n/);
+      const problem = placed(found, lines);
+      this.panel.showBroken(explainSyntax(problem, lines, uiLanguage()));
+      // O cursor já fica na linha, para a pessoa só corrigir.
+      const line = doc.lineAt(Math.min(problem.line, doc.lineCount) - 1);
+      void vscode.window.showTextDocument(doc, { selection: new vscode.Range(line.range.end, line.range.end), preview: false });
+    } catch (err) {
+      this.host.log.warn('não abriu o arquivo do erro', String(err));
+    }
   }
 
   private remember() {
@@ -396,12 +495,15 @@ export class ProgramRunner implements vscode.Disposable {
    * comando do sistema.
    */
   private async findTerminal(): Promise<vscode.Terminal | undefined> {
+    if (this.own && this.opening?.terminal) return this.opening.terminal;
     if (this.terminalPid === undefined) return undefined;
     for (const terminal of vscode.window.terminals) if ((await terminal.processId) === this.terminalPid) return terminal;
     return undefined;
   }
 
   dispose() {
+    this.release();
+    this.disposables.forEach((d) => d.dispose());
     this.panel.dispose();
   }
 }

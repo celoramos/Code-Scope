@@ -32,7 +32,7 @@ export function registerPauseOnErrors(enabled: () => boolean, log?: vscode.LogOu
 
       const resend = () => {
         if (!enabled()) return;
-        const id = uncaughtFilter(filters);
+        const id = uncaughtFilter(filters, session.type);
         const args = id ? withFilter(fromVsCode, id) : undefined;
         if (!args) return;
         sending = true;

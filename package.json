@@ -132,7 +132,7 @@
       "editor/title/run": [
         {
           "command": "codeScope.run",
-          "when": "resourceLangId =~ /^(python|javascript|java)$/",
+          "when": "resourceLangId =~ /^(python|javascript|java|php|ruby|rust|dart|lua)$/",
           "group": "1_run@90"
         }
       ]
