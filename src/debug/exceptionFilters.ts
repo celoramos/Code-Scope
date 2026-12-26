@@ -46,6 +46,8 @@ export interface ExceptionInfoBody {
   details?: { typeName?: string; fullTypeName?: string; message?: string };
 }
 
+/** Com o caminho curto, o Lua põe o lugar na frente: "/aula/ola.lua:2: attempt to index a nil value". */
+const LUA_PLACE = /^.*?\.lua:\d+: /;
 const RUST_PANIC = /panicked at (?:'(.*)', .*|.*:\d+:\d+:\r?\n(.*))/g;
 const RUBY_ERROR = /^#<([\w:]+):\s*([\s\S]*)>$/;
 const DART_ERROR = /^_?(\w+) \(([\s\S]*)\)$/;
@@ -75,7 +77,7 @@ export function readErrorText(text: string): { type: string; message: string } |
  * nas linhas seguintes.
  */
 export function readExceptionInfo(info: ExceptionInfoBody): { type: string; message: string } {
-  let type = (info.details?.typeName ?? info.details?.fullTypeName ?? info.exceptionId ?? '').split('\n')[0].trim();
+  let type = (info.details?.typeName ?? info.details?.fullTypeName ?? info.exceptionId ?? '').split('\n')[0].trim().replace(LUA_PLACE, '');
   let message = (info.details?.message ?? info.description ?? '').split('\n')[0].trim();
   const joined = TYPE_AND_MESSAGE.exec(type);
   if (joined) {
@@ -84,7 +86,8 @@ export function readExceptionInfo(info: ExceptionInfoBody): { type: string; mess
   }
   const uncaught = PHP_UNCAUGHT.exec(message);
   if (uncaught) [type, message] = [uncaught[1].split('\\').pop() ?? type, uncaught[2] ?? ''];
-  type = type.split(/[.$]/).pop() ?? type;
+  // Uma frase não é nome de classe: o ponto dela fica.
+  if (!/\s/.test(type)) type = type.split(/[.$]/).pop() ?? type;
   // O Java põe a mensagem entre aspas; outros repetem o tipo na frente ("TypeError: ...",
   // "java.lang.ArrayIndexOutOfBoundsException: ...").
   message = message.replace(/^"(.*)"$/, '$1');

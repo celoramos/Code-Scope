@@ -104,6 +104,16 @@ describe('o erro escrito pelo debugger ou pelo programa', () => {
     assert.equal(readErrorText("thread 'a' panicked at a.rs:1:1:\num\nthread 'main' panicked at a.rs:2:1:\ndois\n")?.message, 'dois');
   });
 
+  it('Lua: com o caminho curto, a mensagem vem com o arquivo e a linha na frente', () => {
+    const nil = "attempt to index a nil value (local 'pessoa')";
+    for (const file of ['/tmp/aula 1/ola.lua', 'C:\\aula\\ola.lua', '...sers/ana/aula.de.lua/ola.lua']) assert.deepEqual(readExceptionInfo({ exceptionId: `${file}:2: ${nil}` }), { type: nil, message: '' });
+    assert.deepEqual(readExceptionInfo({ exceptionId: nil }), { type: nil, message: '' });
+  });
+
+  it('Lua: o ponto da frase não corta a mensagem', () => {
+    assert.deepEqual(readExceptionInfo({ exceptionId: '/p/ola.lua:5: Saldo insuficiente. Deposite antes.' }), { type: 'Saldo insuficiente. Deposite antes.', message: '' });
+  });
+
   it('PHP: o tipo de verdade está dentro do "Uncaught"', () => {
     assert.deepEqual(readExceptionInfo({ exceptionId: 'Fatal error', description: 'Uncaught DivisionByZeroError: Division by zero in C:\\p\\erro.php:4\nStack trace:\n#0 {main}\n  thrown' }), {
       type: 'DivisionByZeroError',

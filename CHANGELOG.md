@@ -16,6 +16,7 @@
 - Rust: o `panic!` aparece como erro, na linha do programa em que ele aconteceu.
 - PHP: o exemplo pronto não mostra mais a variável `$__RETURN_VALUE`, que é do Xdebug.
 - Lua: `local function` conta que a função foi criada. Antes, a frase era "Nada mudou neste passo".
+- Lua: com o programa numa pasta de caminho curto, a mensagem do erro aparecia cortada.
 
 ## 0.9.4
 
