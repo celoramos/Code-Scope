@@ -1,3 +1,4 @@
+import { rubyBraced } from './braced';
 import type { Language } from './messages';
 
 /*
@@ -69,7 +70,7 @@ export interface Words {
   text: string;
   extra(close: string): string;
   colon: string;
-  elif: string;
+  elif(language: string, word: string): string;
   elseIf: string;
   body(word: string | undefined, line: string): string;
   indentExtra: string;
@@ -133,7 +134,7 @@ const pt: Words = {
   text: 'O texto começou com aspas e não foi fechado. Termine o texto com as mesmas aspas.',
   extra: (close) => `Está sobrando um ${close}: ele não fecha nada que esteja aberto. Apague-o ou veja se faltou abrir antes.`,
   colon: 'Falta o : no fim da linha. Em Python, if, else, for, while e def terminam com dois-pontos.',
-  elif: 'Em Python, "else if" se escreve elif.',
+  elif: (language, word) => `Em ${language}, "else if" se escreve ${word}.`,
   elseIf: 'O else sozinho não faz pergunta. Para perguntar de novo, escreva else if ( ... ).',
   body: (word, line) => `Depois d${word ? `o ${word} d` : ''}a linha ${line}, a linha de baixo precisa começar com 4 espaços: é assim que o Python sabe o que está dentro.`,
   indentExtra: 'Esta linha começa mais para dentro do que devia. Apague os espaços do começo.',
@@ -192,7 +193,7 @@ const en: Words = {
   text: 'The text starts with a quote and never ends. Close the text with the same quote.',
   extra: (close) => `There is one ${close} too many: it does not close anything that is open. Delete it, or check whether you forgot to open one before.`,
   colon: 'The : at the end of the line is missing. In Python, if, else, for, while and def end with a colon.',
-  elif: 'In Python, "else if" is written elif.',
+  elif: (language, word) => `In ${language}, "else if" is written ${word}.`,
   elseIf: 'An else on its own does not ask anything. To ask again, write else if ( ... ).',
   body: (word, line) => `After the ${word ? `${word} on ` : ''}line ${line}, the line below has to start with 4 spaces: that is how Python knows what is inside.`,
   indentExtra: 'This line starts further in than it should. Delete the spaces at the start.',
@@ -268,6 +269,31 @@ function stillOpen(lines: readonly string[], language: SyntaxLanguage): Opening[
   return open;
 }
 
+const ELSE_IF = /^\s*else\s+if\b/;
+const indentOf = (text = '') => text.search(/\S/);
+
+/** A linha do bloco de Ruby que ficou sem o end. O que o recuo mostra vale mais que a ordem dos end. */
+function withoutEnd(lines: readonly string[]): number | undefined {
+  const open: number[] = [];
+  for (const [k, text] of rubyBraced(lines.join('\n')).split('\n').entries())
+    // O else e o rescue continuam o bloco que já estava aberto.
+    for (const part of bare(text, 'javascript').match(/\}\s*(?:else|catch|finally)\b[^{}]*\{|[{}]/g) ?? []) {
+      if (part === '{') open.push(k + 1);
+      if (part !== '}') continue;
+      const mine = open.map((line) => indentOf(lines[line - 1])).lastIndexOf(indentOf(lines[k]));
+      const inside = mine < 0 ? undefined : open[mine + 1];
+      if (inside && indentOf(lines[inside - 1]) > indentOf(lines[k])) return inside;
+      open.pop();
+    }
+  return open[0];
+}
+
+/** "else if" abre outro bloco dentro do else, e quem escreve assim fecha um só. */
+function splitElse(lines: readonly string[], opened: number): number {
+  const found = lines.findIndex((text, k) => k >= opened && ELSE_IF.test(text) && indentOf(text) === indentOf(lines[opened - 1]));
+  return found < 0 ? opened : found + 1;
+}
+
 /** Uma letra trocada, a mais ou a menos. */
 export function isNear(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1) return false;
@@ -284,7 +310,7 @@ function pythonHint(message: string, code: string, w: Words): string | undefined
   if (closed) return w.unclosed(closed, CLOSE[closed]);
   const body = /^expected an indented block after (?:'(\w+)' statement|.*?) on line (\d+)/.exec(message);
   if (body) return w.body(body[1], body[2]);
-  if (/^else\s+if\b/.test(code)) return w.elif;
+  if (ELSE_IF.test(code)) return w.elif('Python', 'elif');
   if (/^expected ':'/.test(message)) return w.colon;
   if (/^unexpected indent/.test(message)) return w.indentExtra;
   if (/^unindent does not match/.test(message)) return w.indentMismatch;
@@ -384,12 +410,14 @@ export function placed(p: SyntaxProblem, lines: readonly string[]): SyntaxProble
 
 function placeOf({ language, message, line }: SyntaxProblem, lines: readonly string[]): number | undefined {
   if (language === 'lua') {
-    const opened = /to close '.+?' at line (\d+)/.exec(message)?.[1];
-    return opened ? Number(opened) : undefined;
+    const opened = Number(/to close '.+?' at line (\d+)/.exec(message)?.[1]);
+    return opened ? splitElse(lines, opened) : undefined;
   }
   if (language === 'ruby') {
     if (/^unterminated string/.test(message)) return openText(lines, language);
-    return /^expected a matching/.test(message) ? stillOpen(lines, language).at(-1)?.line : undefined;
+    const opened = RUBY_NO_END.test(message) ? withoutEnd(lines) : undefined;
+    if (opened) return splitElse(lines, opened);
+    return RUBY_UNCLOSED.test(message) ? stillOpen(lines, language).at(-1)?.line : undefined;
   }
   if (language === 'rust') return /unclosed delimiter/.test(message) ? stillOpen(lines, language).at(-1)?.line : undefined;
   if (language !== 'php') return undefined;
@@ -409,13 +437,18 @@ function phpHint(message: string, code: string, lines: readonly string[], line: 
   return token ? strangeSign(token, bare(code, 'php').trim(), lines, line, 'php', w) : undefined;
 }
 
+/** Do 3.4 em diante e até o 3.3. Só o 4.0 marca a linha que abriu; os outros marcam o fim do arquivo. */
+const RUBY_NO_END = /^expected (?:an `end`|a block beginning with `do`)|unexpected \S+, expecting .?end\b(?!-)/;
+const RUBY_UNCLOSED = /^expected (?:a matching|a `[)\]}]` to close|a block beginning with `\{`|an expression for the array element)|expecting '[)\]}]'/;
+
 function rubyHint(message: string, lines: readonly string[], line: number, w: Words): string | undefined {
-  if (/^expected an `end`/.test(message)) return w.needsEnd(line);
-  // O Ruby antigo só diz que o arquivo acabou cedo demais.
-  if (/unexpected end-of-input, expecting .?end\b/.test(message)) return w.endMissing('end');
-  if (/^expected a matching/.test(message)) return leftOpen(lines, 'ruby', w);
+  if (RUBY_NO_END.test(message)) {
+    if (ELSE_IF.test(lines[line - 1] ?? '')) return w.elif('Ruby', 'elsif');
+    return withoutEnd(lines) ? w.needsEnd(line) : w.endMissing('end');
+  }
+  if (RUBY_UNCLOSED.test(message)) return leftOpen(lines, 'ruby', w);
   if (/^unterminated string/.test(message)) return w.text;
-  const extra = /unexpected '([)\]}]|end)'/.exec(message)?.[1];
+  const extra = /unexpected [`']([)\]}]|end)'/.exec(message)?.[1];
   return extra && w.extra(extra);
 }
 
@@ -450,6 +483,7 @@ function luaHint(message: string, code: string, line: number, w: Words): string 
   const missing = /^'(.+?)' expected/.exec(message)?.[1] ?? '';
   const opened = /to close '([([{])'/.exec(message)?.[1];
   if (opened) return w.endOpen(line, opened, CLOSE[opened]);
+  if (missing === 'end' && ELSE_IF.test(code)) return w.elif('Lua', 'elseif');
   if (missing === 'end') return /to close/.test(message) ? w.needsEnd(line) : w.endMissing('end');
   if (/^(?:then|do|until|in)$/.test(missing)) return w.missingWord(missing);
   if (missing === ')' || missing === ']') return w.unclosed(missing === ')' ? '(' : '[', missing);

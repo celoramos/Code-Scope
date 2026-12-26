@@ -30,7 +30,7 @@ export function rubyProblem(text: string, file: string): SyntaxProblem | undefin
   // "Acabou antes da hora" é consequência: o que falta está na outra marca.
   const mark = marks.find((m) => /^expected/.test(m.message)) ?? marks[0];
   if (mark) return problem('ruby', file, mark.line, 'SyntaxError', mark.message);
-  const old = /^.*?:(\d+): (syntax error.*)$/m.exec(unix(text));
+  const old = /^.*?:(\d+): ((?:syntax error|unterminated).*)$/m.exec(unix(text));
   return old ? problem('ruby', file, Number(old[1]), 'SyntaxError', old[2]) : undefined;
 }
 

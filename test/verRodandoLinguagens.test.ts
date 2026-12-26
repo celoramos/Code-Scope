@@ -239,6 +239,85 @@ describe('ver rodando nas outras linguagens: o programa que não começa', () =>
     assert.equal(rubyProblem('Syntax OK', '/p/ola.rb'), undefined);
   });
 
+  /** O que o ruby -c escreveu nas três versões, para o mesmo arquivo. */
+  const RUBY_OPEN = {
+    '3.3': (line: number) => `ruby: ola.rb:${line}: syntax error, unexpected end-of-input, expecting \`end' or dummy end (SyntaxError)\n  puts x\n        ^\n\n`,
+    '3.4': (line: number, what: string) => `ruby: ola.rb:${line}: syntax errors found (SyntaxError)\n> ${line} |   puts x\n    |         ^ unexpected end-of-input, assuming it is closing the parent top level context\n> ${line + 1} | \n    | ^ ${what}\n\n`,
+  };
+  const blocks: [string, string, string, number][] = [
+    ['if', 'x = 1\nif x == 1\n  puts x\n', 'expected an `end` to close the conditional clause', 2],
+    ['def', 'def soma(a, b)\n  a + b\n\nputs soma(1, 2)\n', 'expected an `end` to close the `def` statement', 1],
+    ['do', 'notas = [1, 2]\nnotas.each do |n|\n  puts n\n\nputs "fim"\n', 'expected a block beginning with `do` to end with `end`', 2],
+    // O Ruby culpa o def, porque o end dele fechou o if. Pelo recuo dá para ver que faltou o do if.
+    ['o if de dentro do def', 'def maior(a, b)\n  if a > b\n    return a\n  b\nend\nputs maior(1, 2)\n', 'expected an `end` to close the `def` statement', 2],
+    ['if com else', 'x = 1\nif x == 1\n  puts "a"\nelse\n  puts "b"\n', 'expected an `end` to close the `else` clause', 2],
+    ['class com if no fim da linha', 'class Gato\n  def fala\n    puts "miau if" if @nome # if\n  end\n\nGato.new.fala\n', 'expected an `end` to close the `class` statement', 1],
+    ['while com do, e x.class', 'x = 0\nwhile x < 3 do\n  x += 1\n  y = if x.class == Integer then 1 else 2 end\n', 'expected an `end` to close the `while` statement', 2],
+  ];
+  for (const [name, source, message, line] of blocks)
+    it(`Ruby 3.3 e 3.4: o bloco sem end é apontado na linha que o abriu (${name})`, () => {
+      const last = source.trimEnd().split('\n').length;
+      for (const text of [RUBY_OPEN['3.3'](last), RUBY_OPEN['3.4'](last, message)]) {
+        const seen = explain(rubyProblem(text, '/p/ola.rb'), source);
+        assert.equal(seen.line, line, text);
+        assert.match(seen.text, new RegExp(`linha ${line} abriu um bloco.*end`));
+      }
+    });
+
+  it('Ruby e Lua: "else if" abre outro bloco, e a dica é a palavra certa', () => {
+    const ruby = 'x = 1\nif x == 1\n  puts "a"\nelse if x == 2\n  puts "b"\nend\n';
+    for (const text of [RUBY_OPEN['3.3'](6), RUBY_OPEN['3.4'](6, 'expected an `end` to close the `else` clause')]) {
+      const seen = explain(rubyProblem(text, '/p/ola.rb'), ruby);
+      assert.deepEqual([seen.line, seen.text], [4, 'Em Ruby, "else if" se escreve elsif.']);
+    }
+    const lua = 'local x = 1\nif x == 1 then\n  print("a")\nelse if x == 2 then\n  print("b")\nend\n';
+    const seen = explain(luaProblem("lua: /p/ola.lua:6: 'end' expected (to close 'if' at line 2) near <eof>", '/p/ola.lua'), lua);
+    assert.deepEqual([seen.line, seen.text], [4, 'Em Lua, "else if" se escreve elseif.']);
+  });
+
+  it('Ruby: sem achar quem abriu o bloco, não diz que foi a última linha', () => {
+    const seen = explain(rubyProblem(RUBY_OPEN['3.4'](1, 'expected an `end` to close the `def` statement'), '/p/ola.rb'), 'puts 1\n');
+    assert.match(seen.text, /Falta fechar um bloco: coloque o end/);
+  });
+
+  it('Ruby 3.3: aspas, parênteses e end a mais têm a mesma explicação das versões novas', () => {
+    const say = (text: string, source: string) => {
+      const seen = explain(rubyProblem(text, '/p/ola.rb'), source);
+      return `${seen.line}: ${seen.text}`;
+    };
+    assert.match(say('ruby: ola.rb:2: unterminated string meets end of file (SyntaxError)\nputs nome\n         ^\n', 'nome = "Ana\nputs nome\n'), /^1: O texto começou com aspas/);
+    assert.match(say("ruby: ola.rb:2: syntax error, unexpected end-of-input, expecting ')' (SyntaxError)\n", 'x = (1 + 2\nputs x\n'), /^1: .*abriu um \( que não foi fechado/);
+    assert.match(say("ruby: ola.rb:3: syntax error, unexpected `end' (SyntaxError)\n", 'x = 1\nputs x\nend\n'), /^3: Está sobrando um end/);
+  });
+
+  it('Ruby 3.3: o rescue chegou antes do end de um bloco de dentro', () => {
+    const source = 'def saca(v)\n  unless v < 9\n    raise "sem saldo"\n  puts v\nrescue => e\n  puts e\nend\n';
+    const seen = explain(rubyProblem("ruby: ola.rb:5: syntax error, unexpected `rescue', expecting `end' or dummy end (SyntaxError)\nrescue => e\n^~~~~~\n", '/p/ola.rb'), source);
+    assert.equal(seen.line, 2);
+    assert.match(seen.text, /linha 2 abriu um bloco.*end/);
+    // "expecting end-of-input" não fala da palavra end.
+    const extra = explain(rubyProblem("ruby: ola.rb:1: syntax error, unexpected ')', expecting end-of-input (SyntaxError)\n", '/p/ola.rb'), 'puts (1 + 2))\n');
+    assert.match(extra.text, /Está sobrando um \)/);
+  });
+
+  it('Ruby: a lista e o dicionário que não fecharam, em todas as versões', () => {
+    const list = 'a = [1, 2\nputs a\n';
+    const map = 'h = { a: 1\nputs h\n';
+    const cases: [string, string, RegExp][] = [
+      ["ruby: ola.rb:2: syntax error, unexpected local variable or method, expecting ']' (SyntaxError)\nputs a\n^~~~\n", list, /^1: .*abriu um \[ que não foi fechado/],
+      ['ruby: ola.rb:2: syntax errors found (SyntaxError)\n  1 | a = [1, 2\n> 2 | puts a\n    | ^~~~ unexpected local variable or method; expected a `,` separator for the array elements\n> 3 | \n    | ^ expected an expression for the array element\n', list, /^1: .*abriu um \[ que não foi fechado/],
+      ["ruby: ola.rb:2: syntax error, unexpected local variable or method, expecting '}' (SyntaxError)\nputs h\n^~~~\n", map, /^1: .*abriu um \{ que não foi fechado/],
+      ['ruby: ola.rb:2: syntax errors found (SyntaxError)\n  1 | h = { a: 1\n> 2 | puts h\n    | ^ expected a `}` to close the hash literal\n', map, /^1: .*abriu um \{ que não foi fechado/],
+    ];
+    for (const [text, source, wanted] of cases) {
+      const seen = explain(rubyProblem(text, '/p/ola.rb'), source);
+      assert.match(`${seen.line}: ${seen.text}`, wanted, text);
+    }
+    // Aqui está tudo fechado: falta só a vírgula, e ninguém abriu nada a mais.
+    const comma = explain(rubyProblem("ruby: ola.rb:1: syntax error, unexpected integer literal, expecting ']' (SyntaxError)\n", '/p/ola.rb'), 'a = [1 2]\nputs a\n');
+    assert.deepEqual([comma.line, /abriu/.test(comma.text)], [1, false]);
+  });
+
   it('Rust: o primeiro erro, com a linha e a dica do próprio compilador', () => {
     const line = (message: string, at: number, extra: object = {}) => JSON.stringify({ level: 'error', message, spans: [{ file_name: 'src/main.rs', line_start: at, is_primary: true }], children: [], ...extra });
     const problem = rustProblem(['nada de JSON aqui', JSON.stringify({ level: 'warning', message: 'unused', spans: [] }), line('expected `;`, found `println`', 2)].join('\n'), '/p');

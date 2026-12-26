@@ -5,7 +5,7 @@
 ### Novo
 
 - **Ver rodando em PHP, Ruby, Rust, Dart e Lua:** o botão abre o arquivo já parado na primeira linha, sem breakpoint e sem `launch.json`, mesmo sem uma pasta aberta. **Próxima linha**, **Entrar na função** e **Rodar devagar** funcionam como em Python, a resposta digitada no painel chega ao programa, e o erro no meio dele para na linha certa, com a explicação. Em Rust, o painel compila antes, tanto o arquivo solto quanto o projeto do Cargo.
-- Nessas cinco linguagens, o erro de digitação aparece antes de rodar: a linha e o que falta, como o `;` no fim, a chave que não fechou ou o `then` do Lua.
+- Nessas cinco linguagens, o erro de digitação aparece antes de rodar: a linha e o que falta, como o `;` no fim, a chave que não fechou ou o `then` do Lua. Quem escreve `else if` em Ruby ou em Lua vê a palavra certa (`elsif`, `elseif`), e o bloco sem `end` é apontado na linha que o abriu, do Ruby 3.3 ao 4.0.
 - Quando falta instalar a linguagem ou a parte dela que para o programa em cada linha (o Xdebug do PHP, a gem `debug` do Ruby, as ferramentas de C que o Rust usa), o painel diz o que é e onde baixar.
 
 ### Corrigido
