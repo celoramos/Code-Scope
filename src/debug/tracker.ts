@@ -1,4 +1,5 @@
 import type * as vscode from 'vscode';
+import { MOVES } from '../core/programPhase';
 import { waitsForUser } from '../core/stopSequence';
 
 /** O que o painel precisa saber da conversa entre o editor e o debugger. */
@@ -46,6 +47,9 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
   /** Os breakpoints dos erros: o CodeLLDB para no panic do Rust e chama isso de breakpoint. */
   let onErrors: (number | undefined)[] = [];
   let rubyFailed: string | undefined;
+  let ended = false;
+  /** Parado numa linha, esperando a pessoa. */
+  let paused = false;
 
   const stopped = ({ threadId, reason, text, hitBreakpointIds }: NonNullable<DapMessage['body']>) => {
     const failed = rubyFailed;
@@ -60,7 +64,11 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
   return {
     onWillStartSession: () => listener.starting(session),
     onWillReceiveMessage(m: DapMessage) {
-      if (m.type === 'request' && m.command) listener.request(m.command);
+      if (m.type === 'request' && m.command) {
+        if (MOVES.has(m.command)) paused = false;
+        // Quem para o programa manda terminate. Este disconnect é do VS Code, que viu o debugger do Lua fechar (onExit).
+        if (session.type !== 'lua' || m.command !== 'disconnect' || paused) listener.request(m.command);
+      }
       // O debugger do Lua trata o pedido do quadro do topo como começo de parada (worker.lua, CMD.stackTrace).
       if (session.type === 'lua' && m.command === 'stackTrace' && !m.arguments?.startFrame && m.arguments?.levels === 1) listener.renewed();
       // Quem abre o terminal é o editor, a pedido do debugger: esta é a resposta dele.
@@ -69,7 +77,9 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
     onDidSendMessage(m: DapMessage) {
       if (m.type === 'response' && m.command === 'setExceptionBreakpoints') onErrors = (m.body?.breakpoints ?? []).map((b) => b.id).filter((id) => id !== undefined);
       if (m.type !== 'event' || !m.event) return;
+      ended ||= m.event === 'terminated';
       if (m.event === 'stopped') {
+        paused = true;
         if (waitsForUser(session.type, m.body?.reason)) stopped(m.body ?? {});
         return;
       }
@@ -78,6 +88,10 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
         if (session.type === 'rdbg') rubyFailed = RUBY_FAILED.exec(m.body?.output ?? '')?.[1] ?? rubyFailed;
       }
       listener.event(m.event, m.body?.exitCode, session);
+    },
+    onExit(code: number | undefined) {
+      // O debugger do Lua fecha assim que o programa acaba, e às vezes antes de repassar o aviso (proxy.lua, event_close).
+      if (session.type === 'lua' && code === 0 && !ended) listener.event('terminated', undefined, session);
     },
   };
 }

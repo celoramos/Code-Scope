@@ -17,6 +17,7 @@
 - PHP: o exemplo pronto não mostra mais a variável `$__RETURN_VALUE`, que é do Xdebug.
 - Lua: `local function` conta que a função foi criada. Antes, a frase era "Nada mudou neste passo".
 - Lua: com o programa numa pasta de caminho curto, a mensagem do erro aparecia cortada.
+- Lua: às vezes o programa acabava e o painel não dizia que ele tinha chegado ao fim.
 
 ## 0.9.4
 

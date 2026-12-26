@@ -35,6 +35,41 @@ describe('conversa entre o editor e o debugger', () => {
     assert.deepEqual(heard, ['pedido stackTrace', 'renovou', 'terminal 7']);
   });
 
+  it('o debugger do Lua às vezes fecha sem avisar que o programa acabou', () => {
+    const end = { type: 'event', event: 'terminated', body: { restart: false } };
+    const lost = listen('lua');
+    lost.tracker.onExit?.(0, undefined);
+    assert.deepEqual(lost.heard, ['evento terminated']);
+    const told = listen('lua');
+    told.tracker.onDidSendMessage?.(end);
+    told.tracker.onExit?.(0, undefined);
+    assert.deepEqual(told.heard, ['evento terminated'], 'avisou duas vezes');
+    // Quebrou, ou é de outra linguagem: não dá para dizer que o programa terminou.
+    for (const [type, code] of [['lua', 1], ['lua', undefined], ['lldb', 0]] as const) {
+      const { heard, tracker } = listen(type);
+      tracker.onExit?.(code, undefined);
+      assert.deepEqual(heard, []);
+    }
+  });
+
+  it('Lua: o disconnect de quando o debugger já fechou não é a pessoa parando o programa', () => {
+    const ask = (command: string) => ({ type: 'request', command });
+    const stop = { type: 'event', event: 'stopped', body: { reason: 'step', threadId: 1 } };
+    const run = (type: string, ...commands: string[]) => {
+      const { heard, tracker } = listen(type);
+      tracker.onDidSendMessage?.(stop);
+      heard.length = 0;
+      for (const c of commands) tracker.onWillReceiveMessage?.(ask(c));
+      return heard;
+    };
+    // O programa acabou no next. O VS Code pode mandar o disconnect antes de avisar que o debugger fechou.
+    assert.deepEqual(run('lua', 'next', 'disconnect'), ['pedido next']);
+    // Parado numa linha, ou depois do terminate, foi a pessoa.
+    assert.deepEqual(run('lua', 'disconnect'), ['pedido disconnect']);
+    assert.deepEqual(run('lua', 'next', 'terminate'), ['pedido next', 'pedido terminate']);
+    assert.deepEqual(run('debugpy', 'next', 'disconnect'), ['pedido next', 'pedido disconnect']);
+  });
+
   const stops = (heard: string[]) => heard.filter((h) => h.startsWith('parou'));
 
   it('o Dart conta o erro no próprio aviso da parada', () => {
