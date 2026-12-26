@@ -19,6 +19,8 @@ interface Language {
   file: string;
   extension: string;
   tool?: string;
+  /** O compilador que o rustup usa. */
+  toolchain?: string;
   /** A função dobro, a chamada dela e duas linhas na tela; a primeira parada é na linha first. */
   hello: string;
   first: number;
@@ -108,6 +110,9 @@ const LANGUAGES: Language[] = [
   },
 ];
 
+// O instalador do Rust põe este no Windows. Ele precisa das ferramentas de C da Microsoft: roda só onde é pedido, no CI.
+LANGUAGES.push({ ...(LANGUAGES.find((l) => l.name === 'Rust') as Language), name: 'Rust (MSVC)', file: 'msvc.rs', toolchain: 'stable-x86_64-pc-windows-msvc' });
+
 const required = new Set((process.env.CODE_SCOPE_LANGUAGES ?? '').split(',').filter(Boolean));
 const onPath = (name: string) => (process.env.PATH ?? '').split(path.delimiter).some((d) => ['.exe', '.bat', '.cmd', ''].some((ext) => fs.existsSync(path.join(d, name + ext))));
 /** As pastas que uma execução deixa enquanto está aberta. */
@@ -167,10 +172,18 @@ describe('Outras linguagens: o botão Ver rodando', () => {
 
   for (const l of LANGUAGES)
     describe(l.name, () => {
+      const toolchain = process.env.RUSTUP_TOOLCHAIN;
       before(function () {
+        if (l.toolchain && !required.has(l.name)) this.skip();
+        if (l.toolchain) process.env.RUSTUP_TOOLCHAIN = l.toolchain;
         const missing = vscode.extensions.getExtension(l.extension) === undefined || (l.tool !== undefined && !onPath(l.tool));
         if (missing && required.has(l.name)) assert.fail(`falta a extensão ${l.extension} ou a ferramenta ${l.tool}`);
         if (missing) this.skip();
+      });
+
+      after(() => {
+        if (toolchain === undefined) delete process.env.RUSTUP_TOOLCHAIN;
+        else process.env.RUSTUP_TOOLCHAIN = toolchain;
       });
 
       it('para na primeira linha, anda até o fim e mostra o que o programa escreveu', async () => {
@@ -242,7 +255,7 @@ describe('Outras linguagens: o botão Ver rodando', () => {
       });
 
       // O Lua vem na extensão dele, e a do Dart já guardou onde o Dart está.
-      if (l.tool && l.name !== 'Dart')
+      if (l.tool && l.name !== 'Dart' && !l.toolchain)
         it('sem a linguagem instalada, diz o que instalar', async () => {
           const empty = fs.mkdtempSync(path.join(dir, 'vazia '));
           const problem = await withPath(empty, () => refused(path.join(dir, `falta-${l.file}`), l.hello));
