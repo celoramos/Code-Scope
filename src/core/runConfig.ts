@@ -98,6 +98,18 @@ export const rustConfig = (file: string, made: Compiled & { cwd: string }, scree
 /** O Ruby já está aberto num terminal nosso, esperando o debugger. O launch da extensão não para na entrada nem conta a saída. */
 export const rubyConfig = (file: string, port: number): RunConfig => ({ type: 'rdbg', request: 'attach', name: titled(file), debugPort: `127.0.0.1:${port}`, localfs: true });
 
+/**
+ * No Windows, o Ruby 3 guarda o caminho do programa na página de código do console: "lição" chega ao debugger como
+ * "li??o", e nem o require_relative acha os vizinhos. Com o console em UTF-8 o nome fica inteiro.
+ */
+const RUBY_UTF8 = "system('chcp 65001 > NUL'); exec(RbConfig.ruby, *ARGV)";
+
+/** O programa parado antes da primeira linha, com a porta que ele escolheu escrita num arquivo. */
+export function rubyArgs(rdbg: string, file: string, port: string, platform: string): string[] {
+  const args = [rdbg, '--open', '--stop-at-load', '--host=127.0.0.1', `--port=0:${port}`, '--', file];
+  return platform === 'win32' && /[^ -~]/.test(file) ? ['-e', RUBY_UTF8, ...args] : args;
+}
+
 /** O arquivo com o que o programa em Ruby escreve. */
 export const RUBY_SCREEN_ENV = 'CODE_SCOPE_SCREEN';
 

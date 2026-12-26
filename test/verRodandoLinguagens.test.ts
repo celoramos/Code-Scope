@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { cargoProgram, dartMainLine, rustFailure, rustProblem } from '../src/core/compiled';
 import { findProblem } from '../src/core/brokenProgram';
 import { nextOutside, outsideProgram } from '../src/core/programPhase';
-import { canRun, RUBY_SCREEN, rubyConfig, runConfig, rustConfig, withoutFolder } from '../src/core/runConfig';
+import { canRun, RUBY_SCREEN, rubyArgs, rubyConfig, runConfig, rustConfig, withoutFolder } from '../src/core/runConfig';
 import { rustWrote } from '../src/core/compiled';
 import { dartWrote } from '../src/core/dartScreen';
 import { ScreenFile } from '../src/core/screenFile';
@@ -87,6 +87,18 @@ describe('ver rodando nas outras linguagens: a configuração', () => {
   it('o botão vale para as cinco, e C, C++, C# e Go continuam no F5', () => {
     for (const file of ['/p/a.php', '/p/a.rb', '/p/a.rs', '/p/a.dart', '/p/a.lua', '/p/A.PHP']) assert.equal(canRun(file), true, file);
     for (const file of ['/p/a.c', '/p/a.cs', '/p/a.go', '/p/a.rbs', '/p/a.phpt']) assert.equal(canRun(file), false, file);
+  });
+
+  it('Ruby no Windows: a pasta com acento abre com o console em UTF-8', () => {
+    const args = (file: string, platform: string) => rubyArgs('C:\\r\\rdbg', file, 'C:\\t\\port', platform);
+    const plain = args('C:\\aula\\ola.rb', 'win32');
+    assert.deepEqual([plain[0], ...plain.slice(-2)], ['C:\\r\\rdbg', '--', 'C:\\aula\\ola.rb']);
+    const accent = args('C:\\Área de Trabalho\\ola.rb', 'win32');
+    assert.equal(accent[0], '-e');
+    assert.match(accent[1], /chcp 65001.*exec/);
+    assert.deepEqual(accent.slice(2), [...plain.slice(0, -1), 'C:\\Área de Trabalho\\ola.rb']);
+    // No Linux e no macOS o nome já é UTF-8.
+    assert.equal(args('/home/ana/lição/ola.rb', 'linux')[0], 'C:\\r\\rdbg');
   });
 
   it('sem pasta aberta, ${workspaceFolder} vira a pasta do arquivo: a extensão do Lua põe isso sozinha', () => {

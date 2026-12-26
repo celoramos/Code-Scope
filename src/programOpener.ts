@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readSettings } from './config';
 import { cargoProgram, dartMainLine, rustFailure, rustProblem, type Compiled } from './core/compiled';
-import { RUBY_SCREEN, RUBY_SCREEN_ENV, rubyConfig, runConfig, rustConfig, type RunConfig } from './core/runConfig';
+import { RUBY_SCREEN, RUBY_SCREEN_ENV, rubyArgs, rubyConfig, runConfig, rustConfig, type RunConfig } from './core/runConfig';
 import { ScreenFile } from './core/screenFile';
 import { findTool, runTool } from './core/tools';
 import { dartProblem, phpProblem, rubyProblem } from './model/compilerErrors';
@@ -150,7 +150,7 @@ async function openRuby(doc: vscode.TextDocument): Promise<Opening | NotOpened> 
     cwd,
     // Um ruby.bat só abre pelo shell: vai o Ruby que está por trás dele.
     shellPath: /\.(?:bat|cmd)$/i.test(ruby) ? binary : ruby,
-    shellArgs: [rdbg, '--open', '--stop-at-load', '--host=127.0.0.1', `--port=0:${port}`, '--', file],
+    shellArgs: rubyArgs(rdbg, file, port, process.platform),
     env: {
       [RUBY_SCREEN_ENV]: screen,
       RUBY_DEBUG_INIT_SCRIPT: script,
