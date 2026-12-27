@@ -45,8 +45,11 @@ export async function walk(run: Run, answers: string[], button: 'next' | 'step-i
     for (;;) {
       const what = await waitFor(`o passo ${k + 2}`, () => (run.cs.snapshots().length > n ? 'step' : !vscode.debug.activeDebugSession ? 'end' : run.waiting()?.on ? 'ask' : undefined), 60_000);
       if (what !== 'ask') break;
-      // Numa máquina lenta, o texto da pergunta chega depois do campo.
-      questions.push(await waitFor('o texto da pergunta', () => run.waiting()?.question));
+      // Numa máquina lenta, o texto da pergunta chega depois do campo. E o campo volta vazio quando a linha demora
+      // a acabar depois da resposta: some sozinho no passo seguinte.
+      const question = await waitFor('o texto da pergunta', () => run.waiting()?.question ?? (run.waiting()?.on ? undefined : 'nenhuma'));
+      if (!run.waiting()?.on) continue;
+      questions.push(question);
       assert.equal(run.waiting()?.canType, true, 'o terminal do programa não foi reconhecido');
       run.cs.click({ type: 'type', text: answers.shift() ?? '' });
       await waitFor('a pergunta sumir', () => !run.waiting()?.on || undefined);

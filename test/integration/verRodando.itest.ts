@@ -75,7 +75,7 @@ const LANGUAGES: Language[] = [
     tool: 'rustc',
     hello: 'fn dobro(n: i32) -> i32 {\n    n * 2\n}\n\nfn main() {\n    let nome = "Ana";\n    let x = dobro(4);\n    println!("Olá, {}", nome);\n    println!("{}", x);\n}\n',
     first: 6,
-    asks: 'use std::io::{self, Write};\n\nfn main() {\n    print!("Qual é o seu nome? ");\n    io::stdout().flush().unwrap();\n    let mut nome = String::new();\n    io::stdin().read_line(&mut nome).unwrap();\n    print!("Idade? ");\n    io::stdout().flush().unwrap();\n    let mut texto = String::new();\n    io::stdin().read_line(&mut texto).unwrap();\n    let idade: i32 = texto.trim().parse().unwrap();\n    println!("Olá, {}", nome.trim());\n    println!("{}", idade + 1);\n}\n',
+    asks: 'use std::io::{self, Write};\n\nfn main() {\n    print!("Qual é o seu nome? ");\n    io::stdout().flush().unwrap();\n    let mut nome = String::new();\n    io::stdin().read_line(&mut nome).unwrap();\n    print!("Idade? ");\n    io::stdout().flush().unwrap();\n    let mut texto = String::new();\n    io::stdin().read_line(&mut texto).unwrap(); std::thread::sleep(std::time::Duration::from_millis(1800));\n    let idade: i32 = texto.trim().parse().unwrap();\n    println!("Olá, {}", nome.trim());\n    println!("{}", idade + 1);\n}\n',
     broken: 'fn main() {\n    let x = 5\n    println!("{}", x);\n}\n',
     wrong: 2,
     says: SEMICOLON,
