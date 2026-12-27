@@ -95,6 +95,13 @@ export const rustConfig = (file: string, made: Compiled & { cwd: string }, scree
   stdio: [null, screen, errors],
 });
 
+/**
+ * Depois do main, o editor pede o código de máquina para mostrar. Ninguém no primeiro dia quer ver isso, e no Windows,
+ * com o programa feito pelo compilador da Microsoft, o CodeLLDB 1.12 cai ao responder. A extensão dele já pôs aqui os
+ * ajustes da pessoa.
+ */
+export const withoutDisassembly = <T extends object>(config: T & { _adapterSettings?: object }) => ({ ...config, _adapterSettings: { ...config._adapterSettings, showDisassembly: 'never' } });
+
 /** O Ruby já está aberto num terminal nosso, esperando o debugger. O launch da extensão não para na entrada nem conta a saída. */
 export const rubyConfig = (file: string, port: number): RunConfig => ({ type: 'rdbg', request: 'attach', name: titled(file), debugPort: `127.0.0.1:${port}`, localfs: true });
 

@@ -14,6 +14,10 @@ export function sameStop(prev: Snapshot | undefined, next: Snapshot): boolean {
 /** O mesmo erro de novo: o Xdebug para no erro fatal antes e depois de o PHP escrever a mensagem dele. */
 export const sameError = (prev: Snapshot | undefined, next: Snapshot): boolean => next.exception !== undefined && sameStop(prev, next);
 
+/** Um passo dado depois do panic do Rust parou ainda dentro dele, na mesma linha da pessoa. */
+export const stillPanicking = (prev: Snapshot | undefined, next: Snapshot): boolean =>
+  /\.rs$/i.test(next.file) && prev?.exception !== undefined && next.exception === undefined && prev.file === next.file && prev.line === next.line;
+
 /** A mesma parada de novo, numa linha em que o debugger desta linguagem faz isso. */
 export function stopsAgain(rule: true | RegExp | undefined, prev: Snapshot | undefined, next: Snapshot): boolean {
   return rule !== undefined && (rule === true || rule.test(next.code ?? '')) && sameStop(prev, next);

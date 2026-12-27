@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { cargoProgram, dartMainLine, rustFailure, rustProblem } from '../src/core/compiled';
 import { findProblem } from '../src/core/brokenProgram';
 import { nextOutside, outsideProgram } from '../src/core/programPhase';
-import { canRun, RUBY_SCREEN, rubyArgs, rubyConfig, rubyUtf8, runConfig, rustConfig, withoutFolder } from '../src/core/runConfig';
+import { canRun, RUBY_SCREEN, rubyArgs, rubyConfig, rubyUtf8, runConfig, rustConfig, withoutDisassembly, withoutFolder } from '../src/core/runConfig';
 import { rustWrote } from '../src/core/compiled';
 import { dartWrote } from '../src/core/dartScreen';
 import { ScreenFile } from '../src/core/screenFile';
@@ -109,6 +109,14 @@ describe('ver rodando nas outras linguagens: a configuração', () => {
     const config = { type: 'lua', name: 'x', request: 'launch', cwd: 'C:\\p', path: ['${cwd}/?.lua', '${workspaceFolder}/?.lua'], stopOnEntry: true };
     assert.deepEqual(withoutFolder(config).path, ['${cwd}/?.lua', 'C:\\p/?.lua']);
     assert.equal(withoutFolder(config).stopOnEntry, true);
+  });
+
+  it('Rust: o código de máquina não abre no fim do programa', () => {
+    // A extensão do CodeLLDB acrescenta os ajustes da pessoa: só este muda, e só no programa do botão.
+    const config = { type: 'lldb', name: 'x', _adapterSettings: { displayFormat: 'hex', showDisassembly: 'auto' } };
+    assert.deepEqual(withoutDisassembly(config)._adapterSettings, { displayFormat: 'hex', showDisassembly: 'never' });
+    assert.equal(config._adapterSettings.showDisassembly, 'auto');
+    assert.deepEqual(withoutDisassembly({ type: 'lldb' })._adapterSettings, { showDisassembly: 'never' });
   });
 
   it('diz qual extensão falta para cada uma', () => {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import type * as vscode from 'vscode';
+import { panicAtEntry } from '../src/debug/exceptionFilters';
 import { debugTracker, type DebugListener } from '../src/debug/tracker';
 
 /** O que o painel ouve, na ordem em que ouviu. */
@@ -127,6 +128,18 @@ describe('conversa entre o editor e o debugger', () => {
     tracker.onDidSendMessage?.({ type: 'event', event: 'stopped', body: { threadId: 7, reason: 'breakpoint', hitBreakpointIds: [2] } });
     tracker.onDidSendMessage?.({ type: 'event', event: 'stopped', body: { threadId: 7, reason: 'breakpoint', hitBreakpointIds: [1] } });
     assert.deepEqual(stops(heard), ['parou 7 breakpoint', 'parou 7 exception']);
+  });
+
+  it('no Windows, o breakpoint do panic do Rust vai para a entrada da função', () => {
+    const marked = { filters: [], filterOptions: [{ filterId: 'rust_panic' }] };
+    const skip = (on: boolean) => ['evaluate', { expression: `settings set target.skip-prologue ${on}`, context: '_command' }];
+    assert.deepEqual(panicAtEntry(marked, 'lldb', 'win32'), [skip(false), ['setExceptionBreakpoints', marked], skip(true)]);
+    assert.ok(panicAtEntry({ filters: ['rust_panic'] }, 'lldb', 'win32'));
+    // A pessoa desmarcou, é C++, ou é um sistema em que o breakpoint já cai no lugar certo.
+    assert.equal(panicAtEntry({ filters: ['cpp_throw'], filterOptions: [] }, 'lldb', 'win32'), undefined);
+    assert.equal(panicAtEntry(undefined, 'lldb', 'win32'), undefined);
+    assert.equal(panicAtEntry(marked, 'lldb', 'linux'), undefined);
+    assert.equal(panicAtEntry(marked, 'cppvsdbg', 'win32'), undefined);
   });
 
   it('o Ruby avisa o erro numa mensagem, e a parada seguinte é a dele', () => {

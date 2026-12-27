@@ -8,7 +8,7 @@ import { rustWrote } from './core/compiled';
 import { ProgramPanel } from './core/programPanel';
 import { listenDart } from './core/dartScreen';
 import { nextOutside, onDisk, outsideProgram, sameRun } from './core/programPhase';
-import { canRun, withoutFolder } from './core/runConfig';
+import { canRun, withoutDisassembly, withoutFolder } from './core/runConfig';
 import { seenEditor } from './core/seenEditor';
 import { missingDebugger } from './debuggers';
 import type { History } from './model/history';
@@ -140,9 +140,13 @@ export class ProgramRunner implements vscode.Disposable {
       wait,
     });
     this.disposables.push(
-      // Este vem depois do provedor da extensão do Lua, que acrescenta o caminho da pasta aberta.
+      // Este vem depois do provedor de cada extensão: a do Lua acrescenta o caminho da pasta aberta, e a do CodeLLDB, os ajustes dela.
       vscode.debug.registerDebugConfigurationProvider('*', {
-        resolveDebugConfiguration: (folder, config) => (!folder && config.type === 'lua' && config.name === this.ownName ? withoutFolder(config) : config),
+        resolveDebugConfiguration: (folder, config) => {
+          if (config.name !== this.ownName) return config;
+          if (config.type === 'lldb') return withoutDisassembly(config);
+          return !folder && config.type === 'lua' ? withoutFolder(config) : config;
+        },
       }),
       vscode.debug.onDidReceiveDebugSessionCustomEvent(({ session, event, body }) => {
         if (event !== 'dart.debuggerUris' || session !== this.own || session.configuration.console !== 'terminal') return;

@@ -40,6 +40,19 @@ export function withFilter(args: SetExceptionBreakpointsArgs | undefined, id: st
   return { ...base, filters: [...(base.filters ?? []), id] };
 }
 
+/**
+ * No Windows, o CodeLLDB põe o breakpoint do panic do Rust depois do começo da função rust_panic. No programa feito
+ * com o compilador da Microsoft, isso cai num trecho que só roda ao abortar: o programa quebra sem parar. Marcado de
+ * novo com target.skip-prologue desligado, ele fica na entrada da função. O ajuste volta em seguida, porque é ele que
+ * faz o breakpoint da pessoa parar com os parâmetros já preenchidos.
+ */
+export function panicAtEntry(args: SetExceptionBreakpointsArgs | undefined, type: string, platform: string): [command: string, args: object][] | undefined {
+  const marked = args?.filters?.includes('rust_panic') || args?.filterOptions?.some((o) => o.filterId === 'rust_panic');
+  if (!args || !marked || type !== 'lldb' || platform !== 'win32') return undefined;
+  const skipPrologue = (on: boolean): [string, object] => ['evaluate', { expression: `settings set target.skip-prologue ${on}`, context: '_command' }];
+  return [skipPrologue(false), ['setExceptionBreakpoints', args], skipPrologue(true)];
+}
+
 export interface ExceptionInfoBody {
   exceptionId?: string;
   description?: string;

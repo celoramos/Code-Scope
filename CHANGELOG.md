@@ -19,6 +19,8 @@
 - Lua: com o programa numa pasta de caminho curto, a mensagem do erro aparecia cortada.
 - Lua: às vezes o programa acabava e o painel não dizia que ele tinha chegado ao fim.
 - Lua: às vezes o debugger demorava até meio minuto para responder, e o painel ficava parado na mesma linha. Agora ele espera um segundo.
+- Rust no Windows, com o compilador da Microsoft: o `panic!` para na linha dele. Antes, o programa só acabava.
+- Rust no Windows, com o compilador da Microsoft: às vezes o debugger caía quando o programa chegava ao fim.
 
 ## 0.9.4
 

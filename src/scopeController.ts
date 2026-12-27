@@ -9,7 +9,7 @@ import { registerPauseOnErrors } from './debug/pauseOnErrors';
 import { registerDebugTracker } from './debug/trackerFactory';
 import { makeFrame } from './model/frame';
 import { History } from './model/history';
-import { sameError, stopsAgain } from './model/sameStop';
+import { sameError, stillPanicking, stopsAgain } from './model/sameStop';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
 import { currentEditor, ProgramRunner } from './programRunner';
 import type { LessonTrail } from './core/lessonTrail';
@@ -191,7 +191,9 @@ export class ScopeController implements vscode.Disposable {
       const collected = step.collected;
       if (!this.stops.isCurrent(gen)) return;
       if ((reason === 'step' || reason === 'breakpoint') && this.walksOn(session, threadId, collected, gen)) return;
-      if (session.type === 'php' && sameError(this.history.last(), collected.snapshot)) {
+      // O erro já apareceu: daqui o programa só tem de acabar.
+      const failed = this.history.last();
+      if (session.type === 'php' ? sameError(failed, collected.snapshot) : reason === 'step' && stillPanicking(failed, collected.snapshot)) {
         this.stops.finish(gen);
         await session.customRequest('continue', { threadId });
         return;
