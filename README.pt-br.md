@@ -122,7 +122,7 @@ A linha do tempo mostra "Passo 7 de 13", com um controle deslizante para pular p
 
 Salvar, comparar e buscar ficam em **Mais opções**.
 
-O painel fala português e inglês e segue o idioma do seu editor.
+O painel, as explicações e as lições estão em português do Brasil e em inglês. Para trocar, clique em **Português** ou **English** no fim do painel, a qualquer momento, até no meio de uma execução. Enquanto você não escolhe, ele segue o seu editor. Com o editor em inglês num computador em português, ele começa em português.
 
 *Capturas do painel feitas com dados de sessões reais dos debuggers (Java, JavaScript e Python), salvas com o próprio botão "Salvar imagem" do painel. As novas estão com o painel em inglês; em português, o painel mostra os mesmos textos traduzidos.*
 
@@ -198,6 +198,7 @@ O painel é um webview em HTML, CSS e JS puros, e as cores, as fontes e as borda
 
 | Configuração | Padrão | O que faz |
 |---|---|---|
+| `codeScope.language` | `auto` | Idioma do painel, das explicações e das lições: `auto`, `pt-br` ou `en`. O painel tem um botão para isso, no fim dele |
 | `codeScope.beginnerMode` | `true` | Mostra a frase explicando cada passo |
 | `codeScope.animationSpeed` | `normal` | `slow`, `normal`, `fast` ou `off`. Se o sistema pedir menos movimento, as animações ficam desligadas de qualquer forma |
 | `codeScope.maxElements` | `50` | Quantas posições de cada array, lista ou linha de matriz são lidas |

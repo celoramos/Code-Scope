@@ -380,7 +380,7 @@ export class ProgramRunner implements vscode.Disposable {
     if (path.basename(mine).toLowerCase() !== path.basename(file).toLowerCase() || (await sameFile(mine, file))) return false;
     await this.stopOwn();
     this.host.clear();
-    this.panel.showBroken(explainTwin(mine, file, uiLanguage()));
+    this.panel.showBroken(() => explainTwin(mine, file, uiLanguage()));
     void vscode.window.showTextDocument(vscode.Uri.file(mine), { preview: false });
     return true;
   }
@@ -399,7 +399,7 @@ export class ProgramRunner implements vscode.Disposable {
     this.panel.starting = false;
     this.host.clear();
     if ('problem' in why) await this.showBroken(why.problem);
-    else this.panel.showBroken('missing' in why ? explainMissingTool(why.missing, file, uiLanguage()) : explainFailed(why.failed, file, uiLanguage()));
+    else this.panel.showBroken(() => 'missing' in why ? explainMissingTool(why.missing, file, uiLanguage()) : explainFailed(why.failed, file, uiLanguage()));
   }
 
   /**
@@ -451,7 +451,7 @@ export class ProgramRunner implements vscode.Disposable {
       const text = (await vscode.workspace.openTextDocument(vscode.Uri.file(error.file))).getText();
       if (!this.panel.starting || this.host.running()) return;
       this.host.clear();
-      this.panel.showBroken(explainBlocked(javaProblem(error.file, error.line, error.message), text.split(/\r?\n/), doc.fileName, uiLanguage()));
+      this.panel.showBroken(() => explainBlocked(javaProblem(error.file, error.line, error.message), text.split(/\r?\n/), doc.fileName, uiLanguage()));
     } catch (err) {
       this.host.log.warn('não abriu o arquivo do erro', String(err));
     }
@@ -465,7 +465,7 @@ export class ProgramRunner implements vscode.Disposable {
     const twin = await this.findTwin(file);
     if ((!twin && !waiting) || !this.panel.starting || this.host.running() || (this.panel.isBroken && !twin)) return;
     this.host.clear();
-    this.panel.showBroken(twin ? explainTwin(file, twin, uiLanguage(), false) : explainWaiting(file, uiLanguage()));
+    this.panel.showBroken(() => twin ? explainTwin(file, twin, uiLanguage(), false) : explainWaiting(file, uiLanguage()));
   }
 
   private async findTwin(file: string): Promise<string | undefined> {
@@ -478,7 +478,7 @@ export class ProgramRunner implements vscode.Disposable {
       const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(found.file));
       const lines = doc.getText().split(/\r?\n/);
       const problem = placed(found, lines);
-      this.panel.showBroken(explainSyntax(problem, lines, uiLanguage()));
+      this.panel.showBroken(() => explainSyntax(problem, lines, uiLanguage()));
       // O cursor já fica na linha, para a pessoa só corrigir.
       const line = doc.lineAt(Math.min(problem.line, doc.lineCount) - 1);
       void vscode.window.showTextDocument(doc, { selection: new vscode.Range(line.range.end, line.range.end), preview: false });

@@ -14,6 +14,12 @@ byId('open-session').addEventListener('click', () => vscode.postMessage({ type: 
 byId('save-page').addEventListener('click', () => vscode.postMessage({ type: 'save-page' }));
 byId('save-session').addEventListener('click', () => vscode.postMessage({ type: 'save-session' }));
 byId('feedback').addEventListener('click', () => vscode.postMessage({ type: 'feedback' }));
+// A página salva não tem a troca de idioma.
+document.querySelectorAll('.language-option').forEach((button) =>
+  button.addEventListener('click', () => {
+    if (button.getAttribute('aria-pressed') === 'false') vscode.postMessage({ type: 'language', language: /** @type {HTMLElement} */ (button).dataset.language });
+  }),
+);
 byId('compare-close').addEventListener('click', () => vscode.postMessage({ type: 'compare-close' }));
 
 /** @param {Frame['compare']} compare */

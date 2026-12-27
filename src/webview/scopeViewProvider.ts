@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { uiLanguage, type AnimationSpeed } from '../config';
 import type { Frame } from '../model/frame';
+import type { Language } from '../model/messages';
 import type { OutputView } from '../model/output';
 import type { BrokenView } from '../model/syntaxErrors';
 import type { TrailView } from '../model/trail';
@@ -62,6 +63,8 @@ export type FromWebview =
   | { type: 'compare-close' }
   /** Abre no navegador a página de abrir uma issue. */
   | { type: 'feedback' }
+  /** A pessoa trocou o idioma no painel. */
+  | { type: 'language'; language: Language }
   | { type: 'install-debugger'; id: string }
   /** Próximo (dir 1) ou anterior (dir -1) passo que combina com a busca. */
   | { type: 'find'; query: string; dir: 1 | -1 };
@@ -95,11 +98,14 @@ export class ScopeViewProvider implements vscode.WebviewViewProvider {
     return vscode.Uri.joinPath(this.extensionUri, 'dist');
   }
 
+  private get media() {
+    return vscode.Uri.joinPath(this.extensionUri, 'media');
+  }
+
   resolveWebviewView(view: vscode.WebviewView) {
     this.view = view;
-    const media = vscode.Uri.joinPath(this.extensionUri, 'media');
-    view.webview.options = { enableScripts: true, localResourceRoots: [media, this.dist] };
-    view.webview.html = this.html(view.webview, media, false);
+    view.webview.options = { enableScripts: true, localResourceRoots: [this.media, this.dist] };
+    view.webview.html = this.html(view.webview, false);
     view.webview.onDidReceiveMessage((msg: FromWebview) => this.receive(view.webview, msg));
     view.onDidDispose(() => (this.view = undefined));
   }
@@ -110,17 +116,22 @@ export class ScopeViewProvider implements vscode.WebviewViewProvider {
       this.presentation.reveal(vscode.ViewColumn.Beside);
       return;
     }
-    const media = vscode.Uri.joinPath(this.extensionUri, 'media');
     const panel = vscode.window.createWebviewPanel('codeScope.presentation', 'Code Scope', vscode.ViewColumn.Beside, {
       enableScripts: true,
       retainContextWhenHidden: true,
-      localResourceRoots: [media, this.dist],
+      localResourceRoots: [this.media, this.dist],
     });
-    panel.iconPath = vscode.Uri.joinPath(media, 'icon.svg');
-    panel.webview.html = this.html(panel.webview, media, true);
+    panel.iconPath = vscode.Uri.joinPath(this.media, 'icon.svg');
+    panel.webview.html = this.html(panel.webview, true);
     panel.webview.onDidReceiveMessage((msg: FromWebview) => this.receive(panel.webview, msg));
     panel.onDidDispose(() => (this.presentation = undefined));
     this.presentation = panel;
+  }
+
+  /** O idioma mudou: a página é montada de novo, avisa "ready" e recebe o estado atual. */
+  reload() {
+    if (this.view) this.view.webview.html = this.html(this.view.webview, false);
+    if (this.presentation) this.presentation.webview.html = this.html(this.presentation.webview, true);
   }
 
   post(msg: ToWebview) {
@@ -152,7 +163,7 @@ export class ScopeViewProvider implements vscode.WebviewViewProvider {
     void webview.postMessage(reply);
   }
 
-  private html(webview: vscode.Webview, media: vscode.Uri, present: boolean): string {
+  private html(webview: vscode.Webview, present: boolean): string {
     return panelHtml({
       cspSource: webview.cspSource,
       cssUri: webview.asWebviewUri(vscode.Uri.joinPath(this.dist, 'main.css')).toString(),

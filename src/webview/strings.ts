@@ -45,6 +45,8 @@ export interface PanelStrings {
     saveImage: string;
     saveGif: string;
     feedback: string;
+    /** Nome do grupo de botões que troca o idioma, para o leitor de tela. */
+    language: string;
     installDebugger: string;
     savePage: string;
     savePageTitle: string;
@@ -294,6 +296,7 @@ const pt: PanelStrings = {
     saveImage: 'Salvar imagem',
     saveGif: 'Salvar GIF',
     feedback: 'Achou algo confuso? Conte para a gente',
+    language: 'Idioma do Code Scope',
     installDebugger: 'Ver a extensão',
     savePage: 'Salvar página',
     savePageTitle: 'Um arquivo que abre em qualquer navegador, com o código e os passos',
@@ -542,6 +545,7 @@ const en: PanelStrings = {
     saveImage: 'Save image',
     saveGif: 'Save GIF',
     feedback: 'Something confusing? Tell us',
+    language: 'Code Scope language',
     installDebugger: 'See the extension',
     savePage: 'Save page',
     savePageTitle: 'A file that opens in any browser, with the code and the steps',

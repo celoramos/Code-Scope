@@ -152,6 +152,13 @@ describe('plugin JetBrains: Ver rodando', function () {
     assert.equal(ide.of('step').length, 2);
   });
 
+  it('a troca de idioma vai para a IDE, que guarda a escolha', async () => {
+    const ide = await openIde({}, 'en');
+    ide.doc.querySelector<HTMLButtonElement>('#language [lang="pt-BR"]')?.click();
+    await settle();
+    assert.deepEqual(ide.of('language'), [{ kind: 'language', value: 'pt-br' }]);
+  });
+
   it('se a IDE não andou, o botão não fica preso', async () => {
     const ide = await running({ step: () => false });
     await ide.click('next');

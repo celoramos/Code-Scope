@@ -14,7 +14,6 @@ import com.intellij.ui.jcef.JBCefJSQuery
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.handler.CefLoadHandlerAdapter
-import java.util.Locale
 import javax.swing.JComponent
 
 /*
@@ -64,6 +63,12 @@ class CodeScopePanel(parent: Disposable, private val onRequest: (JsonObject) -> 
         if (loaded) run(js) else pending.add(js)
     }
 
+    /** O idioma mudou: carrega a página do outro. O que vier antes de ela ficar pronta espera, como na primeira vez. */
+    fun reload() {
+        loaded = false
+        browser.loadHTML(html())
+    }
+
     /** O script do painel está rodando: manda o que esperava (na thread da interface, como send). */
     private fun markReady() {
         ApplicationManager.getApplication().invokeLater {
@@ -106,9 +111,9 @@ class CodeScopePanel(parent: Disposable, private val onRequest: (JsonObject) -> 
         };
     """.trimIndent()
 
-    /** Uma das páginas de jetbrains/bundle-panel.ts, no idioma do sistema. */
+    /** Uma das páginas de jetbrains/bundle-panel.ts, no idioma escolhido. */
     fun resource(name: String): String {
-        val language = if (Locale.getDefault().language == "pt") "pt" else "en"
+        val language = if (inPortuguese()) "pt" else "en"
         return javaClass.getResourceAsStream("/codescope/$name-$language.html")!!.bufferedReader().readText()
     }
 

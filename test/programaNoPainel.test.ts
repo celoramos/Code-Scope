@@ -236,7 +236,7 @@ describe('botões do painel, em qualquer editor', () => {
   it('o erro que não deixou começar volta quando o painel reabre, até o programa rodar', () => {
     const t = setup();
     const problem = { file: '/p/ola.py', line: 2, title: 'x', sentences: [], raw: '' };
-    t.panel.showBroken(problem);
+    t.panel.showBroken(() => problem);
     assert.equal(t.last('broken')?.problem, problem);
     t.posts.length = 0;
     t.panel.resend();

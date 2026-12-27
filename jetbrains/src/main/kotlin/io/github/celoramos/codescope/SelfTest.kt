@@ -170,18 +170,23 @@ private fun checkSettings() {
     check(component.componentCount > 0) { "tela de configurações vazia" }
     check(!configurable.isModified) { "tela nova já aparece modificada" }
     val boxes = mutableListOf<javax.swing.JCheckBox>()
+    val lists = mutableListOf<javax.swing.JComboBox<*>>()
     fun collect(c: java.awt.Container) {
         for (child in c.components) {
             if (child is javax.swing.JCheckBox) boxes.add(child)
+            if (child is javax.swing.JComboBox<*>) lists.add(child)
             if (child is java.awt.Container) collect(child)
         }
     }
     collect(component)
     check(boxes.size == 3) { "esperava 3 caixas de marcar, achei ${boxes.size}" }
     boxes.forEach { it.isSelected = !it.isSelected }
+    lists.first().selectedItem = "pt-br"
     check(configurable.isModified) { "mudar a caixa não marcou a tela como modificada" }
     configurable.apply()
     check(!values.beginnerMode && !values.revealOnDebug && !values.pauseOnErrors) { "aplicar não salvou as caixas" }
+    check(values.language == "pt-br" && inPortuguese()) { "aplicar não trocou o idioma: ${values.language}" }
+    values.language = "auto"
     values.beginnerMode = true
     values.revealOnDebug = true
     values.pauseOnErrors = true

@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { readSettings, uiLanguage } from './config';
+import { readSettings, saveLanguage, uiLanguage } from './config';
 import { missingDebugger } from './debuggers';
 import { collectStep, toSource, type Source, type Step } from './core/collectStep';
 import { MOVES, onDisk } from './core/programPhase';
@@ -105,6 +105,7 @@ export class ScopeController implements vscode.Disposable {
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (!e.affectsConfiguration('codeScope')) return;
+        if (e.affectsConfiguration('codeScope.language')) this.view.reload();
         this.sendSettings();
         this.showCurrent();
       }),
@@ -262,6 +263,9 @@ export class ScopeController implements vscode.Disposable {
         break;
       case 'install-debugger':
         void vscode.commands.executeCommand('extension.open', msg.id);
+        break;
+      case 'language':
+        void saveLanguage(msg.language);
         break;
       case 'feedback':
         void vscode.env.openExternal(vscode.Uri.parse(FEEDBACK_URL));

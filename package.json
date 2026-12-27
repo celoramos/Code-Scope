@@ -145,6 +145,26 @@
           "default": true,
           "description": "%config.beginnerMode%"
         },
+        "codeScope.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "pt-br",
+            "en"
+          ],
+          "enumItemLabels": [
+            "%config.language.auto.label%",
+            "Português (Brasil)",
+            "English"
+          ],
+          "enumDescriptions": [
+            "%config.language.auto%",
+            "%config.language.ptbr%",
+            "%config.language.en%"
+          ],
+          "default": "auto",
+          "description": "%config.language%"
+        },
         "codeScope.animationSpeed": {
           "type": "string",
           "enum": [

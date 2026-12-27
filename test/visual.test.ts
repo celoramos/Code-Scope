@@ -135,10 +135,10 @@ describe('painel: a imagem e o GIF saem sem os botões', () => {
     style.textContent = fs.readFileSync(path.join(__dirname, '../media/css/export.css'), 'utf8');
     doc.head.append(style);
     const shown = (id: string) => doc.defaultView?.getComputedStyle(doc.getElementById(id) as Element).display !== 'none';
-    const buttons = ['live', 'predict-toggle', 'details-toggle', 'feedback'];
-    assert.deepEqual(buttons.map(shown).slice(1), [true, true, true]);
+    const buttons = ['live', 'predict-toggle', 'details-toggle', 'feedback', 'language'];
+    assert.deepEqual(buttons.map(shown).slice(1), [true, true, true, true]);
     doc.documentElement.classList.add('is-exporting');
-    assert.deepEqual(buttons.map(shown), [false, false, false, false]);
+    assert.deepEqual(buttons.map(shown), [false, false, false, false, false]);
     assert.ok(shown('timeline') && shown('code'));
   });
 });

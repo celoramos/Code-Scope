@@ -50,7 +50,7 @@ export class ProgramPanel {
   /** A parada chegou, e as variáveis ainda estão sendo lidas. */
   private reading = false;
   /** O erro que não deixou o programa começar, para o painel reaberto. */
-  private broken?: BrokenView;
+  private broken?: () => BrokenView;
   /** Os arquivos que podem perguntar alguma coisa, para saber se a pergunta aberta é um input. */
   private readonly asks = new Map<string, boolean>();
 
@@ -141,7 +141,7 @@ export class ProgramPanel {
   /** O painel abriu (ou reabriu) sem passos: manda de novo o que ele mostrava. */
   resend() {
     this.sendControls();
-    if (this.broken && !this.host.history.last()) this.host.post({ type: 'broken', problem: this.broken });
+    if (this.broken && !this.host.history.last()) this.host.post({ type: 'broken', problem: this.broken() });
   }
 
   /** O painel foi limpo. */
@@ -150,10 +150,10 @@ export class ProgramPanel {
     this.sendControls();
   }
 
-  /** O programa não começou, e o painel diz por quê. */
-  showBroken(problem: BrokenView) {
+  /** O programa não começou, e o painel diz por quê. Montado a cada envio, porque o idioma pode mudar no meio. */
+  showBroken(problem: () => BrokenView) {
     this.broken = problem;
-    this.host.post({ type: 'broken', problem });
+    this.host.post({ type: 'broken', problem: problem() });
   }
 
   /** O painel está mostrando por que o programa não começou. */
