@@ -21,6 +21,7 @@
 - Lua: às vezes o debugger demorava até meio minuto para responder, e o painel ficava parado na mesma linha. Agora ele espera um segundo.
 - Rust no Windows, com o compilador da Microsoft: o `panic!` para na linha dele. Antes, o programa só acabava.
 - Rust no Windows, com o compilador da Microsoft: às vezes o debugger caía quando o programa chegava ao fim.
+- Rust: numa linha como `numeros.swap(0, 1)`, **Entrar na função** entrava no código do próprio Rust e, no Windows, às vezes mostrava um erro que o programa não tem. Agora só entra no que você escreveu.
 
 ## 0.9.4
 

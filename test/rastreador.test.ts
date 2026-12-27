@@ -130,6 +130,14 @@ describe('conversa entre o editor e o debugger', () => {
     assert.deepEqual(stops(heard), ['parou 7 breakpoint', 'parou 7 exception']);
   });
 
+  it('no Windows, a marca de parada do próprio CodeLLDB não é erro do programa', () => {
+    const { heard, tracker } = listen('lldb');
+    const stop = (description: string) => tracker.onDidSendMessage?.({ type: 'event', event: 'stopped', body: { threadId: 7, reason: 'exception', description } });
+    stop('Exception 0x80000003 encountered at address 0x7ff7a5a21aca');
+    stop('Exception 0xc0000005 encountered at address 0x0: Access violation reading location 0x0');
+    assert.deepEqual(stops(heard), ['parou 7 step', 'parou 7 exception']);
+  });
+
   it('no Windows, o breakpoint do panic do Rust vai para a entrada da função', () => {
     const marked = { filters: [], filterOptions: [{ filterId: 'rust_panic' }] };
     const skip = (on: boolean) => ['evaluate', { expression: `settings set target.skip-prologue ${on}`, context: '_command' }];

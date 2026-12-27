@@ -24,6 +24,9 @@ export interface DebugListener {
 /** Com o RUBY_DEBUG_POSTMORTEM, o erro que ninguém tratou para o Ruby depois desta mensagem. */
 const RUBY_FAILED = /^Enter postmortem mode with (#<[\s\S]*>)/;
 
+/** No Windows, o CodeLLDB às vezes conta como exceção a marca que ele mesmo pôs no programa para dar o passo. */
+const OWN_MARK = /^Exception 0x80000003\b/;
+
 /** O debugger do Lua responde em milésimos. Uma variável enorme pode demorar de verdade, e aí empurrar não adianta. */
 const STUCK_MS = 1000;
 const NUDGES = 5;
@@ -76,6 +79,7 @@ interface DapMessage {
     threadId?: number;
     reason?: string;
     text?: string;
+    description?: string;
     hitBreakpointIds?: number[];
     breakpoints?: { id?: number }[];
     exitCode?: number;
@@ -95,13 +99,14 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
   let paused = false;
   const nudge = session.type === 'lua' ? nudger(session) : undefined;
 
-  const stopped = ({ threadId, reason, text, hitBreakpointIds }: NonNullable<DapMessage['body']>) => {
+  const stopped = ({ threadId, reason, text, description, hitBreakpointIds }: NonNullable<DapMessage['body']>) => {
     const failed = rubyFailed;
     rubyFailed = undefined;
     // O exit também passa por aqui, e não é erro: o programa só acabou.
     if (failed?.startsWith('#<SystemExit')) return void session.customRequest('continue', { threadId });
     listener.event('stopped', undefined, session);
     if (failed || hitBreakpointIds?.some((id) => onErrors.includes(id))) listener.stopped(session, threadId, 'exception', failed ?? text);
+    else if (session.type === 'lldb' && reason === 'exception' && OWN_MARK.test(description ?? '')) listener.stopped(session, threadId, 'step', undefined);
     else listener.stopped(session, threadId, reason, reason === 'exception' ? text : undefined);
   };
 

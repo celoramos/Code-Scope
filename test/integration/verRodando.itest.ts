@@ -162,6 +162,31 @@ const CARGO = {
   'src/conta.rs': 'pub fn dobro(n: i32) -> i32 {\n    n * 2\n}\n',
 };
 
+/** Cada linha chama algo da biblioteca do Rust; só o falar é da pessoa. */
+const LIBRARY = `trait Fala {
+    fn falar(&self) -> i32;
+}
+
+struct Conta {
+    saldo: i32,
+}
+
+impl Fala for Conta {
+    fn falar(&self) -> i32 {
+        self.saldo
+    }
+}
+
+fn main() {
+    let mut numeros = vec![5, 1, 4];
+    numeros.swap(0, 1);
+    let conta = Conta { saldo: numeros[0] };
+    let x = conta.falar();
+    let texto = x.to_string();
+    println!("{} {}", texto, numeros.len());
+}
+`;
+
 describe('Outras linguagens: o botão Ver rodando', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-scope lição '));
   const old = new Set(leftovers());
@@ -285,6 +310,17 @@ describe('Outras linguagens: o botão Ver rodando', () => {
             const run = await openProgram(path.join(dir, 'atalho.rb'), l.hello);
             assert.equal((await walk(run, [])).screen.replace(/\r\n/g, '\n'), 'Olá, Ana\n8\n');
           });
+        });
+
+      if (l.tool === 'rustc')
+        it('Entrar na função só entra na que a pessoa escreveu, e não na biblioteca', async () => {
+          const run = await openProgram(path.join(dir, `biblioteca-${l.file}`), LIBRARY);
+          const { screen } = await walk(run, [], 'step-into');
+          const snaps = run.cs.snapshots();
+          assert.deepEqual(snaps.map((s) => s.exception).filter(Boolean), [], 'mostrou um erro que o programa não tem');
+          const lines = snaps.map((s) => s.line).filter((n, k, all) => n !== all[k - 1]);
+          assert.deepEqual([16, 17, 18, 19, 11, 20, 21].filter((n) => !lines.includes(n)), [], `linhas: ${lines.join(' ')}`);
+          assert.equal(screen.replace(/\r\n/g, '\n'), '1 3\n');
         });
 
       if (l.name === 'Rust')

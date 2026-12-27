@@ -80,6 +80,12 @@ const CONFIGS: [files: RegExp, options: (file: string, source: string) => Omit<R
 const PREPARED = /\.(?:rs|rb)$/i;
 const titled = (file: string) => `Code Scope: ${baseName(file)}`;
 
+/**
+ * As funções da biblioteca do Rust, com os nomes do GNU ("<[i32]>::swap", "<i32 as alloc::...>::to_string") e do MSVC
+ * ("core::slice::impl$0::swap<i32>"). O que a pessoa escreveu num impl começa pelo nome do programa dela.
+ */
+const RUST_LIBRARY = '^<?(&|\\[|(std|core|alloc)::|[a-z0-9_]+>|[a-z0-9_]+ as (std|core|alloc)::)';
+
 /** O Rust compilado, parado no main. A saída vai para dois arquivos: no Windows, o CodeLLDB não a conta ao painel. */
 export const rustConfig = (file: string, made: Compiled & { cwd: string }, screen: string, errors: string): RunConfig => ({
   type: 'lldb',
@@ -89,7 +95,7 @@ export const rustConfig = (file: string, made: Compiled & { cwd: string }, scree
   cwd: made.cwd,
   sourceLanguages: ['rust'],
   // stopOnEntry pararia no código de máquina, antes do main.
-  preRunCommands: [`breakpoint set --one-shot true --name ${made.crate}::main`],
+  preRunCommands: [`breakpoint set --one-shot true --name ${made.crate}::main`, `settings set target.process.thread.step-avoid-regexp ${RUST_LIBRARY}`],
   // Com terminal: 'console', o CodeLLDB ignora o stdio.
   terminal: 'integrated',
   stdio: [null, screen, errors],

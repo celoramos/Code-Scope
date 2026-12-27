@@ -64,7 +64,12 @@ describe('ver rodando nas outras linguagens: a configuração', () => {
   it('Rust abre o programa compilado, parado no main, e escreve num arquivo que o painel lê', () => {
     const config = rustConfig('/p/ola.rs', { program: '/t/programa', crate: 'code_scope', cwd: '/p' }, '/t/tela.txt', '/t/erros.txt');
     assert.deepEqual([config.type, config.program, config.cwd, config.name], ['lldb', '/t/programa', '/p', 'Code Scope: ola.rs']);
-    assert.deepEqual(config.preRunCommands, ['breakpoint set --one-shot true --name code_scope::main']);
+    const [entry, library] = config.preRunCommands as string[];
+    assert.equal(entry, 'breakpoint set --one-shot true --name code_scope::main');
+    // "Entrar na função" passa por cima da biblioteca, com os nomes que o GNU e o MSVC dão a ela.
+    const avoid = new RegExp(/step-avoid-regexp (.+)$/.exec(library ?? '')?.[1] ?? '^$');
+    for (const name of ['<[i32]>::swap', '<alloc::vec::Vec<i32>>::len', 'core::slice::impl$0::swap<i32>', '<i32 as alloc::string::ToString>::to_string', '<i32>::pow', 'alloc::vec::from_elem']) assert.match(name, avoid);
+    for (const name of ['code_scope::dobro', '<code_scope::Conta as code_scope::Fala>::falar', '<code_scope::Conta as core::fmt::Display>::fmt', '<i32 as code_scope::Dobro>::dobro', 'minha_loja::conta::dobro']) assert.doesNotMatch(name, avoid);
     // Sem o terminal, no Windows, o que o programa escreve some.
     assert.deepEqual([config.terminal, config.stdio], ['integrated', [null, '/t/tela.txt', '/t/erros.txt']]);
   });
