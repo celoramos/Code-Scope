@@ -110,6 +110,33 @@ The model, the history and the panel do not change. The flow explanation (`flow.
 - No emojis in the interface, the docs or the commits.
 - Commit messages in the `type: description` format (`feat`, `fix`, `docs`, `style`, `test`, `chore`).
 
+## Your first pull request
+
+If you have never sent one, this is the whole path:
+
+1. Pick one of the [good first issues](docs/good-first-issues.md) and comment on it, so nobody else takes the same one.
+2. Click **Fork** on the [project page](https://github.com/celoramos/Code-Scope). GitHub makes a copy that is yours. Download it and create a branch:
+
+   ```bash
+   git clone https://github.com/YOUR-USER/Code-Scope.git
+   cd Code-Scope
+   npm install
+   git switch -c my-task
+   ```
+
+3. Make the change and check it with `npm run compile`, `npm run lint` and `npm test`.
+4. Save it and send it to your copy, with the files you changed in place of the example:
+
+   ```bash
+   git add src/model/errors.ts test/errors.test.ts
+   git commit -m "fix: explain InputMismatchException"
+   git push -u origin my-task
+   ```
+
+5. Open your copy on GitHub and click **Compare & pull request**. Write `Closes #38` in the description, with the number of your issue, and it closes by itself when the change goes in.
+
+On your first pull request, the automatic checks wait for a maintainer to allow them. That is normal, and there is nothing for you to do. Got stuck halfway? Open it as a **draft** and ask there, in English or Portuguese.
+
 ## Pull requests
 
 - One subject per pull request.
