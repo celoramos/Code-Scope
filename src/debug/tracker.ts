@@ -24,8 +24,51 @@ export interface DebugListener {
 /** Com o RUBY_DEBUG_POSTMORTEM, o erro que ninguém tratou para o Ruby depois desta mensagem. */
 const RUBY_FAILED = /^Enter postmortem mode with (#<[\s\S]*>)/;
 
+/** O debugger do Lua responde em milésimos. Uma variável enorme pode demorar de verdade, e aí empurrar não adianta. */
+const STUCK_MS = 1000;
+const NUDGES = 5;
+
+/**
+ * Às vezes o debugger do Lua só lê o último pedido quando chega outro: no CI, um ficou 29 segundos parado, até o
+ * editor mandar o próximo. O threads não muda nada no programa, e serve de empurrão.
+ */
+function nudger(session: vscode.DebugSession) {
+  const waiting = new Set<number>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let left = NUDGES;
+  const check = () => {
+    timer = undefined;
+    if (!waiting.size || !left--) return;
+    timer = setTimeout(check, STUCK_MS);
+    session.customRequest('threads').then(undefined, () => undefined);
+  };
+  const restart = () => {
+    clearTimeout(timer);
+    timer = waiting.size ? setTimeout(check, STUCK_MS) : undefined;
+  };
+  return {
+    asked({ seq, command }: DapMessage) {
+      // O launch só responde com o programa aberto.
+      if (seq === undefined || command === 'launch' || command === 'attach' || command === 'threads') return;
+      waiting.add(seq);
+      restart();
+    },
+    answered({ request_seq }: DapMessage) {
+      if (request_seq === undefined || !waiting.delete(request_seq)) return;
+      left = NUDGES;
+      restart();
+    },
+    closed() {
+      waiting.clear();
+      clearTimeout(timer);
+    },
+  };
+}
+
 interface DapMessage {
   type?: string;
+  seq?: number;
+  request_seq?: number;
   event?: string;
   command?: string;
   arguments?: { startFrame?: number; levels?: number };
@@ -50,6 +93,7 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
   let ended = false;
   /** Parado numa linha, esperando a pessoa. */
   let paused = false;
+  const nudge = session.type === 'lua' ? nudger(session) : undefined;
 
   const stopped = ({ threadId, reason, text, hitBreakpointIds }: NonNullable<DapMessage['body']>) => {
     const failed = rubyFailed;
@@ -65,6 +109,7 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
     onWillStartSession: () => listener.starting(session),
     onWillReceiveMessage(m: DapMessage) {
       if (m.type === 'request' && m.command) {
+        nudge?.asked(m);
         if (MOVES.has(m.command)) paused = false;
         // Quem para o programa manda terminate. Este disconnect é do VS Code, que viu o debugger do Lua fechar (onExit).
         if (session.type !== 'lua' || m.command !== 'disconnect' || paused) listener.request(m.command);
@@ -75,6 +120,7 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
       if (m.type === 'response' && m.command === 'runInTerminal') listener.terminal(m.body?.shellProcessId);
     },
     onDidSendMessage(m: DapMessage) {
+      if (m.type === 'response') nudge?.answered(m);
       if (m.type === 'response' && m.command === 'setExceptionBreakpoints') onErrors = (m.body?.breakpoints ?? []).map((b) => b.id).filter((id) => id !== undefined);
       if (m.type !== 'event' || !m.event) return;
       ended ||= m.event === 'terminated';
@@ -90,6 +136,7 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
       listener.event(m.event, m.body?.exitCode, session);
     },
     onExit(code: number | undefined) {
+      nudge?.closed();
       // O debugger do Lua fecha assim que o programa acaba, e às vezes antes de repassar o aviso (proxy.lua, event_close).
       if (session.type === 'lua' && code === 0 && !ended) listener.event('terminated', undefined, session);
     },

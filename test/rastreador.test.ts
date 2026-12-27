@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import type * as vscode from 'vscode';
 import { debugTracker, type DebugListener } from '../src/debug/tracker';
 
@@ -15,7 +16,7 @@ function listen(type: string) {
     output: (category, text) => heard.push(`saída ${category} ${text}`),
     terminal: (pid) => heard.push(`terminal ${pid}`),
   };
-  const session = { type, customRequest: (command: string, args: { threadId: number }) => Promise.resolve(asked.push(`${command} ${args.threadId}`)) };
+  const session = { type, customRequest: (command: string, args?: { threadId: number }) => Promise.resolve(asked.push(args ? `${command} ${args.threadId}` : command)) };
   return { heard, asked, tracker: debugTracker(session as unknown as vscode.DebugSession, listener) };
 }
 
@@ -68,6 +69,48 @@ describe('conversa entre o editor e o debugger', () => {
     assert.deepEqual(run('lua', 'disconnect'), ['pedido disconnect']);
     assert.deepEqual(run('lua', 'next', 'terminate'), ['pedido next', 'pedido terminate']);
     assert.deepEqual(run('debugpy', 'next', 'disconnect'), ['pedido next', 'pedido disconnect']);
+  });
+
+  it('o debugger do Lua às vezes só lê um pedido quando chega outro', () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const run = (type: string) => {
+        const { asked, tracker } = listen(type);
+        const ask = (seq: number, command = 'variables') => tracker.onWillReceiveMessage?.({ type: 'request', seq, command });
+        const reply = (seq: number) => tracker.onDidSendMessage?.({ type: 'response', request_seq: seq, command: 'variables' });
+        return { asked, ask, reply, tracker };
+      };
+      const { asked, ask, reply, tracker } = run('lua');
+      ask(69);
+      ask(70);
+      reply(69);
+      mock.timers.tick(900);
+      assert.deepEqual(asked, [], 'empurrou um pedido que ainda estava no prazo');
+      mock.timers.tick(200);
+      assert.deepEqual(asked, ['threads'], 'não empurrou o pedido parado');
+      reply(70);
+      mock.timers.tick(5000);
+      assert.deepEqual(asked, ['threads'], 'empurrou sem ter pedido parado');
+      // Uma variável enorme demora de verdade: ele não insiste para sempre.
+      ask(71);
+      for (let second = 0; second < 60; second++) mock.timers.tick(1000);
+      const tries = asked.length;
+      assert.ok(tries > 2 && tries < 8, `empurrou ${tries} vezes`);
+      // A sessão acabou com um pedido sem resposta.
+      const closed = run('lua');
+      closed.ask(1);
+      closed.tracker.onExit?.(0, undefined);
+      // Quem abre o programa é este pedido, e ele demora.
+      const opening = run('lua');
+      opening.ask(1, 'launch');
+      const other = run('lldb');
+      other.ask(1);
+      mock.timers.tick(5000);
+      assert.deepEqual([closed.asked, opening.asked, other.asked], [[], [], []]);
+      tracker.onExit?.(0, undefined);
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   const stops = (heard: string[]) => heard.filter((h) => h.startsWith('parou'));
