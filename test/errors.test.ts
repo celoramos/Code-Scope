@@ -45,6 +45,7 @@ describe('erros', () => {
     assert.equal(classifyError({ type: 'ZeroDivisionError', message: 'division by zero' }), 'zero');
     assert.equal(classifyError({ type: 'RangeError', message: 'Maximum call stack size exceeded' }), 'recursion');
     assert.equal(classifyError({ type: 'KeyError', message: "'x'" }), 'key');
+    assert.equal(classifyError({ type: 'InputMismatchException', message: 'For input string: "abc"' }), 'format');
     assert.equal(classifyError({ type: 'TypeError', message: 'x is not iterable' }), 'type');
     assert.equal(classifyError({ type: 'Weird', message: '' }), 'other');
   });
