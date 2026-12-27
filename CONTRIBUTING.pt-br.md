@@ -109,6 +109,33 @@ O modelo, o histórico e o painel não mudam. A explicação de fluxo (`flow.ts`
 - Sem emojis na interface, na documentação e nos commits.
 - Mensagens de commit no formato `tipo: descrição` (`feat`, `fix`, `docs`, `style`, `test`, `chore`).
 
+## Seu primeiro pull request
+
+Se você nunca mandou um, o caminho inteiro é este:
+
+1. Escolha uma das [tarefas para começar](docs/tarefas-para-comecar.md) e comente na issue dela, para ninguém mais pegar a mesma.
+2. Clique em **Fork** na [página do projeto](https://github.com/celoramos/Code-Scope). O GitHub faz uma cópia que é sua. Baixe essa cópia e crie uma branch:
+
+   ```bash
+   git clone https://github.com/SEU-USUARIO/Code-Scope.git
+   cd Code-Scope
+   npm install
+   git switch -c minha-tarefa
+   ```
+
+3. Faça a mudança e confira com `npm run compile`, `npm run lint` e `npm test`.
+4. Salve e envie para a sua cópia, com os arquivos que você mudou no lugar dos do exemplo:
+
+   ```bash
+   git add src/model/errors.ts test/errors.test.ts
+   git commit -m "fix: explica o InputMismatchException"
+   git push -u origin minha-tarefa
+   ```
+
+5. Abra a sua cópia no GitHub e clique em **Compare & pull request**. Escreva `Closes #38` na descrição, com o número da sua issue, e ela se fecha sozinha quando a mudança entrar.
+
+No primeiro pull request, as verificações automáticas esperam alguém do projeto liberar. É normal, e você não precisa fazer nada. Travou no meio? Abra como **rascunho** (draft) e pergunte ali mesmo, em português ou inglês.
+
 ## Pull requests
 
 - Um assunto por pull request.

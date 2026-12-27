@@ -41,3 +41,41 @@ Níveis: **sem código** (não precisa programar), **iniciante** (poucas linhas,
 - **Por quê:** o README mostra arrays, pilhas, filas, recursão, erros, grafos e objetos. A pilha de chamadas, as listas ligadas, o teste de mesa, os exercícios e as filas de prioridade ainda não têm demonstração.
 - **Onde:** `docs/`, usados no `README.md` e no `README.pt-br.md`.
 - **Pronto quando:** um GIF curto (menos de 2 MB) de um desses, nos dois READMEs.
+
+### 6. Explicar um erro que acontece com o programa rodando
+
+O painel já explica oito tipos de erro. Estes ainda saem com a explicação errada ou sem nenhuma. Cada issue traz os exemplos para o teste, os arquivos e os passos.
+
+| Issue | O que explicar |
+|---|---|
+| [#38](https://github.com/celoramos/Code-Scope/issues/38) | Java: digitar uma letra onde o `nextInt()` espera um número. É a menor tarefa daqui, boa para o primeiro pull request |
+| [#37](https://github.com/celoramos/Code-Scope/issues/37) | JavaScript: dar outro valor a uma `const` |
+| [#36](https://github.com/celoramos/Code-Scope/issues/36) | Python, Ruby e PHP: chamar uma função com valores a mais ou a menos |
+| [#35](https://github.com/celoramos/Code-Scope/issues/35) | Python e Ruby: usar um método ou atributo que não existe |
+
+- **Onde:** `src/model/errors.ts`, `src/model/messages.ts` e `test/errors.test.ts`.
+
+### 7. Dizer o que escrever quando o programa nem começa
+
+| Issue | O que a pessoa escreveu |
+|---|---|
+| [#34](https://github.com/celoramos/Code-Scope/issues/34) | `&&`, `\|\|` ou `!` em Python |
+| [#33](https://github.com/celoramos/Code-Scope/issues/33) | `elif` ou `def` em JavaScript |
+| [#32](https://github.com/celoramos/Code-Scope/issues/32) | uma lista ou um objeto em JavaScript com uma vírgula faltando |
+
+- **Onde:** `src/model/syntaxErrors.ts` e `test/sintaxe.test.ts`.
+
+### 8. Escrever um exemplo numa linguagem que só tem um
+
+- **Issues:** [#31](https://github.com/celoramos/Code-Scope/issues/31) (PHP), [#30](https://github.com/celoramos/Code-Scope/issues/30) (Ruby), [#29](https://github.com/celoramos/Code-Scope/issues/29) (Lua), [#28](https://github.com/celoramos/Code-Scope/issues/28) (Dart), [#27](https://github.com/celoramos/Code-Scope/issues/27) (Rust)
+- **Por quê:** Java tem mais de 30 exemplos, e estas linguagens têm um cada.
+- **Onde:** `samples/<linguagem>/`, mais uma entrada no `.vscode/launch.json` dela.
+- **Pronto quando:** um programa curto seu vai até o fim no F10 e o painel desenha os dados dele.
+
+## Intermediário
+
+### 9. Desenhar o BTreeMap em Rust
+
+- **Issue:** [#26](https://github.com/celoramos/Code-Scope/issues/26)
+- **Por quê:** o `HashMap` vira uma tabela, e o `BTreeMap` só mostra um aviso de que ainda não é desenhado.
+- **Onde:** `src/debug/adapters/rust.ts` e `test/rust.test.ts`.

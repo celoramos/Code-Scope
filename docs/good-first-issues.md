@@ -41,3 +41,41 @@ Levels: **no code** (you do not need to program), **beginner** (a few lines, one
 - **Why:** the README shows arrays, stacks, queues, recursion, errors, graphs and objects. The call stack, linked lists, the trace table, exercises and priority queues have no demo yet.
 - **Where:** `docs/`, referenced from `README.md` and `README.pt-br.md`.
 - **Done when:** a short GIF (under 2 MB) for one of these, added to both READMEs.
+
+### 6. Explain an error that happens while the program runs
+
+The panel already explains eight kinds of error. These still get a wrong explanation, or none. Each issue has the examples for the test, the files and the steps.
+
+| Issue | What to explain |
+|---|---|
+| [#38](https://github.com/celoramos/Code-Scope/issues/38) | Java: typing a letter where `nextInt()` expects a number. The smallest task here, good for a first pull request |
+| [#37](https://github.com/celoramos/Code-Scope/issues/37) | JavaScript: giving a new value to a `const` |
+| [#36](https://github.com/celoramos/Code-Scope/issues/36) | Python, Ruby and PHP: calling a function with too many or too few values |
+| [#35](https://github.com/celoramos/Code-Scope/issues/35) | Python and Ruby: using a method or attribute that does not exist |
+
+- **Where:** `src/model/errors.ts`, `src/model/messages.ts` and `test/errors.test.ts`.
+
+### 7. Say what to write when the program does not start
+
+| Issue | What the person wrote |
+|---|---|
+| [#34](https://github.com/celoramos/Code-Scope/issues/34) | `&&`, `\|\|` or `!` in Python |
+| [#33](https://github.com/celoramos/Code-Scope/issues/33) | `elif` or `def` in JavaScript |
+| [#32](https://github.com/celoramos/Code-Scope/issues/32) | a JavaScript list or object with a missing comma |
+
+- **Where:** `src/model/syntaxErrors.ts` and `test/sintaxe.test.ts`.
+
+### 8. Write a sample in a language that has only one
+
+- **Issues:** [#31](https://github.com/celoramos/Code-Scope/issues/31) (PHP), [#30](https://github.com/celoramos/Code-Scope/issues/30) (Ruby), [#29](https://github.com/celoramos/Code-Scope/issues/29) (Lua), [#28](https://github.com/celoramos/Code-Scope/issues/28) (Dart), [#27](https://github.com/celoramos/Code-Scope/issues/27) (Rust)
+- **Why:** Java has more than 30 samples, and these languages have one each.
+- **Where:** `samples/<language>/`, plus an entry in its `.vscode/launch.json`.
+- **Done when:** a short program of yours runs to the end with F10 and the panel draws its data.
+
+## Intermediate
+
+### 9. Draw BTreeMap in Rust
+
+- **Issue:** [#26](https://github.com/celoramos/Code-Scope/issues/26)
+- **Why:** `HashMap` becomes a table, and `BTreeMap` only shows a warning that it is not drawn yet.
+- **Where:** `src/debug/adapters/rust.ts` and `test/rust.test.ts`.
