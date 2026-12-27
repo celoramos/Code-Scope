@@ -10,7 +10,7 @@ import type { Structure } from './diff';
 
 export type CollectionKind = 'list' | 'stack' | 'queue' | 'deque' | 'heap';
 
-export type ErrorKindName = 'index' | 'null' | 'zero' | 'key' | 'format' | 'recursion' | 'name' | 'type' | 'other';
+export type ErrorKindName = 'index' | 'null' | 'zero' | 'key' | 'format' | 'recursion' | 'name' | 'arguments' | 'type' | 'other';
 
 export interface Messages {
   /** F5 entre breakpoints: o painel não viu as linhas do meio. */
@@ -413,6 +413,7 @@ const pt: Messages = {
       format: 'Um texto que não é número foi convertido para número.',
       recursion: 'Recursão sem fim: a função chamou a si mesma tantas vezes que a pilha de chamadas encheu. Confira o caso base, a condição que faz a recursão parar.',
       name: 'O programa usou um nome que não foi criado: confira se está escrito igual à declaração e se ela vem antes do uso.',
+      arguments: 'A chamada mandou mais ou menos valores do que a função pede.',
       type: 'Um valor foi usado com o tipo errado, como somar texto com número ou chamar algo que não é função.',
       other: 'O programa parou por causa de um erro que ninguém tratou.',
     })[kind],
@@ -677,6 +678,7 @@ const en: Messages = {
       format: 'A text that is not a number was converted to a number.',
       recursion: 'Endless recursion: the function called itself so many times that the call stack filled up. Check the base case, the condition that stops the recursion.',
       name: 'The program used a name that was never created: check that it is spelled like the declaration and that the declaration comes first.',
+      arguments: 'The call sent more or fewer values than the function expects.',
       type: 'A value was used with the wrong type, like adding text to a number or calling something that is not a function.',
       other: 'The program stopped because of an error that nobody handled.',
     })[kind],

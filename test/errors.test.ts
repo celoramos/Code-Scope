@@ -46,6 +46,10 @@ describe('erros', () => {
     assert.equal(classifyError({ type: 'RangeError', message: 'Maximum call stack size exceeded' }), 'recursion');
     assert.equal(classifyError({ type: 'KeyError', message: "'x'" }), 'key');
     assert.equal(classifyError({ type: 'TypeError', message: 'x is not iterable' }), 'type');
+    assert.equal(classifyError({ type: 'TypeError', message: "soma() missing 1 required positional argument: 'b'" }), 'arguments');
+    assert.equal(classifyError({ type: 'TypeError', message: 'soma() takes 2 positional arguments but 3 were given' }), 'arguments');
+    assert.equal(classifyError({ type: 'ArgumentError', message: 'wrong number of arguments (given 1, expected 2)' }), 'arguments');
+    assert.equal(classifyError({ type: 'ArgumentCountError', message: 'Too few arguments to function soma(), 1 passed and exactly 2 expected' }), 'arguments');
     assert.equal(classifyError({ type: 'Weird', message: '' }), 'other');
   });
 
