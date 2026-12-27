@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { readAnimationSpeed, type AnimationSpeed } from './animationSpeed';
 import type { Limits } from './debug/dapCollector';
+import { chooseLanguage, LANGUAGE_SETTINGS } from './language';
 import type { FrameOptions } from './model/frame';
 import type { Language } from './model/messages';
 
@@ -33,13 +34,16 @@ export function readSettings(): Settings {
   };
 }
 
-/**
- * O painel fala a língua do VS Code: português para qualquer variante de
- * "pt", inglês para o resto. Trocar o idioma do VS Code recarrega a janela,
- * então basta ler uma vez por uso.
- */
+/** O idioma do painel e dos avisos: o de codeScope.language ou, no automático, o do editor e do computador. */
 export function uiLanguage(): Language {
-  return vscode.env.language.toLowerCase().startsWith('pt') ? 'pt' : 'en';
+  return chooseLanguage(vscode.workspace.getConfiguration('codeScope').get('language'), vscode.env.language, Intl.DateTimeFormat().resolvedOptions().locale);
+}
+
+/** Guarda o idioma escolhido no painel. Se o projeto tem o dele, a troca é nele: o do projeto vale mais. */
+export async function saveLanguage(language: Language) {
+  const config = vscode.workspace.getConfiguration('codeScope');
+  const target = config.inspect('language')?.workspaceValue === undefined ? vscode.ConfigurationTarget.Global : vscode.ConfigurationTarget.Workspace;
+  await config.update('language', LANGUAGE_SETTINGS[language], target);
 }
 
 function clamp(n: number, min: number, max: number): number {

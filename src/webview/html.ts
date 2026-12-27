@@ -17,6 +17,12 @@ export interface PanelHtmlOptions {
 const NEXT_ICON = '<svg class="icon-next" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5h2v5.8h3L8 12.8 4 8.3h3z" /></svg>';
 const PLAY_ICON = '<svg class="icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8z" /></svg>';
 
+/** Cada idioma com o nome que ele mesmo se dá: quem não lê o atual acha o seu. */
+const LANGUAGES: { id: Language; lang: string; name: string }[] = [
+  { id: 'pt', lang: 'pt-BR', name: 'Português' },
+  { id: 'en', lang: 'en', name: 'English' },
+];
+
 /** HTML do painel. Fica fora do provider para os testes montarem o painel sem o VS Code. */
 export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, language, idle }: PanelHtmlOptions): string {
   const { html: t, script } = PANEL_STRINGS[language];
@@ -221,7 +227,12 @@ export function panelHtml({ cspSource, cssUri: css, jsUri: js, nonce, present, l
         </form>
       </details>
     </footer>
-    <p class="feedback"><button id="feedback" class="link-button" type="button">${t.feedback}</button></p>
+    <footer class="panel-foot">
+      <p class="feedback"><button id="feedback" class="link-button" type="button">${t.feedback}</button></p>
+      <div id="language" class="language" role="group" aria-label="${t.language}">
+        ${LANGUAGES.map(({ id, lang, name }) => `<button class="language-option" type="button" lang="${lang}" data-language="${id}" aria-pressed="${id === language}">${name}</button>`).join('\n        ')}
+      </div>
+    </footer>
   </main>
   <script id="strings" type="application/json">${json({ ...script, ...(idle ? { idle } : {}) })}</script>
   <script id="glossary" type="application/json">${json(GLOSSARY[language])}</script>

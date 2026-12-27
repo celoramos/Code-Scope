@@ -43,6 +43,8 @@ export function viewerShell({ language, css, js }: Omit<ViewerPage, 'session'>):
   </section>
   <main id="app">`,
   );
+  // A página sai num idioma só: as frases do outro não estão nela.
+  html = swap(html, /\n *<div id="language"[\s\S]*?<\/div>/, '');
   html = swap(html, /(?<=<button id="open-session"[^>]*>[^<]*<\/button>)/, `\n      <p class="viewer-note">${t.note}</p>`);
   return swap(html, /<script nonce="" src=""><\/script>/, `${SESSION_MARK}<script>${script}</script>`);
 }

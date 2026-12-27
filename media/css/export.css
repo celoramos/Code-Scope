@@ -4,6 +4,6 @@
  * A imagem sai sem o que só serve para clicar. A classe entra antes de medir a altura, para não sobrar
  * um vão no lugar dos botões, e vai junto no HTML que vira imagem.
  */
-.is-exporting :is(.controls, .lesson, .ask, .tools, .toggle-button, .link-button, .predict-form, .predict-choice, .find, .feedback) {
+.is-exporting :is(.controls, .lesson, .ask, .tools, .toggle-button, .link-button, .predict-form, .predict-choice, .find, .feedback, .language) {
   display: none !important;
 }

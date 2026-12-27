@@ -37,6 +37,8 @@ export type HostRequest =
   | { kind: 'viewer' }
   /** Depois do palpite, o foco volta ao editor. */
   | { kind: 'focus-editor' }
+  /** A pessoa trocou o idioma no painel: "pt-br" ou "en". */
+  | { kind: 'language'; value: string }
   /** Arquivo em base64 para a IDE salvar: imagem, GIF, página ou sessão. */
   | { kind: 'save-file'; data: string; name: string; ext: string }
   /** Abre um endereço no navegador da pessoa. */

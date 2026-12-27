@@ -122,7 +122,7 @@ The timeline shows "Step 7 of 13", with a slider to jump to any step; reviewing 
 
 Saving, comparing and finding are under **More options**.
 
-The panel speaks English and Portuguese and follows the language of your editor.
+The panel, the explanations and the lessons are in English and Brazilian Portuguese. To switch, click **Português** or **English** at the bottom of the panel, at any moment, even in the middle of a run. Until you choose, it follows your editor. If the editor is in English and the computer is set to Portuguese, it starts in Portuguese.
 
 *Panel captures made with data from real debugger sessions (Java, JavaScript and Python), saved with the panel's own "Save image" button.*
 
@@ -198,6 +198,7 @@ The panel is a webview in plain HTML, CSS and JS, and its colors, fonts and bord
 
 | Setting | Default | What it does |
 |---|---|---|
+| `codeScope.language` | `auto` | Language of the panel, the explanations and the lessons: `auto`, `pt-br` or `en`. The panel has a button for it, at the bottom |
 | `codeScope.beginnerMode` | `true` | Shows the sentence explaining each step |
 | `codeScope.animationSpeed` | `normal` | `slow`, `normal`, `fast` or `off`. If the system asks for reduced motion, animations are off regardless |
 | `codeScope.maxElements` | `50` | How many positions of each array, list or matrix row are read |

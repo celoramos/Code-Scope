@@ -208,6 +208,39 @@ describe('Primeiro dia: só os botões do painel', () => {
     await waitFor('o fim da sessão', () => !vscode.debug.activeDebugSession || undefined);
   });
 
+  describe('o idioma troca pelo painel', () => {
+    const setting = () => vscode.workspace.getConfiguration('codeScope').get('language');
+    afterEach(() => vscode.workspace.getConfiguration('codeScope').update('language', 'en', vscode.ConfigurationTarget.Global));
+
+    it('com o programa parado: a mesma parada, nas palavras do outro idioma', async () => {
+      const run = await open('idioma.js', 'let a = 1;\nlet b = 2;\nconsole.log(a + b);\n');
+      let said = '';
+      const listener = run.cs.onPost((m) => m.type === 'render' && (said = m.frame.explanation.join(' ')));
+      run.cs.click({ type: 'next' });
+      await waitFor('o passo 2', () => /a was created/.test(said) || undefined);
+      run.cs.click({ type: 'language', language: 'pt' });
+      await waitFor('a frase em português', () => /a foi criada/.test(said) || undefined);
+      assert.equal(setting(), 'pt-br');
+      assert.equal(run.cs.snapshots().length, 2);
+      run.cs.click({ type: 'next' });
+      await waitFor('o passo 3, já em português', () => /b foi criada/.test(said) || undefined);
+      listener.dispose();
+      run.listener.dispose();
+      await vscode.debug.stopDebugging();
+    });
+
+    it('com um erro de digitação na tela: o cartão volta no outro idioma', async () => {
+      const p = await broken('idioma-erro.js', 'let x = 1;\nconsole.log("a", x;\n');
+      assert.match(p.sentences[0], /opened a \(/);
+      const cs = await api();
+      let again: BrokenView | undefined;
+      const listener = cs.onPost((m) => m.type === 'broken' && (again = m.problem));
+      cs.click({ type: 'language', language: 'pt' });
+      await waitFor('o cartão em português', () => (again && /abriu um \(/.test(again.sentences[0])) || undefined);
+      listener.dispose();
+    });
+  });
+
   it('Java com erro de sintaxe: mostra o erro em vez de tentar rodar', async function () {
     if (!has('vscjava.vscode-java-debug')) this.skip();
     const p = await broken('Falta.java', 'public class Falta {\n    public static void main(String[] args) {\n        int x = 1\n        System.out.println(x);\n    }\n}\n', (file) => vscode.languages.getDiagnostics(file).some((d) => d.severity === vscode.DiagnosticSeverity.Error));

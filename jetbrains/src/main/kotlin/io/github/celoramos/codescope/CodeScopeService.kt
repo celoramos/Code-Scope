@@ -108,6 +108,20 @@ class CodeScopeService(private val project: Project) : Disposable {
     /** Roda um script na página do painel (SelfTest). */
     fun runScript(js: String) = panel?.run(js)
 
+    /** O idioma mudou. A página nova começa sem passos: com o programa parado, ela recebe a parada de agora. */
+    fun reloadPanel() {
+        ApplicationManager.getApplication().invokeLater {
+            val p = panel ?: return@invokeLater
+            p.reload()
+            p.send(settingsEvent())
+            p.send(programEvent(FileEditorManager.getInstance(project).selectedFiles.firstOrNull()))
+            if (active != null) p.send(obj("type" to "session-start"))
+            if (dap != null) p.send(stoppedEvent("step"))
+        }
+    }
+
+    private fun stoppedEvent(reason: String) = obj("type" to "stopped", "threadId" to 1, "reason" to reason, "debugType" to "java")
+
     /** Configurações mudaram em Settings > Tools > Code Scope. */
     fun sendSettings() = send(settingsEvent())
 
@@ -135,7 +149,7 @@ class CodeScopeService(private val project: Project) : Disposable {
         queue.execute {
             val reason = runCatching { d.reason() }.getOrDefault("breakpoint")
             sendOutput(events)
-            send(obj("type" to "stopped", "threadId" to 1, "reason" to reason, "debugType" to "java"))
+            send(stoppedEvent(reason))
         }
         revealOnFirstStop()
     }
@@ -196,6 +210,11 @@ class CodeScopeService(private val project: Project) : Disposable {
             saved.getValue(PROGRESS)
         }
         "viewer" -> panel?.resource("viewer")
+        "language" -> {
+            CodeScopeSettings.current.language = req.get("value").asString
+            languageChanged()
+            null
+        }
         "focus-editor" -> {
             ApplicationManager.getApplication().invokeLater {
                 FileEditorManager.getInstance(project).selectedTextEditor?.contentComponent?.requestFocusInWindow()
@@ -333,8 +352,7 @@ private fun <T> MutableList<T>.splice(): List<T> = toList().also { clear() }
 
 /** O que aparece no lugar do painel quando a IDE roda sem o navegador embutido (JCEF). */
 private fun noBrowserMessage(): JComponent {
-    val pt = java.util.Locale.getDefault().language == "pt"
-    val text = if (pt) {
+    val text = if (inPortuguese()) {
         "<html>O Code Scope desenha o painel no navegador embutido da IDE (JCEF), que está desligado aqui.<br><br>" +
             "Ligue em Help &gt; Find Action &gt; <b>Choose Boot Java Runtime for the IDE</b>, escolhendo um runtime com JCEF, e reinicie a IDE.</html>"
     } else {

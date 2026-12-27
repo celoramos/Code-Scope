@@ -1,8 +1,11 @@
 import * as path from 'node:path';
 import Mocha from 'mocha';
+import * as vscode from 'vscode';
 
 /** Ponto de entrada que o VS Code de teste chama dentro do extension host. */
-export function run(): Promise<void> {
+export async function run(): Promise<void> {
+  // No automático, o idioma seria o do computador de quem roda: os testes esperam as frases em inglês.
+  await vscode.workspace.getConfiguration('codeScope').update('language', 'en', vscode.ConfigurationTarget.Global);
   // CODE_SCOPE_GREP roda só os testes cujo nome bate, por exemplo "JavaScript" ou "JavaScript|Python".
   const mocha = new Mocha({ ui: 'bdd', color: false, timeout: 300_000, grep: process.env.CODE_SCOPE_GREP ? new RegExp(process.env.CODE_SCOPE_GREP) : undefined });
   mocha.addFile(path.join(__dirname, 'python.itest.js'));

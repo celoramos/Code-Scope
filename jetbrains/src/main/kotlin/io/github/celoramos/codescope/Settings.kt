@@ -24,6 +24,7 @@ import javax.swing.JComponent
 @State(name = "CodeScope", storages = [Storage("codeScope.xml")])
 class CodeScopeSettings : PersistentStateComponent<CodeScopeSettings.Values> {
     class Values {
+        var language = "auto"
         var animationSpeed = "normal"
         var beginnerMode = true
         var maxElements = 50
@@ -42,10 +43,33 @@ class CodeScopeSettings : PersistentStateComponent<CodeScopeSettings.Values> {
     }
 }
 
+/**
+ * O idioma escolhido ou, no automático, o do computador. A mesma regra de src/language.ts: com o sistema em inglês
+ * e a região em português, português.
+ */
+fun inPortuguese(): Boolean {
+    fun portuguese(locale: Locale) = locale.language == "pt"
+    return when (CodeScopeSettings.current.language) {
+        "pt-br" -> true
+        "en" -> false
+        else -> portuguese(Locale.getDefault()) || (Locale.getDefault().language == "en" && portuguese(Locale.getDefault(Locale.Category.FORMAT)))
+    }
+}
+
+/** Os painéis abertos passam para o idioma novo. */
+fun languageChanged() {
+    for (project in ProjectManager.getInstance().openProjects) project.service<CodeScopeService>().reloadPanel()
+}
+
 class CodeScopeConfigurable : Configurable {
-    private val pt = Locale.getDefault().language == "pt"
-    private fun t(pt: String, en: String) = if (this.pt) pt else en
+    private fun t(pt: String, en: String) = if (inPortuguese()) pt else en
     private var ui: DialogPanel? = null
+    private val languages = listOf("auto", "pt-br", "en")
+    private fun languageLabel(l: String) = when (l) {
+        "pt-br" -> "Português (Brasil)"
+        "en" -> "English"
+        else -> t("Automático", "Automatic")
+    }
     private val speeds = listOf("slow", "normal", "fast", "off")
     private fun speedLabel(s: String) = when (s) {
         "slow" -> t("Lenta", "Slow")
@@ -59,6 +83,10 @@ class CodeScopeConfigurable : Configurable {
     override fun createComponent(): JComponent {
         val v = CodeScopeSettings.current
         val p = panel {
+            row(t("Idioma:", "Language:")) {
+                comboBox(languages, textListCellRenderer("") { languageLabel(it) })
+                    .bindItem({ v.language }, { v.language = it ?: "auto" })
+            }
             row(t("Velocidade das animações:", "Animation speed:")) {
                 // SimpleListCellRenderer.create sai da plataforma (forRemoval); este é o substituto indicado.
                 comboBox(speeds, textListCellRenderer("") { speedLabel(it) })
@@ -87,7 +115,9 @@ class CodeScopeConfigurable : Configurable {
     override fun isModified() = ui?.isModified() ?: false
 
     override fun apply() {
+        val before = inPortuguese()
         ui?.apply()
+        if (inPortuguese() != before) languageChanged()
         // Os painéis abertos pegam a mudança na hora.
         for (project in ProjectManager.getInstance().openProjects) project.service<CodeScopeService>().sendSettings()
     }

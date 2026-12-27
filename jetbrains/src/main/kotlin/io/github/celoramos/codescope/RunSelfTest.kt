@@ -130,6 +130,13 @@ internal fun checkRun(project: Project) {
         check(LessonAccess().isWritable(lesson)) { "a IDE não deixa editar ${lesson.path}" }
         panel.click("run")
         check(panel.stop(null).get("file").asString.endsWith(lesson.name)) { "a lição não rodou" }
+        // A troca de idioma carrega outra página: com o programa parado, a parada volta nas palavras do outro.
+        val other = if (inPortuguese()) "en" else "pt"
+        panel.eval("(document.querySelector('[data-language=$other]').click(), true)")
+        panel.stop(null)
+        panel.waitFor("o painel no outro idioma", "document.documentElement.lang.startsWith('$other') && !document.getElementById('toolbar').hidden")
+        check(inPortuguese() == (other == "pt")) { "a IDE não guardou o idioma: ${CodeScopeSettings.current.language}" }
+        CodeScopeSettings.current.language = "auto"
         panel.click("lesson-list")
         choose(project, 1)
         panel.waitFor("a segunda lição", "document.getElementById('lesson-title').textContent.includes('2')")

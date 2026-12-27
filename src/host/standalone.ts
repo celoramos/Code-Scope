@@ -22,6 +22,7 @@ import type { TrailProgress } from '../model/trail';
 import { readAnimationSpeed } from '../animationSpeed';
 import { FEEDBACK_URL, invalidSession, readError } from '../webview/strings';
 import { fillViewer } from '../webview/viewerSession';
+import { LANGUAGE_SETTINGS } from '../language';
 import { StopSequence } from '../core/stopSequence';
 import { request, type HostEvent, type RunAnswer } from './bridge';
 
@@ -131,7 +132,8 @@ async function run() {
   if (!problem) return;
   panel.starting = false;
   clearHistory();
-  panel.showBroken(problem);
+  const shown = problem;
+  panel.showBroken(() => shown);
 }
 
 async function explainAnswer(answer: RunAnswer, file: string): Promise<BrokenView | undefined> {
@@ -365,6 +367,10 @@ onPanelMessage((msg) => {
     case 'compare-close':
       compared = undefined;
       showCurrent();
+      break;
+    case 'language':
+      // A IDE guarda a escolha e abre a página do outro idioma.
+      void request({ kind: 'language', value: LANGUAGE_SETTINGS[msg.language] });
       break;
     case 'feedback':
       void request({ kind: 'open-url', url: FEEDBACK_URL });

@@ -10,11 +10,8 @@ import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.ui.Messages
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Locale
 
 /* Os comandos de Tools > Code Scope, que vêm da extensão do VS Code. */
-
-private fun inPortuguese() = Locale.getDefault().language == "pt"
 
 /** "Ver rodando" e "Primeiros passos": o painel abre e faz o resto, como nos botões dele. */
 abstract class PanelAction(private val command: String) : AnAction() {
