@@ -181,6 +181,7 @@ jobs:
           path: |
             out-test/linguagem-*.json
             out-test/trafego/
+            out-test/programas/
           if-no-files-found: ignore
 
   c-macos:

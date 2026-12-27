@@ -8,6 +8,7 @@ import { explainError } from '../../src/model/errors';
 import type { BrokenView } from '../../src/model/syntaxErrors';
 import { openProgram, waitFor, walk } from './buttons';
 import { api } from './helpers';
+import { recordTraffic } from './traffic';
 
 /*
  * O "Ver rodando" em PHP, Ruby, Rust, Dart e Lua, nos debuggers reais: um arquivo solto, sem breakpoint nem
@@ -180,6 +181,11 @@ describe('Outras linguagens: o botão Ver rodando', () => {
         if (missing && required.has(l.name)) assert.fail(`falta a extensão ${l.extension} ou a ferramenta ${l.tool}`);
         if (missing) this.skip();
       });
+
+      let record: vscode.Disposable | undefined;
+      let count = 0;
+      beforeEach(() => void (record = recordTraffic(`botao-${l.file}-${++count}`)));
+      afterEach(() => record?.dispose());
 
       after(() => {
         if (toolchain === undefined) delete process.env.RUSTUP_TOOLCHAIN;
