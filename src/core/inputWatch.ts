@@ -33,9 +33,10 @@ export class InputWatch {
     this.check(QUIET_MS);
   }
 
-  /** O programa escreveu: pode ser a pergunta. */
+  /** O programa escreveu: pode ser a pergunta, que numa máquina lenta chega depois de o campo abrir. */
   printed(): void {
-    if (this.moving && !this.asked) this.check(QUIET_MS);
+    if (this.asked) this.host.changed(true);
+    else if (this.moving) this.check(QUIET_MS);
   }
 
   typed(): void {

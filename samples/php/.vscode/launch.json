@@ -14,6 +14,9 @@
       "env": {
         "XDEBUG_MODE": "debug,develop",
         "XDEBUG_CONFIG": "client_port=${port}"
+      },
+      "xdebugSettings": {
+        "breakpoint_include_return_value": 0
       }
     }
   ]

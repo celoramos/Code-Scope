@@ -108,6 +108,16 @@ export interface DebugRun {
  * Grava em out-test/<dump>.json o que foi coletado, para inspeção.
  */
 export async function debugFile(run: DebugRun): Promise<Snapshot[]> {
+  try {
+    return await walkFile(run);
+  } catch (err) {
+    // A sessão que sobra passa os passos e os breakpoints dela para o teste seguinte, que falha sem ter culpa.
+    await stopAll().catch(() => undefined);
+    throw err;
+  }
+}
+
+async function walkFile(run: DebugRun): Promise<Snapshot[]> {
   const cs = await api();
   const uri = vscode.Uri.file(run.file);
   await vscode.window.showTextDocument(uri);
@@ -174,7 +184,6 @@ export async function debugFile(run: DebugRun): Promise<Snapshot[]> {
       if (!err.message.includes('Saída do debugger')) err.message += `\nSaída do debugger:\n${output.join('')}`;
       err.message += diagnosis();
     }
-    await stopAll();
     throw err;
   } finally {
     listeners.forEach((l) => l.dispose());

@@ -11,7 +11,7 @@ import * as vscode from 'vscode';
  * Nada que o usuário marcou é desligado.
  */
 
-import { uncaughtFilter, withFilter, type ExceptionFilter, type SetExceptionBreakpointsArgs } from './exceptionFilters';
+import { panicAtEntry, uncaughtFilter, withFilter, type ExceptionFilter, type SetExceptionBreakpointsArgs } from './exceptionFilters';
 
 interface DapMessage {
   type?: string;
@@ -32,7 +32,14 @@ export function registerPauseOnErrors(enabled: () => boolean, log?: vscode.LogOu
 
       const resend = () => {
         if (!enabled()) return;
-        const id = uncaughtFilter(filters);
+        const panic = panicAtEntry(fromVsCode, session.type, process.platform);
+        if (panic) {
+          sending = true;
+          // Sem esperar um pelo outro: os três chegam antes de o editor mandar o programa começar.
+          for (const [command, args] of panic) session.customRequest(command, args).then(undefined, (err) => log?.warn(`não consegui preparar a pausa no panic (${command}): ${String(err)}`));
+          return;
+        }
+        const id = uncaughtFilter(filters, session.type);
         const args = id ? withFilter(fromVsCode, id) : undefined;
         if (!args) return;
         sending = true;

@@ -10,7 +10,7 @@ import { loopsAt } from '../src/model/loops';
 import type { Language } from '../src/model/messages';
 import { VALUE_NAMES } from '../src/model/pointers';
 import type { HeapObject, Snapshot } from '../src/model/snapshot';
-import { sameStop, stopsAgain } from '../src/model/sameStop';
+import { sameError, sameStop, stillPanicking, stopsAgain } from '../src/model/sameStop';
 import { rubyAdapter } from '../src/debug/adapters';
 import { collectStep, toSource } from '../src/core/collectStep';
 import { fakeDebugger, seen, stepOf, type FakeProgram, type Raw } from './debuggerFalso';
@@ -474,6 +474,22 @@ describe('o debugger que para várias vezes na mesma linha', () => {
     assert.equal(sameStop(s(), s({ returned: { value: '1', pending: true } })), false);
     assert.equal(sameStop(s(), s({ exception: { type: 'E', message: '' } })), false);
     assert.equal(sameStop(undefined, s()), false);
+  });
+
+  it('PHP: o mesmo erro fatal para duas vezes; o de outra volta do laço é outro', () => {
+    const fails = (extra: Partial<Snapshot> = {}) => s({ exception: { type: 'DivisionByZeroError', message: 'Division by zero' }, ...extra });
+    assert.equal(sameError(fails(), fails()), true);
+    assert.equal(sameError(s(), fails()), false);
+    assert.equal(sameError(fails(), fails({ pointers: [{ name: 'i', value: 2 }] })), false);
+    // Depois do panic do Rust, o próximo passo ainda para dentro dele. Num catch_unwind, o programa segue em outra linha.
+    const rust = (more: Partial<Snapshot> = {}) => s({ file: '/p/ola.rs', ...more });
+    const panic = rust({ exception: { type: 'panic', message: 'x' } });
+    assert.equal(stillPanicking(panic, rust()), true);
+    assert.equal(stillPanicking(panic, rust({ line: 99 })), false);
+    assert.equal(stillPanicking(rust(), rust()), false);
+    assert.equal(stillPanicking(undefined, rust()), false);
+    assert.equal(stillPanicking({ ...panic, file: '/p/ola.cpp' }, rust({ file: '/p/ola.cpp' })), false);
+    assert.equal(sameError(s(), s()), false);
   });
 
   it('Ruby: só o return, o next e o break de dentro de um bloco param duas vezes', () => {

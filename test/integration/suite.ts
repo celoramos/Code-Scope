@@ -14,6 +14,7 @@ export function run(): Promise<void> {
   mocha.addFile(path.join(__dirname, 'linguagens.itest.js'));
   mocha.addFile(path.join(__dirname, 'samples.itest.js'));
   mocha.addFile(path.join(__dirname, 'primeiroDia.itest.js'));
+  mocha.addFile(path.join(__dirname, 'verRodando.itest.js'));
   mocha.addFile(path.join(__dirname, 'maven.itest.js'));
   mocha.addFile(path.join(__dirname, 'mesmoNome.itest.js'));
   mocha.addFile(path.join(__dirname, 'discover.itest.js'));

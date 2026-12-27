@@ -99,7 +99,7 @@ export const rubyBraced = once((source) =>
       if (top) top.caught = true;
       out.push(`} ${text} {`);
     };
-    const statement = (raw: string) => {
+    const statement = (raw: string): void => {
       const [, lead, s, tail] = /^(\s*)(.*?)(\s*)$/s.exec(raw) as RegExpExecArray;
       const [, before = '', body = s] = VALUE.exec(s) ?? [];
       const head = lead + before;
@@ -131,7 +131,9 @@ export const rubyBraced = once((source) =>
         case 'elsif':
           return void out.push(`${head}} else if (${rest}) {`);
         case 'else':
-          return void out.push(`${head}} else {`);
+          out.push(`${head}} else {`);
+          // else if x: outro if, dentro do else, com o end dele.
+          return rest ? statement(` ${rest}`) : undefined;
         case 'rescue':
           return clause(`catch (${rest})`);
         case 'ensure':

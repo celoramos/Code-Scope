@@ -237,7 +237,7 @@ export class ProgramPanel {
     if (!last) return false;
     if (readsInput(last.code, last.file)) return true;
     // A pergunta pode estar dentro de uma função que o passo rodou inteira.
-    return this.output.question !== undefined && this.fileAsks(last.file);
+    return this.output.leftOpen && this.fileAsks(last.file);
   }
 
   private fileAsks(file: string): boolean {

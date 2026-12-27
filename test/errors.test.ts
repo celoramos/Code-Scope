@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { readExceptionInfo, uncaughtFilter, withFilter } from '../src/debug/exceptionFilters';
+import { readErrorText, readExceptionInfo, uncaughtFilter, withFilter } from '../src/debug/exceptionFilters';
 import { classifyError, explainError } from '../src/model/errors';
 import { evalIndex, indexAccesses } from '../src/model/indexExpr';
 import type { Snapshot } from '../src/model/snapshot';
@@ -81,6 +81,50 @@ describe('erros', () => {
 
   it('sem exceção, sem cartão', () => {
     assert.equal(explainError(notas, 'pt'), undefined);
+  });
+});
+
+describe('o erro escrito pelo debugger ou pelo programa', () => {
+  const cases: [string, string, { type: string; message: string } | undefined][] = [
+    ['Dart, posição', 'RangeError (RangeError (length): Invalid value: Not in inclusive range 0..1: 5)', { type: 'RangeError', message: 'Invalid value: Not in inclusive range 0..1: 5' }],
+    ['Dart, conversão', 'FormatException (FormatException: Invalid radix-10 number (at character 1)\nabc\n^\n)', { type: 'FormatException', message: 'Invalid radix-10 number (at character 1)' }],
+    ['Dart, nome interno', '_Exception (Exception: sem saldo)', { type: 'Exception', message: 'sem saldo' }],
+    ['Dart, mensagem sem o tipo', 'StateError (Bad state: No element)', { type: 'StateError', message: 'Bad state: No element' }],
+    ['Ruby', "#<NoMethodError: undefined method 'upcase' for nil>", { type: 'NoMethodError', message: "undefined method 'upcase' for nil" }],
+    ['Ruby, classe num módulo e texto entre aspas', '#<Banco::SemSaldo:"faltam\\n5 reais">', { type: 'SemSaldo', message: 'faltam 5 reais' }],
+    ['Ruby, sem mensagem', '#<StopIteration: StopIteration>', { type: 'StopIteration', message: '' }],
+    ['Rust', "\nthread 'main' (4242) panicked at src/main.rs:4:20:\nindex out of bounds: the len is 2 but the index is 2\nnote: run with `RUST_BACKTRACE=1`\n", { type: 'panic', message: 'index out of bounds: the len is 2 but the index is 2' }],
+    ['Rust antigo', "thread 'main' panicked at 'explicit panic', src/main.rs:4:5\nnote: x", { type: 'panic', message: 'explicit panic' }],
+    ['outra coisa', 'aviso: demorou', undefined],
+    ['nada', '', undefined],
+  ];
+  for (const [name, text, expected] of cases) it(name, () => assert.deepEqual(readErrorText(text), expected));
+
+  it('dois erros no mesmo texto: vale o último', () => {
+    assert.equal(readErrorText("thread 'a' panicked at a.rs:1:1:\num\nthread 'main' panicked at a.rs:2:1:\ndois\n")?.message, 'dois');
+  });
+
+  it('Lua: com o caminho curto, a mensagem vem com o arquivo e a linha na frente', () => {
+    const nil = "attempt to index a nil value (local 'pessoa')";
+    for (const file of ['/tmp/aula 1/ola.lua', 'C:\\aula\\ola.lua', '...sers/ana/aula.de.lua/ola.lua']) assert.deepEqual(readExceptionInfo({ exceptionId: `${file}:2: ${nil}` }), { type: nil, message: '' });
+    assert.deepEqual(readExceptionInfo({ exceptionId: nil }), { type: nil, message: '' });
+  });
+
+  it('Lua: o ponto da frase não corta a mensagem', () => {
+    assert.deepEqual(readExceptionInfo({ exceptionId: '/p/ola.lua:5: Saldo insuficiente. Deposite antes.' }), { type: 'Saldo insuficiente. Deposite antes.', message: '' });
+  });
+
+  it('PHP: o tipo de verdade está dentro do "Uncaught"', () => {
+    assert.deepEqual(readExceptionInfo({ exceptionId: 'Fatal error', description: 'Uncaught DivisionByZeroError: Division by zero in C:\\p\\erro.php:4\nStack trace:\n#0 {main}\n  thrown' }), {
+      type: 'DivisionByZeroError',
+      message: 'Division by zero',
+    });
+  });
+
+  it('PHP: só para no erro que ninguém tratou', () => {
+    const php = ['Notice', 'Warning', 'Error', 'Exception', '*'].map((filter) => ({ filter }));
+    // As aspas são do protocolo do Xdebug: sem elas, o espaço quebra o pedido.
+    assert.equal(uncaughtFilter(php, 'php'), '"Fatal error"');
   });
 });
 

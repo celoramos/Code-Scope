@@ -37,6 +37,7 @@ interface Assignment {
 /** older é a parada antes de prev: a linha pode ter terminado uma chamada que o aluno acompanhou por dentro. */
 export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefined, language: Language): string | undefined {
   const m = MESSAGES[language];
+  if (prev.makes) return m.ranFunction(prev.makes);
   const python = /\.pyw?$/i.test(next.file);
   const code = commandOf(prev, next.file);
   const ruby = /\.rb$/i.test(next.file);

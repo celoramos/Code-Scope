@@ -1,3 +1,4 @@
+import { rubyBraced } from './braced';
 import type { Language } from './messages';
 
 /*
@@ -5,7 +6,7 @@ import type { Language } from './messages';
  * closed") vira o que a pessoa precisa fazer. Sem analisador próprio: na dúvida, a frase não chuta.
  */
 
-export type SyntaxLanguage = 'python' | 'javascript' | 'java';
+export type SyntaxLanguage = 'python' | 'javascript' | 'java' | 'php' | 'ruby' | 'rust' | 'dart' | 'lua';
 
 export interface SyntaxProblem {
   file: string;
@@ -69,7 +70,7 @@ export interface Words {
   text: string;
   extra(close: string): string;
   colon: string;
-  elif: string;
+  elif(language: string, word: string): string;
   elseIf: string;
   body(word: string | undefined, line: string): string;
   indentExtra: string;
@@ -93,13 +94,25 @@ export interface Words {
   redeclared(name: string, language: SyntaxLanguage): string;
   constValue: string;
   semicolon: string;
-  unknownName(name: string): string;
+  /** create: a linha que cria a variável, na linguagem dela. */
+  unknownName(name: string, create?: string): string;
   wrongType(from: string, to: string): string;
   noValue(name: string): string;
   missingImport(name: string, from: string): string;
   unknownType(name: string, meant?: string): string;
   unknownMethod(name: string, type: string): string;
   missingReturn(type: string): string;
+  /** O bloco de Ruby que não tem o end. */
+  needsEnd(line: number): string;
+  missingWord(word: string): string;
+  /** "x += 1", que o Lua não tem. */
+  longhand(name: string, op: string): string;
+  /** A variável do Rust que não aceita outro valor. */
+  mutable(name: string): string;
+  noMainTitle: string;
+  noMain(example: string): string;
+  /** O compilador do Rust explica bem, em inglês. */
+  compiler: string;
   other: string;
 }
 
@@ -121,7 +134,7 @@ const pt: Words = {
   text: 'O texto começou com aspas e não foi fechado. Termine o texto com as mesmas aspas.',
   extra: (close) => `Está sobrando um ${close}: ele não fecha nada que esteja aberto. Apague-o ou veja se faltou abrir antes.`,
   colon: 'Falta o : no fim da linha. Em Python, if, else, for, while e def terminam com dois-pontos.',
-  elif: 'Em Python, "else if" se escreve elif.',
+  elif: (language, word) => `Em ${language}, "else if" se escreve ${word}.`,
   elseIf: 'O else sozinho não faz pergunta. Para perguntar de novo, escreva else if ( ... ).',
   body: (word, line) => `Depois d${word ? `o ${word} d` : ''}a linha ${line}, a linha de baixo precisa começar com 4 espaços: é assim que o Python sabe o que está dentro.`,
   indentExtra: 'Esta linha começa mais para dentro do que devia. Apague os espaços do começo.',
@@ -145,13 +158,20 @@ const pt: Words = {
   redeclared: (name, language) => `A variável ${name} já foi criada antes. Para trocar o valor dela, escreva ${name} = ... sem o ${language === 'java' ? 'tipo na frente' : 'let'}.`,
   constValue: 'Uma const precisa de um valor já na criação: const x = 10. Se o valor vem depois, use let.',
   semicolon: 'Falta o ; no fim da linha.',
-  unknownName: (name) => `${name} não existe aqui. Confira se o nome está escrito igual ao da criação, ou crie a variável antes: int ${name} = 0;`,
+  unknownName: (name, create = `int ${name} = 0;`) => `${name} não existe aqui. Confira se o nome está escrito igual ao da criação, ou crie a variável antes: ${create}`,
   wrongType: (from, to) => `A variável guarda ${to}, e o valor é ${from}. Troque o tipo da variável ou o valor.`,
   noValue: (name) => `${name} ainda não recebeu nenhum valor. Coloque um valor nela antes de usar.`,
   missingImport: (name, from) => `Para usar ${name}, falta a linha import ${from}.${name}; no começo do arquivo.`,
   unknownType: (name, meant) => `${name} não existe aqui. ${meant ? `Você quis dizer ${meant}?` : 'Confira se o nome está escrito certo, com as maiúsculas no lugar.'}`,
   unknownMethod: (name, type) => `${name} não existe em ${type}. Confira o nome, as maiúsculas e os valores entre parênteses.`,
   missingReturn: (type) => `Esta função promete devolver ${type}, mas falta o return em algum caminho dela.`,
+  needsEnd: (line) => `A linha ${line} abriu um bloco que não foi fechado. Coloque a palavra end depois da última linha de dentro dele.`,
+  missingWord: (word) => `Falta a palavra ${word}.`,
+  longhand: (name, op) => `O Lua não tem ${op}=. Escreva ${name} = ${name} ${op} ...`,
+  mutable: (name) => `Em Rust, a variável só muda de valor se for criada com mut: let mut ${name} = ...`,
+  noMainTitle: 'O programa não começou: falta a função main.',
+  noMain: (example) => `O programa começa pela função main, e este arquivo não tem uma. Coloque o código dentro dela: ${example}`,
+  compiler: 'O Rust não aceitou esta linha. A mensagem abaixo diz o motivo, e a parte que começa com help costuma dizer como corrigir.',
   other: 'O computador não entendeu esta linha. Compare com uma parecida que funciona: parênteses, aspas e sinais.',
 };
 
@@ -173,7 +193,7 @@ const en: Words = {
   text: 'The text starts with a quote and never ends. Close the text with the same quote.',
   extra: (close) => `There is one ${close} too many: it does not close anything that is open. Delete it, or check whether you forgot to open one before.`,
   colon: 'The : at the end of the line is missing. In Python, if, else, for, while and def end with a colon.',
-  elif: 'In Python, "else if" is written elif.',
+  elif: (language, word) => `In ${language}, "else if" is written ${word}.`,
   elseIf: 'An else on its own does not ask anything. To ask again, write else if ( ... ).',
   body: (word, line) => `After the ${word ? `${word} on ` : ''}line ${line}, the line below has to start with 4 spaces: that is how Python knows what is inside.`,
   indentExtra: 'This line starts further in than it should. Delete the spaces at the start.',
@@ -197,23 +217,29 @@ const en: Words = {
   redeclared: (name, language) => `The variable ${name} was already created. To change its value, write ${name} = ... without the ${language === 'java' ? 'type in front' : 'let'}.`,
   constValue: 'A const needs a value when it is created: const x = 10. If the value comes later, use let.',
   semicolon: 'The ; at the end of the line is missing.',
-  unknownName: (name) => `${name} does not exist here. Check that the name is spelled the same as when it was created, or create the variable first: int ${name} = 0;`,
+  unknownName: (name, create = `int ${name} = 0;`) => `${name} does not exist here. Check that the name is spelled the same as when it was created, or create the variable first: ${create}`,
   wrongType: (from, to) => `The variable holds ${to}, and the value is ${from}. Change the type of the variable or the value.`,
   noValue: (name) => `${name} has no value yet. Give it a value before using it.`,
   missingImport: (name, from) => `To use ${name}, add the line import ${from}.${name}; at the start of the file.`,
   unknownType: (name, meant) => `${name} does not exist here. ${meant ? `Did you mean ${meant}?` : 'Check the spelling and the capital letters.'}`,
   unknownMethod: (name, type) => `${name} does not exist in ${type}. Check the name, the capital letters and the values in parentheses.`,
   missingReturn: (type) => `This function promises to return ${type}, but a return is missing on some path.`,
+  needsEnd: (line) => `Line ${line} opened a block that was never closed. Add the word end after the last line inside it.`,
+  missingWord: (word) => `The word ${word} is missing.`,
+  longhand: (name, op) => `Lua has no ${op}=. Write ${name} = ${name} ${op} ...`,
+  mutable: (name) => `In Rust, a variable can only change its value if it is created with mut: let mut ${name} = ...`,
+  noMainTitle: 'The program did not start: the main function is missing.',
+  noMain: (example) => `The program starts at the main function, and this file does not have one. Put the code inside it: ${example}`,
+  compiler: 'Rust did not accept this line. The message below says why, and the part that starts with help usually says how to fix it.',
   other: 'The computer did not understand this line. Compare it with a similar one that works: parentheses, quotes and signs.',
 };
 
 export const WORDS: Record<Language, Words> = { pt, en };
 
 const CLOSE: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
-const KEYWORDS: Record<SyntaxLanguage, string[]> = {
+const KEYWORDS = {
   python: ['if', 'elif', 'else', 'for', 'while', 'def', 'class', 'return', 'import', 'from', 'try', 'except', 'with', 'in', 'is', 'and', 'or', 'not', 'pass', 'break', 'continue', 'lambda', 'global', 'del', 'None', 'True', 'False'],
   javascript: ['if', 'else', 'for', 'while', 'function', 'class', 'return', 'new', 'switch', 'case', 'default', 'break', 'continue', 'try', 'catch', 'const', 'var', 'do', 'in', 'this', 'typeof', 'delete', 'null', 'true', 'false'],
-  java: [],
 };
 /** Palavras que abrem um bloco em Python: "whille True:" quis dizer uma delas. */
 const PY_BLOCKS = ['if', 'elif', 'else', 'for', 'while', 'def', 'class', 'try', 'except', 'with'];
@@ -223,7 +249,8 @@ export const JAVA_UTIL = ['Scanner', 'ArrayList', 'List', 'HashMap', 'Map', 'Has
 export const JAVA_KNOWN = ['String', 'System', 'Integer', 'Double', 'Boolean', 'Math', 'boolean', 'double', 'int', ...JAVA_UTIL];
 
 /** Texto e comentário fora: um ( dentro de aspas não abre nada. */
-const bare = (line: string, python: boolean) => line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""').replace(python ? /#.*$/ : /\/\/.*$/, '');
+const bare = (line: string, language: SyntaxLanguage) => line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""').replace(COMMENT[language] ?? /\/\/.*$/, '');
+const COMMENT: Partial<Record<SyntaxLanguage, RegExp>> = { python: /#.*$/, ruby: /#.*$/, php: /(?:#|\/\/).*$/, lua: /--.*$/ };
 
 interface Opening {
   ch: string;
@@ -231,15 +258,40 @@ interface Opening {
 }
 
 /** O que as linhas abriram e não fecharam, do mais antigo ao mais novo. */
-function stillOpen(lines: readonly string[], python: boolean): Opening[] {
+function stillOpen(lines: readonly string[], language: SyntaxLanguage): Opening[] {
   const open: Opening[] = [];
   lines.forEach((text, k) => {
-    for (const ch of bare(text, python)) {
+    for (const ch of bare(text, language)) {
       if (CLOSE[ch]) open.push({ ch, line: k + 1 });
       else if (')]}'.includes(ch) && CLOSE[open.at(-1)?.ch ?? ''] === ch) open.pop();
     }
   });
   return open;
+}
+
+const ELSE_IF = /^\s*else\s+if\b/;
+const indentOf = (text = '') => text.search(/\S/);
+
+/** A linha do bloco de Ruby que ficou sem o end. O que o recuo mostra vale mais que a ordem dos end. */
+function withoutEnd(lines: readonly string[]): number | undefined {
+  const open: number[] = [];
+  for (const [k, text] of rubyBraced(lines.join('\n')).split('\n').entries())
+    // O else e o rescue continuam o bloco que já estava aberto.
+    for (const part of bare(text, 'javascript').match(/\}\s*(?:else|catch|finally)\b[^{}]*\{|[{}]/g) ?? []) {
+      if (part === '{') open.push(k + 1);
+      if (part !== '}') continue;
+      const mine = open.map((line) => indentOf(lines[line - 1])).lastIndexOf(indentOf(lines[k]));
+      const inside = mine < 0 ? undefined : open[mine + 1];
+      if (inside && indentOf(lines[inside - 1]) > indentOf(lines[k])) return inside;
+      open.pop();
+    }
+  return open[0];
+}
+
+/** "else if" abre outro bloco dentro do else, e quem escreve assim fecha um só. */
+function splitElse(lines: readonly string[], opened: number): number {
+  const found = lines.findIndex((text, k) => k >= opened && ELSE_IF.test(text) && indentOf(text) === indentOf(lines[opened - 1]));
+  return found < 0 ? opened : found + 1;
 }
 
 /** Uma letra trocada, a mais ou a menos. */
@@ -258,7 +310,7 @@ function pythonHint(message: string, code: string, w: Words): string | undefined
   if (closed) return w.unclosed(closed, CLOSE[closed]);
   const body = /^expected an indented block after (?:'(\w+)' statement|.*?) on line (\d+)/.exec(message);
   if (body) return w.body(body[1], body[2]);
-  if (/^else\s+if\b/.test(code)) return w.elif;
+  if (ELSE_IF.test(code)) return w.elif('Python', 'elif');
   if (/^expected ':'/.test(message)) return w.colon;
   if (/^unexpected indent/.test(message)) return w.indentExtra;
   if (/^unindent does not match/.test(message)) return w.indentMismatch;
@@ -277,7 +329,7 @@ function pythonHint(message: string, code: string, w: Words): string | undefined
   const odd = /^invalid (?:non-printable )?character '(.)'/u.exec(message)?.[1];
   if (odd) return /[“”‘’«»]/.test(odd) ? w.curlyQuotes : w.strangeCharacter(odd);
   // Daqui para baixo a mensagem é só "invalid syntax": o que dá para saber está na linha.
-  const text = bare(code, true).trim();
+  const text = bare(code, 'python').trim();
   const reserved = /^(\w+)\s*=(?!=)/.exec(text)?.[1];
   if (reserved && KEYWORDS.python.includes(reserved)) return w.reserved(reserved);
   if (/\{$/.test(text)) return w.braces;
@@ -297,11 +349,8 @@ export function spaced(text: string, before: string, join: (a: string, b: string
 }
 
 function nodeHint(message: string, code: string, lines: readonly string[], line: number, w: Words): string | undefined {
-  const text = bare(code, false).trim();
-  if (/^Unexpected end of input/.test(message)) {
-    const open = stillOpen(lines, false).at(-1);
-    return open && w.endOpen(open.line, open.ch, CLOSE[open.ch]);
-  }
+  const text = bare(code, 'javascript').trim();
+  if (/^Unexpected end of input/.test(message)) return leftOpen(lines, 'javascript', w);
   const twice = /^Identifier '(.+)' has already been declared/.exec(message)?.[1];
   if (twice) return w.redeclared(twice, 'javascript');
   if (/^Missing initializer in const/.test(message)) return w.constValue;
@@ -317,12 +366,134 @@ function nodeHint(message: string, code: string, lines: readonly string[], line:
   const token = /^Unexpected token '(.+)'/.exec(message)?.[1];
   if (token && KEYWORDS.javascript.includes(token) && new RegExp(`(?:let|const|var)\\s+${token}\\b`).test(text)) return w.reserved(token);
   if (/^\}?\s*else\b(?!\s*(?:if\b|\{)).*\{$/.test(text)) return w.elseIf;
-  // O sinal que o Node estranhou vem depois do que ficou aberto na mesma linha.
-  const open = token ? stillOpen([text.slice(0, token === '{' ? text.lastIndexOf('{') : undefined)], false).at(-1) : undefined;
+  return token ? strangeSign(token, text, lines, line, 'javascript', w) : undefined;
+}
+
+/** O que ficou aberto até o fim do arquivo. */
+function leftOpen(lines: readonly string[], language: SyntaxLanguage, w: Words): string | undefined {
+  const open = stillOpen(lines, language).at(-1);
+  return open && w.endOpen(open.line, open.ch, CLOSE[open.ch]);
+}
+
+/** O sinal que a linguagem estranhou vem depois do que ficou aberto na mesma linha, ou fecha o que ninguém abriu. */
+function strangeSign(token: string, text: string, lines: readonly string[], line: number, language: SyntaxLanguage, w: Words): string | undefined {
+  const open = stillOpen([text.slice(0, token === '{' ? text.lastIndexOf('{') : undefined)], language).at(-1);
   if (open && open.ch !== '{') return w.unclosed(open.ch, CLOSE[open.ch]);
-  if (token && ')]}'.includes(token) && stillOpen(lines.slice(0, line), false).length === 0) return w.extra(token);
+  return ')]}'.includes(token) && stillOpen(lines.slice(0, line), language).length === 0 ? w.extra(token) : undefined;
+}
+
+/** O número da última linha que serve. */
+function lastLine(lines: readonly string[], fits: (text: string) => boolean): number | undefined {
+  for (let k = lines.length; k > 0; k--) if (fits(lines[k - 1])) return k;
   return undefined;
 }
+
+/** A última linha em que sobrou uma aspa sem par. */
+function openText(lines: readonly string[], language: SyntaxLanguage): number | undefined {
+  return lastLine(lines, (text) => /["']/.test(bare(text, language).replace(/""/g, '')));
+}
+
+const PHP_TOKEN = /unexpected (?:\w+ )*["'](.+?)["'](?:,|$)/;
+
+/** O PHP estranha o começo de uma linha quando a de cima acabou sem o ; */
+function endsWithoutSemicolon(message: string, lines: readonly string[], line: number): boolean {
+  const token = PHP_TOKEN.exec(message)?.[1];
+  const next = lines.slice(line).find((text) => text.trim() !== '');
+  return token !== undefined && next !== undefined && next.trim().startsWith(token) && /[^;{}:,([\s]\s*$/.test(bare(lines[line - 1] ?? '', 'php')) && !/^\s*<\?php\s*$/.test(lines[line - 1] ?? '');
+}
+
+/** A linha a corrigir: PHP, Ruby, Rust e Lua às vezes só estranham a seguinte, ou o fim do arquivo. */
+export function placed(p: SyntaxProblem, lines: readonly string[]): SyntaxProblem {
+  const at = placeOf(p, lines);
+  return at === undefined ? p : { ...p, line: at };
+}
+
+function placeOf({ language, message, line }: SyntaxProblem, lines: readonly string[]): number | undefined {
+  if (language === 'lua') {
+    const opened = Number(/to close '.+?' at line (\d+)/.exec(message)?.[1]);
+    return opened ? splitElse(lines, opened) : undefined;
+  }
+  if (language === 'ruby') {
+    if (/^unterminated string/.test(message)) return openText(lines, language);
+    const opened = RUBY_NO_END.test(message) ? withoutEnd(lines) : undefined;
+    if (opened) return splitElse(lines, opened);
+    return RUBY_UNCLOSED.test(message) ? stillOpen(lines, language).at(-1)?.line : undefined;
+  }
+  if (language === 'rust') return /unclosed delimiter/.test(message) ? stillOpen(lines, language).at(-1)?.line : undefined;
+  if (language !== 'php') return undefined;
+  if (/unexpected end of file/.test(message)) return openText(lines, language) ?? stillOpen(lines, language).at(-1)?.line;
+  const before = lastLine(lines.slice(0, line - 1), (text) => text.trim() !== '');
+  return before !== undefined && endsWithoutSemicolon(message, lines, before) ? before : undefined;
+}
+
+function phpHint(message: string, code: string, lines: readonly string[], line: number, w: Words): string | undefined {
+  const opened = /^Unclosed '(.)'/.exec(message)?.[1];
+  if (opened) return w.endOpen(line, opened, CLOSE[opened]);
+  const extra = /^Unmatched '(.)'/.exec(message)?.[1];
+  if (extra) return w.extra(extra);
+  if (/unexpected end of file/.test(message)) return openText(lines, 'php') ? w.text : leftOpen(lines, 'php', w);
+  if (endsWithoutSemicolon(message, lines, line)) return w.semicolon;
+  const token = PHP_TOKEN.exec(message)?.[1];
+  return token ? strangeSign(token, bare(code, 'php').trim(), lines, line, 'php', w) : undefined;
+}
+
+/** Do 3.4 em diante e até o 3.3. Só o 4.0 marca a linha que abriu; os outros marcam o fim do arquivo. */
+const RUBY_NO_END = /^expected (?:an `end`|a block beginning with `do`)|unexpected \S+, expecting .?end\b(?!-)/;
+const RUBY_UNCLOSED = /^expected (?:a matching|a `[)\]}]` to close|a block beginning with `\{`|an expression for the array element)|expecting '[)\]}]'/;
+
+function rubyHint(message: string, lines: readonly string[], line: number, w: Words): string | undefined {
+  if (RUBY_NO_END.test(message)) {
+    if (ELSE_IF.test(lines[line - 1] ?? '')) return w.elif('Ruby', 'elsif');
+    return withoutEnd(lines) ? w.needsEnd(line) : w.endMissing('end');
+  }
+  if (RUBY_UNCLOSED.test(message)) return leftOpen(lines, 'ruby', w);
+  if (/^unterminated string/.test(message)) return w.text;
+  const extra = /unexpected [`']([)\]}]|end)'/.exec(message)?.[1];
+  return extra && w.extra(extra);
+}
+
+function rustHint(message: string, lines: readonly string[], w: Words): string {
+  if (/^expected (?:`;`|one of `\.`, `;`)/.test(message)) return w.semicolon;
+  if (/unclosed delimiter/.test(message)) return leftOpen(lines, 'rust', w) ?? w.compiler;
+  const extra = /^unexpected closing delimiter: `(.)`/.exec(message)?.[1];
+  if (extra) return w.extra(extra);
+  if (/^unterminated double quote string/.test(message)) return w.text;
+  const fixed = /^cannot (?:assign twice to immutable variable|borrow) `(\w+)`(?!.*behind)(?:$| as mutable, as it is not declared as mutable)/m.exec(message)?.[1];
+  if (fixed) return w.mutable(fixed);
+  const unknown = /^cannot find value `(.+?)` in this scope/.exec(message)?.[1];
+  return unknown ? w.unknownName(unknown, `let ${unknown} = 0;`) : w.compiler;
+}
+
+function dartHint(message: string, line: number, w: Words): string | undefined {
+  const missing = /^Expected (?:to find )?'(.)'/.exec(message)?.[1];
+  if (missing === ';') return w.semicolon;
+  if (missing === ')' || missing === ']') return w.unclosed(missing === ')' ? '(' : '[', missing);
+  if (missing === '}') return w.endMissing('}');
+  const opened = /^Can't find '(.)' to match '(.)'/.exec(message);
+  if (opened) return w.endOpen(line, opened[2], opened[1]);
+  if (/^(?:Unterminated string literal|String starting with)/.test(message)) return w.text;
+  const unknown = /^Undefined name '(.+?)'/.exec(message)?.[1];
+  if (unknown) return w.unknownName(unknown, `var ${unknown} = 0;`);
+  const types = /^A value of type '(.+?)' can't be assigned to a variable of type '(.+?)'/.exec(message);
+  return types ? w.wrongType(types[1], types[2]) : undefined;
+}
+
+function luaHint(message: string, code: string, line: number, w: Words): string | undefined {
+  if (/^unfinished string/.test(message)) return w.text;
+  const missing = /^'(.+?)' expected/.exec(message)?.[1] ?? '';
+  const opened = /to close '([([{])'/.exec(message)?.[1];
+  if (opened) return w.endOpen(line, opened, CLOSE[opened]);
+  if (missing === 'end' && ELSE_IF.test(code)) return w.elif('Lua', 'elseif');
+  if (missing === 'end') return /to close/.test(message) ? w.needsEnd(line) : w.endMissing('end');
+  if (/^(?:then|do|until|in)$/.test(missing)) return w.missingWord(missing);
+  if (missing === ')' || missing === ']') return w.unclosed(missing === ')' ? '(' : '[', missing);
+  const step = /^([\p{L}_][\p{L}\p{N}_.]*)\s*([-+*/])=/u.exec(bare(code, 'lua').trim());
+  return step ? w.longhand(step[1], step[2]) : undefined;
+}
+
+const MAIN: Partial<Record<SyntaxLanguage, string>> = { rust: 'fn main() { ... }', dart: 'void main() { ... }' };
+/** O Rust e o Dart dizem que falta a main cada um do seu jeito. */
+const noMain = (p: SyntaxProblem) => (/^`main` function not found|must have a 'main' function/.test(p.message) ? MAIN[p.language] : undefined);
 
 function javaHint(message: string, w: Words): string | undefined {
   const insert = /insert "(.+?)" to complete/.exec(message)?.[1];
@@ -349,17 +520,31 @@ function javaHint(message: string, w: Words): string | undefined {
 /** O editor também sublinha o que não impede de rodar (um package fora do lugar): só vale o que se sabe explicar. */
 export const stopsJava = (message: string): boolean => /^Syntax error/.test(message) || javaHint(message, en) !== undefined;
 
+const HINTS: Record<SyntaxLanguage, (p: SyntaxProblem, code: string, lines: readonly string[], w: Words) => string | undefined> = {
+  python: (p, code, _lines, w) => pythonHint(p.message, code, w),
+  javascript: (p, code, lines, w) => nodeHint(p.message, code, lines, p.line, w),
+  java: (p, _code, _lines, w) => javaHint(p.message, w),
+  php: (p, code, lines, w) => phpHint(p.message, code, lines, p.line, w),
+  ruby: (p, _code, lines, w) => rubyHint(p.message, lines, p.line, w),
+  rust: (p, _code, lines, w) => rustHint(p.message, lines, w),
+  dart: (p, _code, _lines, w) => dartHint(p.message, p.line, w),
+  lua: (p, code, _lines, w) => luaHint(p.message, code, p.line, w),
+};
+
 export function explainSyntax(p: SyntaxProblem, lines: readonly string[], language: Language): BrokenView {
   const w = WORDS[language];
+  const raw = `${p.type}: ${p.message}`;
+  const main = noMain(p);
+  if (main) return { file: p.file, line: p.line, title: w.noMainTitle, sentences: [w.noMain(main)], raw };
   const code = (lines[p.line - 1] ?? '').trim();
-  const hint = p.language === 'python' ? pythonHint(p.message, code, w) : p.language === 'java' ? javaHint(p.message, w) : nodeHint(p.message, code, lines, p.line, w);
+  const hint = HINTS[p.language](p, code, lines, w);
   return {
     file: p.file,
     line: p.line,
     ...(code ? { code } : {}),
     title: w.title(p.line),
     sentences: [hint ?? w.other],
-    raw: `${p.type}: ${p.message}`,
+    raw,
   };
 }
 

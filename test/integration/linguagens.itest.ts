@@ -86,6 +86,7 @@ const LANGUAGES: Language[] = [
       runtimeExecutable: find('php'),
       runtimeArgs: ['-dxdebug.start_with_request=yes'],
       env: { XDEBUG_MODE: 'debug,develop', XDEBUG_CONFIG: 'client_port=${port}' },
+      xdebugSettings: { breakpoint_include_return_value: 0 },
     }),
   },
   {

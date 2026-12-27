@@ -24,7 +24,7 @@ It works with Java, JavaScript, TypeScript, Python, C#, C, C++, Go, PHP, Ruby, R
 
 If you have never programmed, start here, with nothing to set up:
 
-- **Watch it run:** opens your Python, JavaScript or Java file already stopped at the first line. No breakpoint and no `launch.json` needed.
+- **Watch it run:** opens your Python, JavaScript, Java, PHP, Ruby, Rust, Dart or Lua file already stopped at the first line. No breakpoint and no `launch.json` needed.
 - **Next line and Run slowly:** the program moves from the panel itself, one line per click, or on its own, with time to read each step.
 - **First steps:** ten short lessons, from writing on the screen to your first function. Each one has a challenge that the panel checks, and your progress is saved.
 - **Variables as boxes:** the name on top, the value inside and the type below (whole number, text, true or false).
@@ -144,7 +144,7 @@ Each language has an adapter that translates its debugger's values for the panel
 | Dart | [Dart extension](https://marketplace.visualstudio.com/items?itemName=Dart-Code.dart-code) and Dart or Flutter | `List`, `Map`, `Set`, matrices, stack, queue, objects, linked lists, trees | tested with the real debugger |
 | Lua | [Lua Debug](https://marketplace.visualstudio.com/items?itemName=actboy168.lua-debug) | tables as a list, a dictionary or an object, matrices, stack, queue, linked lists, trees | tested with the real debugger (Lua 5.4) |
 
-PHP, Ruby, Rust, Dart and Lua do not have the **Watch it run** button yet: set a breakpoint and press F5. There is a ready program for each, with its `launch.json`, in [`samples/`](samples).
+The **Watch it run** button works in Python, JavaScript, Java, PHP, Ruby, Rust, Dart and Lua. In the others, set a breakpoint and press F5. For PHP, Ruby, Rust, Dart and Lua there is also a ready program, with its `launch.json`, in [`samples/`](samples).
 
 With any other VS Code debugger the panel still opens and shows numbers, text and simple lists, with no guarantee: nobody has tested it.
 
@@ -166,7 +166,7 @@ code --install-extension code-scope.code-scope
 
 **Never programmed?** Click the Code Scope icon in the sidebar, then **Start the first steps**. The first lesson opens ready to run. Python and Java must be installed along with the language's extension (see [Languages](#languages)); JavaScript only needs Node.js.
 
-**Already have a file?** Open the Python, JavaScript or Java file and click **Watch it run** in the panel.
+**Already have a file?** Open it in the editor and click **Watch it run** in the panel. It works with Python, JavaScript, Java, PHP, Ruby, Rust, Dart and Lua.
 
 **Another language, a project or a bigger program:**
 

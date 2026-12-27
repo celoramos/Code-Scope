@@ -16,6 +16,12 @@ const READERS: [files: RegExp, call: RegExp, toNumber?: string][] = [
   [/\.java$/i, /\.next(?:Line|Int|Double|Float|Long|Boolean|Short|Byte)?\s*\(\s*\)|\.readLine\s*\(\s*\)|\bIO\.readln\s*\(/, 'Integer.parseInt(...)'],
   [/\.(?:c|h|cc|cpp|cxx|hpp)$/i, /\b(?:scanf|gets|getchar|getline)\s*\(|\bfgets\s*\(.*\bstdin\b|\bcin\s*>>/],
   [/\.cs$/i, /\bConsole\.Read(?:Line|Key)?\s*\(/, 'int.Parse(...)'],
+  [/\.php$/i, /\b(?:fgets|fgetc|fscanf|stream_get_line)\s*\(\s*STDIN\b|(?<![\w>:$])readline\s*\(/, 'intval(...)'],
+  // Sem ponto antes: arquivo.gets lê do arquivo.
+  [/\.rb$/i, /(?<![\w.@$])gets\b|(?:\$stdin|STDIN)\.(?:gets|readline|getc)\b/, '.to_i'],
+  [/\.rs$/i, /\.read_line\s*\(/, '.trim().parse()'],
+  [/\.dart$/i, /\bstdin\.read(?:LineSync|ByteSync)\s*\(/, 'int.parse(...)'],
+  [/\.lua$/i, /\bio\.(?:read\b|stdin:read\b|lines\s*\(\s*\))/, 'tonumber(...)'],
   [/\.go$/i, /\bfmt\.(?:F?scan|F?Scan|Scan)(?:ln|f)?\s*\(/, 'strconv.Atoi(...)'],
 ];
 
@@ -23,7 +29,7 @@ const readerOf = (file: string) => READERS.find(([files]) => files.test(file));
 
 export function readsInput(code: string | undefined, file: string): boolean {
   const reader = readerOf(file);
-  return Boolean(code && reader?.[1].test(plainCode(code, PYTHON.test(file))));
+  return Boolean(code && reader?.[1].test(plainCode(code, PYTHON.test(file), file)));
 }
 
 /** Um número digitado que virou texto: a conta seguinte junta em vez de somar, ou dá erro. */

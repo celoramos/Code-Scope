@@ -1,4 +1,6 @@
 import * as assert from 'node:assert/strict';
+import { DEFAULT_FRAME_OPTIONS, makeFrame } from '../src/model/frame';
+import { History } from '../src/model/history';
 import { seen, snapshotOf, type FakeProgram, type Paging, type Raw } from './debuggerFalso';
 
 /*
@@ -97,6 +99,24 @@ describe('Lua (formatos do lua-debug real)', () => {
       ['<module>', true, undefined],
       ['soma', undefined, ['v']],
     ]);
+  });
+
+  it('local function para no end, e é ali que ela passa a existir', async () => {
+    const source = 'local function dobro(n)\n  return n * 2\nend\nlocal triplo = function(n)\n  return n * 3\nend\nfunction soma(a, b)\n  return a + b\nend\nprint(dobro(4))\n';
+    const said = async (from: FakeProgram, to: FakeProgram) => {
+      const h = new History();
+      for (const stop of [from, to]) h.push(await snapshotOf(stop));
+      const step = h.current();
+      return step && makeFrame(step, DEFAULT_FRAME_OPTIONS).explanation;
+    };
+    const created = (name: string) => [`A função ${name} foi criada. O código dela só roda quando alguém a chamar.`];
+    assert.deepEqual(await said(lua(source, 3, []), lua(source, 6, [])), created('dobro'));
+    assert.deepEqual(await said(lua(source, 6, []), lua(source, 9, [])), created('triplo'));
+    // A global para de novo na linha do nome dela, e quem conta é aquela parada.
+    assert.deepEqual(await said(lua(source, 9, []), lua(source, 7, [])), ['Nada mudou neste passo.']);
+    // Dentro da função, o end é o fim dela.
+    const inside = (line: number) => lua(source, line, [], { frames: [{ name: 'dobro', line }, { name: '(main)', line: 10 }], scopes: { Parameter: [int('n', 4)], Local: [], Upvalue: [env] }, below: [{ Local: [], Upvalue: [env] }] });
+    assert.doesNotMatch((await said(inside(3), lua(source, 10, [])))?.join(' ') ?? '', /foi criada/);
   });
 
   it('objeto feito com setmetatable tem a classe do método que ele alcança', async () => {
