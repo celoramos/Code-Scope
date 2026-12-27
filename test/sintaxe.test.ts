@@ -63,6 +63,10 @@ describe('erro de sintaxe: dizer o que falta', () => {
     ['x = 5\nif x > 3 {\n  print(x)\n}', 2, 'invalid syntax', /não usa chaves/i],
     ['nome completo = 1', 1, 'invalid syntax', /não pode ter espaço.*nome_completo/i],
     ['x = 1\ny = x++', 2, 'invalid syntax', /x = x \+ 1/],
+    ['if idade > 18 && tem_carteira:', 1, 'invalid syntax', /use and.*&&/i],
+    ['if idade > 18 || tem_carteira:', 1, 'invalid syntax', /use or.*\|\|/i],
+    ['if !pronto:', 1, 'invalid syntax', /use not.*!/i],
+    ['mensagem = "a && b"', 1, 'invalid syntax', /não entendeu/i],
     ['class = 3', 1, 'invalid syntax', /class já é uma palavra da linguagem/i],
     ['x = 3 +', 1, 'invalid syntax', /não entendeu/i],
   ];

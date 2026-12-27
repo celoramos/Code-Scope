@@ -79,6 +79,7 @@ export interface Words {
   assignLeft: string;
   print: string;
   comma: string;
+  logicOperator(op: string): string;
   outsideFunction: string;
   outsideLoop(word: string): string;
   numberName: string;
@@ -131,6 +132,7 @@ const pt: Words = {
   assignLeft: 'À esquerda do = vai o nome da variável que recebe o valor. Para comparar, use ==.',
   print: 'O print precisa de parênteses: print("oi").',
   comma: 'Parece que falta uma vírgula entre dois valores.',
+  logicOperator: (op) => op === '&&' ? 'Em Python, use and no lugar de &&.' : op === '||' ? 'Em Python, use or no lugar de ||.' : 'Em Python, use not no lugar de !.',
   outsideFunction: 'O return só funciona dentro de uma função. Confira os espaços no começo da linha.',
   outsideLoop: (word) => `O ${word} só funciona dentro de um laço (for ou while). Confira os espaços no começo da linha.`,
   numberName: 'O nome de uma variável não pode começar com número. Comece com uma letra.',
@@ -183,6 +185,7 @@ const en: Words = {
   assignLeft: 'On the left of the = goes the name of the variable that gets the value. To compare, use ==.',
   print: 'print needs parentheses: print("hi").',
   comma: 'It looks like a comma is missing between two values.',
+  logicOperator: (op) => op === '&&' ? 'In Python, use and instead of &&.' : op === '||' ? 'In Python, use or instead of ||.' : 'In Python, use not instead of !.',
   outsideFunction: 'return only works inside a function. Check the spaces at the start of the line.',
   outsideLoop: (word) => `${word} only works inside a loop (for or while). Check the spaces at the start of the line.`,
   numberName: 'A variable name cannot start with a number. Start it with a letter.',
@@ -270,6 +273,8 @@ function pythonHint(message: string, code: string, w: Words): string | undefined
   if (extra) return w.extra(extra);
   if (/^Missing parentheses in call to 'print'/.test(message)) return w.print;
   if (/forgot a comma/.test(message)) return w.comma;
+  const logic = /&&|\|\||!(?!=)/.exec(bare(code, true));
+  if (logic) return w.logicOperator(logic[0]);
   if (/^'return' outside function/.test(message)) return w.outsideFunction;
   const loop = /^'?(break|continue)'? (?:outside loop|not properly in loop)/.exec(message)?.[1];
   if (loop) return w.outsideLoop(loop);
