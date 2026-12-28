@@ -46,7 +46,24 @@ describe('erros', () => {
     assert.equal(classifyError({ type: 'RangeError', message: 'Maximum call stack size exceeded' }), 'recursion');
     assert.equal(classifyError({ type: 'KeyError', message: "'x'" }), 'key');
     assert.equal(classifyError({ type: 'TypeError', message: 'x is not iterable' }), 'type');
+    assert.equal(classifyError({ type: 'TypeError', message: 'Assignment to constant variable.' }), 'constant');
     assert.equal(classifyError({ type: 'Weird', message: '' }), 'other');
+  });
+
+  it('JavaScript: mudar uma const explica const e let, nos dois idiomas', () => {
+    const total: Snapshot = {
+      file: 'total.js',
+      line: 2,
+      code: 'total = 1;',
+      arrays: [],
+      pointers: [{ name: 'total', value: 0 }],
+      exception: { type: 'TypeError', message: 'Assignment to constant variable.' },
+    };
+    for (const language of ['pt', 'en'] as const) {
+      const [sentence] = explainError(total, language)?.sentences ?? [];
+      assert.match(sentence ?? '', /const.*let/);
+      assert.doesNotMatch(sentence ?? '', /tipo errado|wrong type/);
+    }
   });
 
   it('índice fora do limite: diz a posição pedida, as que existem e onde olhar', () => {
