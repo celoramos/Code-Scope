@@ -28,11 +28,13 @@ tsconfig.json
 .mocharc.json
 .gitignore
 .gitattributes
-CONTRIBUTING.md
-CODE_OF_CONDUCT.md
+# Dos textos da raiz, só estes vão na extensão. Os outros são de quem desenvolve, e um rascunho pode estar ali.
+*.md
+!README.md
+!README.pt-br.md
+!CHANGELOG.md
 eslint.config.mjs
 media/src/**
 scripts/**
 media/css/**
-CONTRIBUTING.pt-br.md
 jetbrains/**
