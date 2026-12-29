@@ -1,5 +1,6 @@
-import type { DapScope, DapVariable } from '../dap';
-import { asInteger, bigIntegerText, numericIndex, type LanguageAdapter, type VariableShape } from './adapter';
+import type { DapScope, DapStackFrame, DapVariable } from '../dap';
+import { asInteger, asLibrary, bigIntegerText, numericIndex, type LanguageAdapter, type VariableShape } from './adapter';
+import { onDisk } from '../../core/programPhase';
 import { cConstants } from '../../model/constants';
 import { cGlobals } from '../../model/outer';
 
@@ -75,10 +76,24 @@ function isOpaqueVector(v: DapVariable): boolean {
   return VECTOR.test((v.type ?? '').trim()) && !COUNT.test(v.value);
 }
 
+/** O código do C++ no GCC, no Clang e no Visual Studio. Uma pasta do aluno chamada "C++" não é um deles. */
+const STDLIB = /[\\/]include[\\/](?:[\w.-]+[\\/])?c\+\+[\\/]|[\\/]libstdc\+\+-v3[\\/]|[\\/]VC[\\/]Tools[\\/]MSVC[\\/]/i;
+
+/** Embaixo do main está o que o sistema roda antes dele. */
+function frames(all: DapStackFrame[]): DapStackFrame[] {
+  const main = all.map((f) => /(?:^|!)main(?![\w:])/.test(f.name)).lastIndexOf(true);
+  const calls = all.slice(0, main < 0 ? undefined : main + 1);
+  // A função já compilada (qsort) vem sem arquivo ou, no Ubuntu, com "./stdlib/msort.c".
+  const own = (f: DapStackFrame) => onDisk(f.source?.path) && !STDLIB.test(f.source?.path ?? '');
+  // Sem nenhum caminho completo, não dá para saber qual é a do aluno.
+  return calls.some(own) ? calls.map((f) => (own(f) ? f : asLibrary(f))) : calls;
+}
+
 export const cAdapter: LanguageAdapter = {
   id: 'c',
   label: 'C/C++',
   debugTypes: ['cppdbg', 'cppvsdbg'],
+  frames,
   extensions: ['.c', '.h', '.cpp', '.cc', '.cxx', '.hpp', '.hh'],
 
   localScopes(scopes: DapScope[]) {

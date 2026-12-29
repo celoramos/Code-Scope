@@ -55,7 +55,7 @@ export function buildCallTree(past: readonly Snapshot[]): CallTree | undefined {
   // A pilha do primeiro passo vira o tronco da árvore; as chamadas fundas, que o painel só conta, entram sem nome.
   const stack: CallNode[] = [
     ...Array.from({ length: first.callsBelow?.total ?? 0 }, () => node('', [])),
-    ...(first.calls ?? []).map((c) => (c.program ? node('', []) : node(c.kind ? 'ƒ' : c.name, ownVars(c), c.fn))),
+    ...(first.calls ?? []).filter((c) => !c.library).map((c) => (c.program ? node('', []) : node(c.kind ? 'ƒ' : c.name, ownVars(c), c.fn))),
   ];
   /** Chamadas pausadas num yield ou num await: a mesma volta para a pilha depois. */
   const paused: CallNode[] = [];
@@ -63,7 +63,8 @@ export function buildCallTree(past: readonly Snapshot[]): CallTree | undefined {
   const root = stack[0];
 
   for (let k = past.indexOf(first) + 1; k < past.length; k++) {
-    for (const c of callChanges(past[k - 1], past[k])) {
+    // A biblioteca que chama a função de volta (forEach) entra e sai da pilha a cada item: a recursão é só a do aluno.
+    for (const c of callChanges(past[k - 1], past[k]).filter((x) => !x.library)) {
       if (c.kind === 'return') {
         const done = stack.pop();
         if (!done) continue;

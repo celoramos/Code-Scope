@@ -28,6 +28,8 @@
 - Programa que abre outro processo (`multiprocessing` no Python, `child_process` ou um worker no Node): os passos sumiam quando o outro processo começava, e o painel dizia que o programa tinha acabado quando ele terminava. Agora os passos ficam, e o painel só acaba com o programa.
 - Python: o que esse outro processo escrevia aparecia duas vezes na tela do programa.
 - Programa com threads, goroutines, workers ou outro processo, com o debugger parando em mais de um lado: o painel comparava um lado com o outro e contava uma história falsa, como "o arquivo terminou de rodar" e "quem chamou fica esperando ela terminar". Agora cada passo se compara só com os da mesma thread, e uma frase avisa quando a parada é de outra. No IntelliJ também.
+- Função sua que a biblioteca chama (a do `forEach`, a comparação do `sort` ou do `qsort`, a do `emit`, o arquivo do `require`): o painel dizia que quem chamou tinha terminado e que depois começava de novo, ou enchia a pilha com funções da biblioteca. Agora quem chamou fica na pilha, esperando. Vale para JavaScript, Java, C#, Go, C, C++, Dart e Lua, e no IntelliJ também.
+- Go: passar do fim do `main` não mostra mais o código do próprio Go.
 - F10 logo na primeira parada, com o painel ainda abrindo: aparecia que um passo tinha ficado de fora, sem ter ficado.
 - Apertando F10 depressa, o painel não pede mais ao debugger as variáveis dos passos que já passaram.
 - Quando o debugger demora mais de dez segundos para responder, o painel avisa. Antes, ficava parado sem dizer nada.

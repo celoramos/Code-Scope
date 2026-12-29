@@ -1,4 +1,5 @@
-import { asInteger, numericIndex, type CollectionRole, type LanguageAdapter, type VariableShape } from './adapter';
+import type { DapStackFrame } from '../dap';
+import { asInteger, asLibrary, numericIndex, type CollectionRole, type LanguageAdapter, type VariableShape } from './adapter';
 import { NAME_START } from '../../model/names';
 import { goGlobals } from '../../model/outer';
 
@@ -45,11 +46,20 @@ export function goValue(value: string): string {
     .replace(/^\[\].*? len: \d+, cap: \d+, (\[.*\])$/s, '$1');
 }
 
+/** Toda goroutine começa no runtime, e o caminho dele diz onde está a biblioteca do Go. O pacote main é sempre do aluno. */
+function frames(all: DapStackFrame[]): DapStackFrame[] {
+  const runtime = all.find((f) => f.name.startsWith('runtime.'))?.source?.path;
+  const std = /^(.*[\\/])runtime[\\/][^\\/]+$/.exec(runtime ?? '')?.[1];
+  const library = (file: string) => (std !== undefined && file.startsWith(std)) || /[\\/]pkg[\\/]mod[\\/]/.test(file);
+  return all.map((f) => (!f.name.startsWith('main.') && library(f.source?.path ?? '') ? asLibrary(f) : f));
+}
+
 export const goAdapter: LanguageAdapter = {
   id: 'go',
   label: 'Go',
   debugTypes: ['go'],
   extensions: ['.go'],
+  frames,
 
   localScopes(scopes) {
     const locals = scopes.filter((s) => /^(locals?|arguments)$/i.test(s.name));

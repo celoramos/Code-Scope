@@ -1,6 +1,7 @@
 import type { DapScope, DapVariable } from '../dap';
 import {
   asInteger,
+  asLibrary,
   bigIntegerText,
   methodsCalledOn,
   numericIndex,
@@ -211,11 +212,19 @@ export function collectionRole(source: string, name: string): CollectionRole | u
   return undefined;
 }
 
+/**
+ * O código do JDK e dos .jar: "jdt://..." no VS Code, ".../src.zip!/java.base/..." no IntelliJ. O "subtle" do IntelliJ
+ * não serve: vale também para o rascunho fora do projeto.
+ */
+const LIBRARY = /^$|^jdt:|\.(?:jar|zip)!\/|!\/(?:java|jdk)\./;
+
 export const javaAdapter: LanguageAdapter = {
   id: 'java',
   label: 'Java',
   debugTypes: ['java'],
   extensions: ['.java'],
+  // A classe que a JVM cria para a lambda não tem linha.
+  frames: (frames) => frames.map((f) => (f.line < 1 || LIBRARY.test(f.source?.path ?? '') ? asLibrary(f) : f)),
 
   localScopes(scopes) {
     const s = pickLocalScope(scopes);

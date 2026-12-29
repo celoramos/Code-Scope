@@ -22,10 +22,11 @@ export type CallChange =
       fn?: string;
       /** O que começou a rodar, quando não é uma função com nome. */
       what?: CallKind | 'module';
-      /** A função não começou agora: tinha pausado num yield ou num await. */
+      /** A função não começou agora: tinha pausado num yield ou num await, ou é da biblioteca e esperava a do aluno. */
       resumed?: true;
       /** Outra chamada da função que acabou de sair do mesmo lugar da pilha (o callback do map, item por item). */
       again?: true;
+      library?: true;
       vars: Scalar[];
     }
   | {
@@ -41,6 +42,7 @@ export type CallChange =
       owner?: string;
       /** A função não terminou: pausou num yield ou num await. */
       paused?: 'yield' | 'await';
+      library?: true;
     };
 
 type Entered = Extract<CallChange, { kind: 'call' }>;
@@ -112,8 +114,8 @@ export function callChanges(prev: Snapshot | undefined, next: Snapshot): CallCha
   // Primeiro quem saiu, do topo para baixo; depois quem entrou, de baixo para o topo.
   for (let k = lengthA - 1; k >= common; k--) {
     const f = a(k);
-    // Quem chamou pode ter terminado junto: no lugar dele na pilha já está outra função.
-    const to = citable(k - 1 < common ? (b(k - 1) ?? a(k - 1)) : a(k - 1));
+    // Quem chamou pode ter terminado junto: no lugar dele na pilha já está outra função. Se foi a biblioteca, é ela que continua.
+    const to = citable(k === common && !f?.library && b(k)?.library ? b(lengthB - 1) : k - 1 < common ? (b(k - 1) ?? a(k - 1)) : a(k - 1));
     const value = f ? returnedValue(prev, next, f.name, k === lengthA - 1, k === common) : undefined;
     const pause = f && k === lengthA - 1 && value === undefined && !f.program ? PAUSE.exec(prev.code ?? '')?.[1] : undefined;
     changes.push({
@@ -125,8 +127,10 @@ export function callChanges(prev: Snapshot | undefined, next: Snapshot): CallCha
       ...(f ? what(f) : {}),
       ...(f?.owner ? { owner: f.owner } : {}),
       ...(pause ? { paused: pause as 'yield' | 'await' } : {}),
+      ...(f?.library ? { library: true as const } : {}),
     });
   }
+  const ownLeft = changes.some((c) => !c.library);
   for (let k = common; k < lengthB; k++) {
     const f = b(k);
     if (!f) {
@@ -148,11 +152,21 @@ export function callChanges(prev: Snapshot | undefined, next: Snapshot): CallCha
       ...(f.owner ? { owner: f.owner } : {}),
       ...(f.fn && !f.program ? { fn: f.fn } : {}),
       ...what(f),
-      ...(f.resumed ? { resumed: true as const } : {}),
+      ...(f.resumed || (f.library && ownLeft) ? { resumed: true as const } : {}),
       ...(again ? { again: true as const } : {}),
+      ...(f.library ? { library: true as const } : {}),
     });
   }
   return changes;
+}
+
+/**
+ * O que contar ao aluno. A biblioteca só está na pilha quando o programa para dentro dela: ao chamar a função do
+ * aluno ela não terminou, e na volta ela já estava rodando.
+ */
+export function toldCalls(changes: CallChange[]): CallChange[] {
+  const ownEntered = changes.some((c) => c.kind === 'call' && !c.library);
+  return changes.filter((c) => !c.library || !(c.kind === 'call' ? c.resumed : ownEntered));
 }
 
 /**

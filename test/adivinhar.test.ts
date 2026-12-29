@@ -55,6 +55,14 @@ describe('voltas de um laço', () => {
     assert.deepEqual(loopsAt([header(inside), snap(3, inside), snap(30, main)]).ended, [{ line: 2, rounds: 1 }]);
   });
 
+  it('o laço da biblioteca continua aberto enquanto roda a função do aluno que ele chamou', () => {
+    const calls = (...names: string[]) => ({ calls: names.map((name) => ({ name, line: 1, vars: [], ...(/^(sort|insertion)$/.test(name) ? { library: true as const } : {}) })) });
+    const inside = calls('main', 'sort', 'insertion');
+    const round = [header(inside), snap(3, inside), snap(20, calls('main', 'antes'))];
+    const past = [...round, ...round, header(inside), snap(5, calls('main', 'sort'))];
+    assert.deepEqual(past.flatMap((_, k) => loopsAt(past.slice(0, k + 1)).ended), [{ line: 2, rounds: 2 }]);
+  });
+
   it('com paradas puladas, não inventa a conta', () => {
     assert.deepEqual(loopsAt([...round, snap(5, { jumped: true })]).ended, []);
     assert.deepEqual(loopsAt([...round, header({ skipped: 2 }), snap(5)]).ended, []);

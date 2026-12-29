@@ -1,5 +1,5 @@
-import type { DapScope, DapVariable } from '../dap';
-import { asInteger, bigIntegerText, numericIndex, type LanguageAdapter, type MapEntry, type VariableShape } from './adapter';
+import type { DapScope, DapStackFrame, DapVariable } from '../dap';
+import { asInteger, asLibrary, bigIntegerText, numericIndex, type LanguageAdapter, type MapEntry, type VariableShape } from './adapter';
 import { staticFields } from '../../model/outer';
 
 /*
@@ -39,11 +39,18 @@ function simpleType(type: string): string {
   return type.replace(/<.*$/, '').split(/[.+]/).pop() ?? type;
 }
 
+/**
+ * "[External Code]", sem arquivo e com o nome traduzido, junta os quadros da biblioteca. Quem espera num await vem
+ * depois, como "[Async] Exemplos.dll!Programa.Main()", e não está rodando agora.
+ */
+const frames = (all: DapStackFrame[]): DapStackFrame[] => all.map((f) => (!f.source?.path ? asLibrary(f) : f.name.startsWith('[') ? { ...f, presentationHint: 'label' } : f));
+
 export const csharpAdapter: LanguageAdapter = {
   id: 'csharp',
   label: 'C#',
   debugTypes: ['coreclr', 'clr'],
   extensions: ['.cs'],
+  frames,
 
   localScopes(scopes: DapScope[]) {
     const locals = scopes.filter((s) => /^locals?$/i.test(s.name));

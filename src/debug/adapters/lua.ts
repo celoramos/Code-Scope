@@ -2,7 +2,7 @@ import type { DapVariable } from '../dap';
 import { luaBraced } from '../../model/braced';
 import { isSafe } from '../../model/condition';
 import { NAME_END, NAME_START } from '../../model/names';
-import { asInteger, IDENT, type CollectionRole, type VariableShape } from './adapter';
+import { asInteger, asLibrary, IDENT, type CollectionRole, type VariableShape } from './adapter';
 import { cut, translatedAdapter, type Ask, type Reader, type Translated } from './translated';
 
 /*
@@ -116,7 +116,9 @@ export const luaAdapter = translatedAdapter(
     truthy: (e) => `not not (${e})`,
     // conta:sacar(5) roda código do aluno, mesmo quando o nome parece o de uma função que só lê.
     readsOnly: (part) => !new RegExp(`:\\s*${IDENT}\\s*\\(`, 'u').test(part) && isSafe(part, PURE),
-    frames: (frames) => frames.map((f) => ({ ...f, name: f.name === '(main)' ? '<module>' : /^\(|^\?$/.test(f.name) ? '<lambda>' : f.name })),
+    // Função escrita em C (table.sort) vem como "label", sem arquivo.
+    frames: (frames) =>
+      frames.map((f) => (f.presentationHint === 'label' ? asLibrary(f) : { ...f, name: f.name === '(main)' ? '<module>' : /^\(|^\?$/.test(f.name) ? '<lambda>' : f.name })),
     identityExpr: (a, b) => `rawequal(${a}, ${b})`,
     collectionRole: luaRole,
     // idade['Ana'] = 20, idade[nome] = 20 e cor.nome = 'azul': a tabela vazia vai ser um dicionário.

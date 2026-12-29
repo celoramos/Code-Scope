@@ -197,7 +197,10 @@ export interface LanguageAdapter {
    * que o texto do valor não basta (translated.ts). lines: o texto do arquivo parado.
    */
   translate?(session: Session, lines: readonly string[]): Session;
-  /** Quadros da pilha com o nome que as outras linguagens usam: "{main}" do PHP vira "<module>". */
+  /**
+   * Quadros da pilha com o nome que as outras linguagens usam ("{main}" do PHP vira "<module>") e com os da
+   * biblioteca marcados (asLibrary), quando o debugger não marca.
+   */
   frames?(frames: DapStackFrame[]): DapStackFrame[];
   /** O que separa o enum da constante no código: Cor.AZUL (o padrão) ou Cor::Azul. */
   enumSeparator?: string;
@@ -224,6 +227,9 @@ export interface LanguageAdapter {
   /** Objeto que é só a embalagem de uma lista (queue.Queue): os campos em que ela pode estar e o que ela é. */
   heldList?(v: DapVariable): { fields: string[]; role: 'queue' | 'stack' | 'heap' } | undefined;
 }
+
+/** Quadro de uma biblioteca, e não do programa do aluno, marcado como o js-debug e o Dart já mandam. */
+export const asLibrary = (f: DapStackFrame): DapStackFrame => ({ ...f, source: { ...f.source, presentationHint: 'deemphasize' } });
 
 export interface MapEntry {
   key: string;

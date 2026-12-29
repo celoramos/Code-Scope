@@ -1,6 +1,6 @@
 import type { DapVariable } from '../dap';
 import { IDENT, NAME_END, NAME_START } from '../../model/names';
-import { asInteger, methodsCalledOn, numericIndex, type CollectionRole, type LanguageAdapter, type VariableShape } from './adapter';
+import { asInteger, asLibrary, methodsCalledOn, numericIndex, type CollectionRole, type LanguageAdapter, type VariableShape } from './adapter';
 import { heldList, isCallable, isGroup, isOwnName, opaqueText } from './pythonValues';
 
 /*
@@ -83,6 +83,8 @@ export const pythonAdapter: LanguageAdapter = {
   label: 'Python',
   debugTypes: ['debugpy', 'python'],
   extensions: ['.py'],
+  // A biblioteca só aparece com "justMyCode": false.
+  frames: (frames) => frames.map((f) => (f.presentationHint === 'subtle' ? asLibrary(f) : f)),
 
   normalize: (vars) =>
     vars.map((v) => (v.type === 'str' || !(v.value.includes('<') || v.name.includes('<')) ? v : { ...v, name: v.name.startsWith("'") ? v.name : cleanCallables(v.name), value: cleanCallables(v.value) })),

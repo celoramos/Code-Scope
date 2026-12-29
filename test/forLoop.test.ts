@@ -18,6 +18,8 @@ interface Stop {
   fn?: string;
   below?: { name: string; line: number }[];
   reason?: string;
+  /** Onde está a função do topo, quando não é no arquivo do aluno. */
+  file?: string;
   /** Houve paradas que o painel não leu antes desta. */
   missed?: boolean;
 }
@@ -31,7 +33,7 @@ async function run(type: string, file: string, code: string, stops: Stop[], lang
     const session: Session = {
       async customRequest(command: string, args?: any) {
         if (command === 'stackTrace') {
-          const frames = [{ name: stop.fn ?? 'main', line: stop.line, column: stop.column }, ...(stop.below ?? [])];
+          const frames = [{ name: stop.fn ?? 'main', line: stop.line, column: stop.column, source: { path: stop.file ?? file } }, ...(stop.below ?? [])];
           return { stackFrames: frames.map((f, i) => ({ id: i + 1, source: { path: file }, ...f })) };
         }
         if (command === 'scopes') return { scopes: [{ name: 'Local', variablesReference: args.frameId === 1 ? 1 : 0 }] };
@@ -171,6 +173,13 @@ describe('a condição do for é testada depois do começo e do passo', () => {
     const code = 'x();\nfor (int i = 0; i < 4; i++) {\n  y();\n}\nint n() {\n  w();\n}\n';
     const inside: Stop = { line: 6, fn: 'n', below: [{ name: 'main', line: 2 }] };
     assert.equal(await condition('java', '/A.java', code, [inside, { line: 2, vars: { i: 1 } }]), undefined);
+  });
+
+  it('a biblioteca voltando da função do aluno que ela chamou também está no meio da linha', async () => {
+    const below = [{ name: 'main', line: 1 }];
+    const inLibrary: Stop = { line: 2, fn: 'ordena', vars: { i: 1 }, file: '/jdk/lib/src.zip!/java.base/java/util/A.java', below };
+    assert.equal(await condition('java', '/A.java', loop, [{ line: 5, fn: 'compara', below }, inLibrary]), undefined);
+    assert.deepEqual(await condition('java', '/A.java', loop, [{ ...inLibrary, line: 3 }, inLibrary]), ['2 < 4', true]);
   });
 
   it('while e if continuam testados como estão', async () => {

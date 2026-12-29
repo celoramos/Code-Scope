@@ -1,5 +1,5 @@
 import { checkExercise, type ExerciseView } from './annotations';
-import { callChanges, describeCalls, returnNote, type CallChange } from './calls';
+import { callChanges, describeCalls, returnNote, toldCalls, type CallChange } from './calls';
 import { callerBefore } from './callerLine';
 import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
@@ -138,7 +138,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
       arrows[arr.name] = arrowsFor(arr, snapshot.pointers, options.valueNames, snapshot.indexNames);
     }
   }
-  const calls = callChanges(prev, snapshot);
+  const calls = toldCalls(callChanges(prev, snapshot));
   // Entrar ou sair de uma função troca todas as variáveis de uma vez: comparar as
   // de uma função com as de outra diria que tudo "saiu de escopo". O passo vira só
   // a chamada, e as variáveis da função nova aparecem como estão.

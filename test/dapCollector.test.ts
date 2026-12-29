@@ -117,6 +117,29 @@ describe('collectSnapshot', () => {
     assert.equal(await collectSnapshot(session, 1, javaAdapter), undefined);
   });
 
+  it('nem com a pilha toda no JDK: o main do aluno já terminou', async () => {
+    const jdk = { id: 1, name: 'Thread.exit()', line: 1527 };
+    for (const frame of [{ ...jdk, source: { path: 'jdt://contents/java.base/java.lang/Thread.java?=java' } }, { ...jdk, source: { path: '/jdk/src.zip!/java.base/java/lang/Thread.java' }, presentationHint: 'subtle' }]) {
+      const session: Session = {
+        customRequest(command: string) {
+          assert.equal(command, 'stackTrace', 'não há o que ler');
+          return Promise.resolve({ stackFrames: [frame] });
+        },
+      };
+      assert.equal(await collectSnapshot(session, 1, javaAdapter), undefined);
+    }
+  });
+
+  it('o rascunho que o IntelliJ roda fora do projeto continua sendo um passo', async () => {
+    const session: Session = {
+      async customRequest(command: string) {
+        if (command === 'stackTrace') return { stackFrames: [{ id: 1, name: 'Rascunho.main(String[])', line: 3, source: { path: 'C:/config/scratches/Rascunho.java' }, presentationHint: 'subtle' }] };
+        return command === 'scopes' ? { scopes: [] } : { variables: [] };
+      },
+    };
+    assert.equal((await collectSnapshot(session, 1, javaAdapter))?.snapshot.line, 3);
+  });
+
   it('para no primeiro quadro que não é do aluno e tira o valor devolvido das variáveis', async () => {
     const frames = [
       { id: 1, name: 'global.main', line: 5, source: { path: '/x/a.js' }, presentationHint: 'normal' },

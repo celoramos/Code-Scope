@@ -101,22 +101,20 @@ export async function collectSnapshot(
   // O CodeLLDB dá um nome ("@core::ops...") ao que só existe em assembly.
   const top = stackFrames.findIndex((f) => !!(f.source?.path || (f.source?.name && !f.source.name.startsWith('@') && f.presentationHint !== 'subtle')));
   if (top < 0) return undefined;
-  // O mesmo vale para a pilha toda dentro do próprio Node: é onde ele para num erro de sintaxe do arquivo.
-  // Vale olhar só daqui para baixo: no Node 22 do macOS, o quadro de cima vem sem arquivo.
   if (top > 0) stackFrames = stackFrames.slice(top);
-  if (stackFrames.every((f) => f.source?.presentationHint === 'deemphasize')) return undefined;
   const fileOf = (f: DapStackFrame) => f.source?.path ?? f.source?.name ?? '';
   const adapter = typeof pick === 'function' ? pick(fileOf(stackFrames[0])) : pick;
   if (adapter.frames) stackFrames = adapter.frames(stackFrames);
-  // Só sobrou código da biblioteca: o main do aluno já voltou.
-  if (stackFrames.length === 0) return undefined;
+  // Só sobrou código da biblioteca: o main do aluno já voltou, ou o Node parou num erro de sintaxe do arquivo.
+  // Vale olhar só daqui para baixo: no Node 22 do macOS, o quadro de cima vem sem arquivo.
+  if (stackFrames.every(isLibrary)) return undefined;
   const frame = stackFrames[0];
   const file = fileOf(frame);
   const lines = (await opts.lines?.(file).catch(() => undefined)) ?? [];
   // Daqui em diante toda resposta de "variables" já vem arrumada pelo adaptador.
   session = adapter.translate?.(session, lines) ?? normalizing(session, adapter);
 
-  const user = userFrames(stackFrames);
+  const user = programFrames(stackFrames);
   /** As locais de um quadro que já têm valor. */
   const born = async (f: DapStackFrame, vars: DapVariable[]) => {
     const at = { file: f.source?.path ?? file, line: f.line, name: functionName(f.name).name, height: user.length - 1 - user.indexOf(f) };
@@ -396,14 +394,28 @@ async function readLocals(
   return { scopes, locals, hidden, missing: [...missing.values()].filter((v) => !seenNames.has(v.name)) };
 }
 
+const isLibrary = (f: DapStackFrame): boolean => f.source?.presentationHint === 'deemphasize';
+
 /**
- * Quadro do código do aluno. Os debuggers marcam o resto: o js-debug põe
- * "deemphasize" no código do Node, e quadros sem arquivo são de biblioteca.
+ * As chamadas do programa, do topo para baixo. A biblioteca no meio fica de fora, e quem chamou por ela continua
+ * esperando embaixo (o require e o emit do Node, o forEach do Java). Ela só entra quando o programa parou dentro
+ * dela. Qualquer outro quadro encerra a pilha: embaixo do rótulo do js-debug está quem marcou a função para
+ * depois, que não espera por ela.
  */
-const userFrames = (frames: DapStackFrame[]): DapStackFrame[] => {
-  const end = frames.findIndex((f) => !isUserFrame(f));
-  return end < 0 ? frames : frames.slice(0, end);
-};
+function programFrames(frames: DapStackFrame[]): DapStackFrame[] {
+  const calls: DapStackFrame[] = [];
+  let inLibrary = true;
+  for (const f of frames) {
+    if (isLibrary(f)) {
+      if (inLibrary && f.source?.path) calls.push(f);
+      continue;
+    }
+    if (!isUserFrame(f)) break;
+    inLibrary = false;
+    calls.push(f);
+  }
+  return calls;
+}
 
 export function isUserFrame(f: DapStackFrame): boolean {
   if (!f.source?.path) return false;
@@ -479,7 +491,7 @@ const passed = (v: Scalar, place: FunctionPlace | undefined) => !v.callable || (
 
 async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames: DapStackFrame[], top: Snapshot, ctx: CallContext): Promise<{ calls: CallFrame[]; below?: CallsBelow }> {
   const { userTypes } = ctx;
-  const all = userFrames(stackFrames);
+  const all = programFrames(stackFrames);
   const user = all.slice(0, MAX_CALLS);
   const calls: CallFrame[] = [];
   // A recursão funda para nas mesmas poucas linhas: cada uma é procurada no código uma vez.
@@ -540,6 +552,7 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
       ...(owner && !program ? { owner } : {}),
       ...(program || (args.length === vars.length && args.every((n, i) => n === vars[i].name)) ? {} : { args }),
       ...(resumed ? { resumed } : {}),
+      ...(isLibrary(f) ? { library: true as const } : {}),
       vars,
     });
   }

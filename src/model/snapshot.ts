@@ -190,6 +190,8 @@ export interface CallFrame {
   args?: string[];
   /** A função já tinha rodado um pedaço e pausado (yield, await) antes desta parada. */
   resumed?: true;
+  /** Função de uma biblioteca: só entra na pilha quando o programa para dentro dela. */
+  library?: true;
   /** Variáveis simples da chamada, já como texto. */
   vars: Scalar[];
 }
