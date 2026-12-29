@@ -15,7 +15,7 @@ import { isLoop, parseCondition, type Syntax } from '../model/condition';
 import { dropDefinitions, dropVariables, libraryModules, loopVariables, notYetAssigned, notYetDeclared, variableNames, type Before } from '../model/declared';
 import { enclosingFunction } from '../model/enclosing';
 import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
-import { braceFunctions, functionAt } from '../model/functionAt';
+import { braceFunctions, functionAt, unnamedAt } from '../model/functionAt';
 import { keepLoopNames, loopNames, notYetBound } from '../model/loopNames';
 import { IDENT, NAME_END, usesName } from '../model/names';
 import { usedNames } from '../model/outer';
@@ -148,6 +148,10 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
     functionAt: async (file, line, name, adapter) => {
       const s = await sourceOf(file);
       return s ? functionAt(adapter.braced?.(s.text) ?? s.text, line, name, adapter.id === 'python') : undefined;
+    },
+    unnamedAt: async (f, own, adapter) => {
+      const s = await sourceOf(f.source?.path ?? '');
+      return s ? unnamedAt(adapter.braced?.(s.text) ?? s.text, f, own, adapter.id) : undefined;
     },
     pointerLengths: async (file, line) => {
       const s = await sourceOf(file);

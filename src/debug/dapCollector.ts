@@ -4,7 +4,7 @@ import { alignHeap } from '../model/heapIdentity';
 import { isRangeGroup, type IndirectSequence, type LanguageAdapter, type VariableShape } from './adapters/adapter';
 import { HeapCollector, linkSameArrays } from './heapCollector';
 import { nodeValue } from '../model/heap';
-import { isParameter, parameterOrder, type FunctionPlace } from '../model/functionAt';
+import { isParameter, mayChange, parameterOrder, type FunctionPlace } from '../model/functionAt';
 
 type Sequence = Extract<VariableShape, { kind: 'sequence' }>;
 
@@ -54,6 +54,8 @@ export interface CollectOptions {
   outer?: (file: string, line: number, adapter: LanguageAdapter) => Promise<Outer | undefined>;
   /** Em que função do código está um quadro da pilha, pelo nome e pela linha. */
   functionAt?: (file: string, line: number, name: string, adapter: LanguageAdapter) => Promise<FunctionPlace | undefined>;
+  /** O mesmo para a função sem nome, pelas variáveis que são dela. */
+  unnamedAt?: (f: DapStackFrame, own: ReadonlySet<string>, adapter: LanguageAdapter) => Promise<FunctionPlace | undefined>;
   /** Tamanho de cada ponteiro que é array, achado no código ("v" => "n"): o int v[] do C. */
   pointerLengths?: (file: string, line: number) => Promise<ReadonlyMap<string, string> | undefined>;
   /** Nomes que o debugger já mostra e que ainda não têm valor: o C lista a variável antes de a linha dela rodar. */
@@ -274,7 +276,7 @@ export async function collectSnapshot(
   if (refs.length > 0) snapshot.refs = refs;
   alignHeap(opts.previous, snapshot);
 
-  const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, lines, locals: frameLocals, scopes, born });
+  const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, unnamedAt: opts.unnamedAt, lines, locals: frameLocals, scopes, born });
   if (calls.length > 0) snapshot.calls = calls;
   if (below) snapshot.callsBelow = below;
 
@@ -431,9 +433,10 @@ export function isUserFrame(f: DapStackFrame): boolean {
 export function functionName(raw: string): { name: string; program: boolean; owner?: string; kind?: CallKind } {
   if (raw === '<module>' || raw === '<anonymous>' || raw === '') return { name: raw, program: true };
   const kind = unnamed(raw);
-  if (kind) return { name: raw, program: false, ...kind };
-  // O vsdbg escreve "Exemplo.dll!Programa.Main() Line 29", com a palavra "Line" traduzida.
-  const noArgs = raw.replace(/^[\w.-]+\.(?:dll|exe)!/, '').replace(/\(.*\)(?:\s+\S+\s+\d+)?$/, '');
+  // O vsdbg escreve "Exemplo.dll!Programa.Main() Line 29", com a palavra "Line" traduzida: a linha muda a cada passo.
+  const bare = raw.replace(/^[\w.-]+\.(?:dll|exe)!/, '').replace(/\)\s+\S+\s+\d+$/, ')');
+  if (kind) return { name: bare, program: false, ...kind };
+  const noArgs = bare.replace(/\(.*\)$/, '');
   const parts = noArgs.split('.');
   const last = parts.pop() ?? noArgs;
   if (last === '<init>') return { name: `new ${(parts.pop() ?? '').split('$').pop()}`, program: false };
@@ -455,15 +458,16 @@ function unnamed(raw: string): { kind: CallKind; owner?: string } | undefined {
   if (/(?:^|\.)lambda\$[^.(]*\(/.test(raw)) return { kind: 'anonymous' };
   const clinit = /([^.$]+)\.<clinit>/.exec(raw);
   if (clinit) return { kind: 'statics', owner: clinit[1] };
-  // C#: "Programa.<>c.<Main>b__0_0(int x)"; C++: "main()::<lambda(int)>::operator()(int) const"; Go: "main.main.func1".
-  if (/<[^<>]*>b__\d/.test(raw) || /<lambda/.test(raw) || /^[\w./*()]+\.func\d+(?:[.\d]|func)*$/.test(raw)) return { kind: 'anonymous' };
+  // C#: "Programa.<>c.<Main>b__0_0(int x)" e "Programa.Main.AnonymousMethod__1_0(int n)"; Go: "main.main.func1".
+  // C++: "main()::<lambda(int)>::operator()(int) const", "main::$_0::operator()(int) const" e só "operator()".
+  if (/<[^<>]*>b__\d|\.AnonymousMethod__\d/.test(raw) || /<lambda|\{lambda\(|\$_\d+::operator|\b__closure\b|^operator\(\)$/.test(raw) || /^[\w./*()]+\.func\d+(?:[.\d]|func)*$/.test(raw)) return { kind: 'anonymous' };
   return undefined;
 }
 
 /** Prefixos que o debugger põe no nome da função e que não são classes do aluno. */
 const NOT_OWNERS = new Set(['global', 'Object', 'Module', '<anonymous>', 'exports', 'main']);
 
-interface CallContext extends Pick<CollectOptions, 'functionAt'> {
+interface CallContext extends Pick<CollectOptions, 'functionAt' | 'unnamedAt'> {
   userTypes?: ReadonlySet<string>;
   /** Linhas do arquivo parado. */
   lines: readonly string[];
@@ -489,6 +493,16 @@ const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 /** Função só entra na linha de uma chamada quando foi passada para ela: a que o corpo cria não é dado. */
 const passed = (v: Scalar, place: FunctionPlace | undefined) => !v.callable || (place !== undefined && isParameter(place, v.name));
 
+/** Valor que só muda quando a variável recebe outro. */
+const ATOMIC = /^(?:['"`]|-?[\d.]|(?:true|false|True|False|None|null|undefined|nil)$)/;
+/** Nestas, o texto muda no lugar: strcat, push_str, <<. */
+const MUTABLE_TEXT = new Set(['c', 'rust', 'ruby']);
+
+function isAtomic(adapter: LanguageAdapter, v: DapVariable | undefined): boolean {
+  const shape = v && adapter.shape(v);
+  return shape?.kind === 'integer' || (shape?.kind === 'scalar' && !shape.callable && ATOMIC.test(shape.value) && !(shape.value.startsWith('"') && MUTABLE_TEXT.has(adapter.id)));
+}
+
 async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames: DapStackFrame[], top: Snapshot, ctx: CallContext): Promise<{ calls: CallFrame[]; below?: CallsBelow }> {
   const { userTypes } = ctx;
   const all = programFrames(stackFrames);
@@ -504,30 +518,36 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
   };
   /** Identidade da função: o arquivo e a linha onde ela começa ou, sem o código, a assinatura que o debugger deu. */
   const identity = (f: DapStackFrame, name: string, place: FunctionPlace | undefined) =>
-    place ? `${name}@${baseName(f.source?.path ?? '')}:${place.start}` : f.name.replace(/\s+\S+\s+\d+$/, '');
+    place ? `${name}@${baseName(f.source?.path ?? '')}:${place.start}${place.column ? `:${place.column}` : ''}` : f.name.replace(/\s+\S+\s+\d+$/, '');
   for (const [k, f] of user.entries()) {
     const named = functionName(f.name);
     const { name } = named;
     let { program, kind } = named;
-    const place = program || kind ? undefined : await placeOf(f, name);
+    let place = program || kind ? undefined : await placeOf(f, name);
+    /** No Ruby, quem diz os parâmetros do bloco é o adaptador. */
+    const findUnnamed = async (names: Set<string>) => (kind !== 'anonymous' || adapter.blockParams ? place : await ctx.unnamedAt?.(f, names, adapter).catch(() => undefined));
     if (place?.classBody) kind = 'class';
     let owner = named.owner;
     let vars: Scalar[];
     /** Variáveis da própria chamada; as de fora que ela usa também estão no painel. */
     let own: Set<string>;
+    let listed = ctx.locals;
     if (k === 0) {
       own = new Set(ctx.locals.map((v) => v.name));
       if (program && name !== '<module>' && !isModuleFrame(ctx.scopes, ctx.locals)) [program, kind] = [false, 'anonymous'];
+      place = await findUnnamed(own);
       vars = [...top.pointers.map((p) => ({ name: p.name, value: String(p.value) })), ...(top.scalars ?? []).filter((v) => passed(v, place))];
       // No Python o nome não traz a classe; o tipo do self traz.
       const self = top.refs?.find((r) => isSelf(r.name));
       owner = top.heap?.find((o) => o.id === self?.ref)?.type ?? owner;
     } else {
       // Uma chamada que falha em responder não deve esconder as outras.
-      const { scopes, locals: listed } = await readLocals(session, adapter, f).catch(() => ({ scopes: [], locals: [] as DapVariable[] }));
-      const locals = await ctx.born(f, listed);
+      const { scopes, locals: all } = await readLocals(session, adapter, f).catch(() => ({ scopes: [], locals: [] as DapVariable[] }));
+      const locals = await ctx.born(f, all);
+      listed = locals;
       own = new Set(locals.map((v) => v.name));
       if (program && name !== '<module>' && scopes.length > 0 && !isModuleFrame(scopes, locals)) [program, kind] = [false, 'anonymous'];
+      place = await findUnnamed(own);
       vars = [];
       for (const v of locals.filter((x) => !adapter.returnValue?.(x))) {
         if (vars.length >= MAX_CALL_VARS) break;
@@ -542,7 +562,9 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
     const args = vars.filter((v) => own.has(v.name) && (params ? params.includes(v.name) : !place || resumed || isParameter(place, v.name))).map((v) => v.name);
     // O debugpy dá as variáveis em ordem alfabética; a frase segue a ordem dos parâmetros.
     if (place && !resumed) args.sort((x, y) => parameterOrder(place, x) - parameterOrder(place, y));
-    const fn = program ? baseName(f.source?.path ?? '') : kind === 'anonymous' ? undefined : identity(f, name, place);
+    const fn = program ? baseName(f.source?.path ?? '') : kind === 'anonymous' && !place ? undefined : identity(f, name, place);
+    const aliases = adapter.id === 'php' || (adapter.id === 'c' && !/\.c$/i.test(f.source?.path ?? ''));
+    const fixed = vars.filter((v) => (params ? params.includes(v.name) : place && isParameter(place, v.name) && !mayChange(place, v.name, aliases)) && isAtomic(adapter, listed.find((x) => x.name === v.name))).map((v) => v.name);
     calls.push({
       name,
       line: f.line,
@@ -551,6 +573,7 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
       ...(kind ? { kind } : {}),
       ...(owner && !program ? { owner } : {}),
       ...(program || (args.length === vars.length && args.every((n, i) => n === vars[i].name)) ? {} : { args }),
+      ...(fixed.length > 0 ? { fixed } : {}),
       ...(resumed ? { resumed } : {}),
       ...(isLibrary(f) ? { library: true as const } : {}),
       vars,

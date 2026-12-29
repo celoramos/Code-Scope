@@ -59,6 +59,12 @@ function sameFunction(a: CallFrame, b: CallFrame): boolean {
   return a.name === b.name && a.kind === b.kind && (a.fn === undefined || b.fn === undefined || a.fn === b.fn);
 }
 
+/** A função é a mesma, mas um parâmetro que ela nunca muda tem outro valor. */
+function otherCall(a: CallFrame, b: CallFrame): boolean {
+  const value = (f: CallFrame, name: string) => f.vars.find((v) => v.name === name)?.value;
+  return (b.fixed ?? []).some((name) => a.fixed?.includes(name) && value(a, name) !== value(b, name));
+}
+
 const what = (f: CallFrame): { what?: CallKind | 'module' } => (f.program ? { what: 'module' } : f.kind ? { what: f.kind } : {});
 /** Nome para a frase: no código de fora das funções, o do arquivo. */
 const label = (f: CallFrame) => (f.program ? (f.fn ?? f.name) : f.name);
@@ -81,7 +87,8 @@ function topReplaced(prev: Snapshot, next: Snapshot): boolean {
   // Depois do return a chamada acabou: voltar para cima, no mesmo lugar da pilha, é a chamada seguinte.
   if ((prev.ends || /^return\b/.test(code)) && next.line < prev.line) return true;
   const changed = ownVars(b).filter((v) => ownVars(a).some((w) => w.name === v.name && w.value !== v.value));
-  if (a.name === '<lambda>') return changed.length > 0;
+  // Sem achar a função no código, a variável pode ser dela, e não um parâmetro.
+  if (a.name === '<lambda>' && !b.fn) return next.line === prev.line && changed.length > 0;
   // No await só muda o que a própria linha guarda: i valendo 2, e não 1, é outra chamada.
   return PAUSE.test(code) && changed.some((v) => !usesName(code.split('=')[0], v.name) && !/^(?:async\s+)?for\b/.test(code));
 }
@@ -100,15 +107,15 @@ export function callChanges(prev: Snapshot | undefined, next: Snapshot): CallCha
   let common = Math.min(Math.max(baseA, baseB), lengthA, lengthB);
   for (; common < lengthA && common < lengthB; common++) {
     const [x, y] = [a(common), b(common)];
-    if (x && y && !sameFunction(x, y)) break;
+    if (x && y && (!sameFunction(x, y) || otherCall(x, y))) break;
   }
-  let again = false;
   if (common === lengthA && common === lengthB) {
     // Mesma pilha: nenhuma chamada nova nem terminada (pode ter havido uma chamada inteira no F10).
     if (!topReplaced(prev, next)) return [];
-    again = true;
     common--;
   }
+  const [x, y] = [a(common), b(common)];
+  const again = common === lengthA - 1 && common === lengthB - 1 && x !== undefined && y !== undefined && sameFunction(x, y);
 
   const changes: CallChange[] = [];
   // Primeiro quem saiu, do topo para baixo; depois quem entrou, de baixo para o topo.

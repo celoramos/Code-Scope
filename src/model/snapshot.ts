@@ -188,6 +188,8 @@ export interface CallFrame {
   kind?: CallKind;
   /** Nomes de vars que são desta chamada, na ordem dos parâmetros: sem as variáveis de fora e, no começo dela, sem as que ainda não existem. */
   args?: string[];
+  /** Parâmetros simples que o código da função nunca muda: com outro valor, a chamada é outra. */
+  fixed?: string[];
   /** A função já tinha rodado um pedaço e pausado (yield, await) antes desta parada. */
   resumed?: true;
   /** Função de uma biblioteca: só entra na pilha quando o programa para dentro dela. */

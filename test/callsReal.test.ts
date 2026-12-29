@@ -65,9 +65,10 @@ describe('recursão mais funda que a pilha lida', () => {
   });
 
   it('na mesma chamada, a variável que muda continua sendo contada', async () => {
-    const other = deep(21, 3);
+    const desce = fat.replace('return 1', 'n -= 1');
+    const other = deep(21, 4);
     other.frames[0].vars = [num('n', 19)];
-    assert.ok((await phrases('/f.py', fat, [deep(21), other])).includes('n recuou de 20 para 19.'));
+    assert.ok((await phrases('/f.py', desce, [deep(21, 3), other])).includes('n recuou de 20 para 19.'));
   });
 
   it('debugger que ignora startFrame ou não diz o total', async () => {

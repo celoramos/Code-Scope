@@ -43,7 +43,15 @@ function simpleType(type: string): string {
  * "[External Code]", sem arquivo e com o nome traduzido, junta os quadros da biblioteca. Quem espera num await vem
  * depois, como "[Async] Exemplos.dll!Programa.Main()", e não está rodando agora.
  */
-const frames = (all: DapStackFrame[]): DapStackFrame[] => all.map((f) => (!f.source?.path ? asLibrary(f) : f.name.startsWith('[') ? { ...f, presentationHint: 'label' } : f));
+const frames = (all: DapStackFrame[]): DapStackFrame[] => all.map((f) => (!f.source?.path ? asLibrary(f) : f.name.startsWith('[') ? { ...f, presentationHint: 'label' } : { ...f, name: frameName(f.name) }));
+
+/**
+ * Sem Main, o arquivo inteiro é "Topo.dll!Program.<Main>$(string[] args)"; a função dentro de outra é
+ * "Programa.Main.__Soma|0_0(int a)" ou, se usa uma variável de fora, "Programa.Main.__Soma|1(int a)".
+ */
+function frameName(name: string): string {
+  return /\.<Main>\$\(/.test(name) ? '<module>' : name.replace(/^.*\.(?:<\w+>)?g?__([\p{L}\p{N}_]+)\|\d+(?:_\d+)?/u, '$1');
+}
 
 export const csharpAdapter: LanguageAdapter = {
   id: 'csharp',
