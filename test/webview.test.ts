@@ -330,6 +330,19 @@ describe('pilha de chamadas no painel', () => {
     assert.ok(p.doc.querySelectorAll('.call-frame.is-leaving').length <= 3);
   });
 
+  it('a que sai diz se terminou ou se só pausou; sem saber, diz que saiu', () => {
+    const leaving = (extra: object, jumped = false) => {
+      const p = openPanel();
+      const main = { name: '<module>', line: 9, program: true, vars: [] };
+      p.stop({ file: '/f.py', line: 3, code: 'x = i', arrays: [], pointers: [], calls: [main, { name: 'conta', line: 3, vars: [], ...extra }] });
+      p.stop({ file: '/f.py', line: 10, arrays: [], pointers: [], calls: [{ ...main, line: 10 }], ...(jumped ? { jumped } : {}) });
+      return text(p.doc, '.is-leaving .call-note');
+    };
+    assert.deepEqual(leaving({}), ['terminou']);
+    assert.deepEqual(leaving({ pauses: 'yield', pausing: 'yield' }), ['pausou']);
+    assert.deepEqual(leaving({ pauses: 'yield' }, true), ['saiu da pilha']);
+  });
+
   it('função sem nome, corpo de classe e arquivo importado têm rótulo', () => {
     const p = openPanel();
     const program = { name: '<module>', line: 1, program: true, fn: 'main.py', vars: [] };

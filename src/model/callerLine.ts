@@ -1,8 +1,6 @@
-import type { CallChange } from './calls';
+import { stackSize, type CallChange } from './calls';
 import { alignHeap } from './heapIdentity';
 import type { Snapshot } from './snapshot';
-
-const depthOf = (s: Snapshot) => (s.callsBelow?.total ?? 0) + (s.calls?.length ?? 0);
 
 /**
  * No gdb, a função termina e o programa já para na linha seguinte de quem chamou: o que a linha da chamada fez
@@ -12,15 +10,15 @@ const depthOf = (s: Snapshot) => (s.callsBelow?.total ?? 0) + (s.calls?.length ?
  */
 export function callerBefore(past: readonly Snapshot[], snapshot: Snapshot, calls: readonly CallChange[]): Snapshot | undefined {
   if (calls.length === 0 || calls.some((c) => c.kind !== 'return' || c.paused || c.what) || snapshot.jumped || snapshot.skipped) return undefined;
-  const depth = depthOf(snapshot);
+  const depth = stackSize(snapshot);
   let k = past.length - 1;
   while (k >= 0 && past[k] === snapshot) k--;
   const inside = past[k];
   const waiting = inside?.calls?.[depth - 1 - (inside.callsBelow?.total ?? 0)];
   if (!waiting || waiting.line === snapshot.line) return undefined;
-  while (k >= 0 && depthOf(past[k]) > depth) k--;
+  while (k >= 0 && stackSize(past[k]) > depth) k--;
   const before = past[k];
-  if (!before || depthOf(before) !== depth || before.line !== waiting.line || before.file !== snapshot.file) return undefined;
+  if (!before || stackSize(before) !== depth || before.line !== waiting.line || before.file !== snapshot.file) return undefined;
   const state = { ...before, arrays: before.arrays.map((a) => shownInside(a, snapshot, inside)), ...mergedHeap(before, inside) };
   // Enquanto a função rodava, o painel não via os objetos de quem chamou, e eles voltam com outro id inventado.
   const same = structuredClone(state);

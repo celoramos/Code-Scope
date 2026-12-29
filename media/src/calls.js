@@ -164,7 +164,7 @@ export function renderCalls(calls, changes, below) {
     const name = el('span', 'call-name');
     name.textContent = callName({ name: c.name, what: c.what });
     const note = el('span', 'call-note');
-    note.textContent = c.paused ? t('paused') : c.value !== undefined ? t('returned', c.value) : t('finished');
+    note.textContent = c.unsure ? t('leftStack') : c.paused ? t('paused') : c.value !== undefined ? t('returned', c.value) : t('finished');
     head.append(name, note);
     ghost.append(head);
     ghost.addEventListener('animationend', () => ghost.remove());

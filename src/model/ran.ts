@@ -1,4 +1,4 @@
-import { callChanges } from './calls';
+import { callChanges, stackSize } from './calls';
 import { splitTop } from './condition';
 import { MESSAGES, type Language, type Messages } from './messages';
 import { IDENT } from './names';
@@ -47,7 +47,7 @@ export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefi
     // No JavaScript, for (k in obj) passa pelas chaves; no C#, foreach (x in v) passa pelos itens.
     return items ? m.ranForEach(items.length > MAX_ITEMS_TEXT ? undefined : items, word === 'in' && SCRIPT.test(next.file)) : m.ranPart(prev.line);
   }
-  const back = older !== undefined && callChanges(older, prev).some((c) => c.kind === 'return') ? m.ranRest(prev.line) : undefined;
+  const back = older && returnedHere(older, prev) ? m.ranRest(prev.line) : undefined;
   if (!code) return back;
   // O Python volta para a mesma linha a cada item da lista e a cada volta do laço de uma linha.
   if (python && next.line === prev.line) {
@@ -57,13 +57,21 @@ export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefi
   const assigned = assignmentOf(code, next.file, python);
   return (
     definition(code, assigned, next.file, m, prev.calls?.at(-1)?.name) ??
-    keyword(code, next.file, m) ??
+    keyword(code, prev, m) ??
     (python || !SCRIPT.test(next.file) ? undefined : scriptOnly(code, m)) ??
     (assigned && (swapped(assigned, next, m) ?? sameValue(assigned, next, m))) ??
-    back ??
     (PRINT.test(code) || (ruby && RUBY_PRINT.test(code)) ? printed(next, m) : undefined) ??
+    back ??
     called(code, m)
   );
+}
+
+/** Em prev, a função acabou de voltar para o meio da linha que a chamou? Parado na linha de baixo, quem roda agora é ela. */
+function returnedHere(older: Snapshot, prev: Snapshot): boolean {
+  if (prev.jumped || prev.skipped) return false;
+  const changes = callChanges(older, prev);
+  const caller = older.calls?.[stackSize(prev) - 1 - (older.callsBelow?.total ?? 0)];
+  return changes.length > 0 && changes.every((c) => c.kind === 'return') && caller?.line === prev.line;
 }
 
 /** O texto escrito cabe na frase quando é uma linha curta; o resto fica na tela do programa, no painel. */
@@ -146,9 +154,13 @@ function importedBy(code: string, m: Messages): string | undefined {
   return modules && m.ranImport(named(modules).map((p) => p.split(/\s+as\s+/)[0]));
 }
 
-function keyword(code: string, file: string, m: Messages): string | undefined {
+function keyword(code: string, prev: Snapshot, m: Messages): string | undefined {
+  const { file } = prev;
   const python = /\.pyw?$/i.test(file);
-  if (/^return\b/.test(code)) return m.ranReturn;
+  if (/^return\b/.test(code)) {
+    const top = stackSize(prev) === 1 ? prev.calls?.[0] : undefined;
+    return top?.resumed && !top.program ? m.asyncEnding(top.kind ? undefined : top.name) : m.ranReturn(!top);
+  }
   // No Ruby, yield chama o bloco de quem chamou: não é um gerador.
   if (/^yield\b/.test(code)) return /\.rb$/i.test(file) ? undefined : m.ranYield;
   if (!python) return undefined;

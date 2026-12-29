@@ -3,6 +3,7 @@ import type { Block } from './block';
 import type { Command } from './command';
 import type { ClassInfo } from './classes';
 import type { ConditionInfo } from './condition';
+import type { Pause } from './functionAt';
 
 /**
  * Modelo neutro de linguagem. Nada aqui conhece o Debug Adapter Protocol:
@@ -160,6 +161,8 @@ export interface Snapshot {
   enters?: string;
   /** O programa parou num breakpoint: pode ter rodado muitas linhas desde o passo anterior. */
   jumped?: boolean;
+  /** A pessoa pediu para sair da função (Shift+F11): o painel não viu as linhas que faltavam nela. */
+  steppedOut?: true;
   /** Paradas que o painel não leu: o F10 veio antes de a leitura terminar. */
   skipped?: number;
   /** De que thread, worker ou processo é a parada, no programa que faz mais de uma coisa ao mesmo tempo. A primeira fica sem número. */
@@ -192,6 +195,16 @@ export interface CallFrame {
   fixed?: string[];
   /** A função já tinha rodado um pedaço e pausado (yield, await) antes desta parada. */
   resumed?: true;
+  /** Da linha dela em diante há um yield ou um await: fora da pilha, ela pode só ter pausado. */
+  pauses?: Pause;
+  /** O yield ou o await da linha dela. false: a palavra está lá e não é isso (num texto, numa função de dentro, no Ruby). */
+  pausing?: Pause | false;
+  /** A linha dela prende a thread até uma tarefa acabar (.Result, .Wait()): fora da pilha, ela continua ali. */
+  holds?: true;
+  /** A thread dela estava presa assim, e soltou agora. */
+  held?: true;
+  /** Nenhuma função espera por ela: tinha ficado marcada para rodar depois (setTimeout, then, Future). */
+  later?: true;
   /** Função de uma biblioteca: só entra na pilha quando o programa para dentro dela. */
   library?: true;
   /** Variáveis simples da chamada, já como texto. */

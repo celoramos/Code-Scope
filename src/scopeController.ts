@@ -190,7 +190,7 @@ export class ScopeController implements vscode.Disposable {
           readSource,
           projectDeclarations: (file, extensions) => this.declarations.get(file, extensions),
           thread,
-          previous: this.history.lastOf(thread),
+          past: this.history.of(thread),
           missed: this.stops.missed,
           reason,
           errorText: text ?? (session.type === 'lldb' ? this.runner.panel.errors : undefined),
@@ -218,7 +218,7 @@ export class ScopeController implements vscode.Disposable {
       if (!this.stops.isCurrent(gen)) return;
       if ((reason === 'step' || reason === 'breakpoint') && this.walksOn(session, threadId, collected, gen)) return;
       // O erro já apareceu: daqui o programa só tem de acabar.
-      const failed = this.history.lastOf(thread);
+      const failed = this.history.of(thread).at(-1);
       if (session.type === 'php' ? sameError(failed, collected.snapshot) : reason === 'step' && stillPanicking(failed, collected.snapshot)) {
         this.stops.finish(gen);
         await session.customRequest('continue', { threadId });
@@ -249,7 +249,7 @@ export class ScopeController implements vscode.Disposable {
 
   /** Parou de novo na mesma linha sem nada mudar: pede o mesmo passo outra vez, em vez de mostrar dois iguais. */
   private walksOn(session: vscode.DebugSession, threadId: number | undefined, { adapter, snapshot }: Collected, gen: number): boolean {
-    const same = threadId !== undefined && !this.stops.missed && stopsAgain(adapter.repeatsStops, this.history.lastOf(snapshot.thread), snapshot);
+    const same = threadId !== undefined && !this.stops.missed && stopsAgain(adapter.repeatsStops, this.history.of(snapshot.thread).at(-1), snapshot);
     if (!same || !this.lastStep || this.repeated >= MAX_REPEATED) {
       this.repeated = 0;
       return false;

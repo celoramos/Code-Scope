@@ -227,7 +227,7 @@ async function onStopped(threadId: number | undefined, reason: string | undefine
       },
       projectDeclarations: (_file, extensions) => (declarations ??= readDeclarations(extensions).catch(() => ({ classes: new Set(), enums: new Set() }))),
       thread,
-      previous: history.lastOf(thread),
+      past: history.of(thread),
       missed: stops.missed,
       reason,
       dropped: () => !stops.isCurrent(gen),

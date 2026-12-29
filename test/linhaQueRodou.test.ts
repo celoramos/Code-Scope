@@ -57,6 +57,8 @@ describe('o que a linha que rodou fez', () => {
     assert.deepEqual(said('pass'), ['pass não faz nada: ele só ocupa o lugar de um bloco que não pode ficar vazio.']);
     assert.deepEqual(said('try:'), ['O programa entrou no try: se uma linha dele der erro, ele pula para o except em vez de parar.']);
     assert.deepEqual(said('return;', js), ['O return encerra a função aqui: falta voltar para quem chamou.']);
+    // Embaixo do main não há quem espere por ele.
+    assert.deepEqual(said('return 0;', { file: 'a.c', calls: [{ name: 'main', line: 1, vars: [] }] }), ['O return encerra a função aqui.']);
     assert.deepEqual(said('yield x'), ['O yield entregou um valor, e quem pediu já quis o próximo: a função continua de onde tinha pausado.']);
     assert.deepEqual(said("'use strict';", js), ["'use strict' liga o modo estrito: o JavaScript passa a acusar erros que deixaria passar, como usar uma variável que não foi criada."]);
     assert.deepEqual(said('valor: int'), ['valor: int só anota o tipo. Nenhum valor foi guardado.']);
@@ -104,6 +106,26 @@ describe('o que a linha que rodou fez', () => {
     h.push(stop('a.poe(1); a.poe(2)', { calls: [main] }));
     h.push(stop('x', { line: 2, calls: [main] }));
     assert.deepEqual(makeFrame(h.current()!, DEFAULT_FRAME_OPTIONS).explanation, ['A chamada já tinha voltado, e o resto da linha 1 não mudou nada no painel.']);
+  });
+
+  it('a linha que rodou não é a da chamada: ela é contada como qualquer outra', () => {
+    const at = (line: number, ...inside: { name: string; line: number }[]) => ({ line: inside.at(-1)?.line ?? line, calls: [{ name: 'main', line, vars: [] }, ...inside.map((f) => ({ ...f, vars: [] }))] });
+    const after = (...stops: Snapshot[]) => {
+      const h = new History();
+      for (const s of stops) h.push(s);
+      return makeFrame(h.current()!, DEFAULT_FRAME_OPTIONS).explanation;
+    };
+    const inside = stop('return', at(1, { name: 'ordena', line: 9 }));
+    const seed = ['random.seed(...) rodou inteira, e nenhuma variável do painel mudou.'];
+    // A função terminou, e o debugger só parou na linha de baixo da chamada.
+    assert.deepEqual(after(inside, stop('random.seed(1)', at(2)), stop('x', at(3))), seed);
+    // Com o F5, ou com uma parada perdida, a chamada que voltou pode não ser a desta linha.
+    assert.deepEqual(after(inside, stop('random.seed(1)', { ...at(1), jumped: true }), stop('x', at(2))), seed);
+    assert.deepEqual(after(inside, stop('random.seed(1)', { ...at(1), skipped: 1 }), stop('x', at(2))), seed);
+    // Uma saiu e outra entrou no lugar dela.
+    assert.deepEqual(after(inside, stop('random.seed(1)', at(1, { name: 'mostra', line: 5 })), stop('x', at(1, { name: 'mostra', line: 6 }))), seed);
+    // O resto da linha da chamada escreveu na tela.
+    assert.deepEqual(after(inside, stop('print(soma(1, 2))', at(1)), stop('x', { ...at(2), printed: '3\n' })), ['A linha escreveu na tela: 3']);
   });
 
   it('lista sendo montada na própria linha, e laço de uma linha', () => {

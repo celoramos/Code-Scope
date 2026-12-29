@@ -39,11 +39,15 @@ function simpleType(type: string): string {
   return type.replace(/<.*$/, '').split(/[.+]/).pop() ?? type;
 }
 
+const waiting = (f: DapStackFrame | undefined) => f?.source?.path !== undefined && f.name.startsWith('[');
+
 /**
  * "[External Code]", sem arquivo e com o nome traduzido, junta os quadros da biblioteca. Quem espera num await vem
- * depois, como "[Async] Exemplos.dll!Programa.Main()", e não está rodando agora.
+ * depois de um "[Async Call Stack]", como "[Async] Exemplos.dll!Programa.Main()", e não está rodando agora: a função
+ * de cima já tinha pausado, e voltou.
  */
-const frames = (all: DapStackFrame[]): DapStackFrame[] => all.map((f) => (!f.source?.path ? asLibrary(f) : f.name.startsWith('[') ? { ...f, presentationHint: 'label' } : { ...f, name: frameName(f.name) }));
+const frames = (all: DapStackFrame[]): DapStackFrame[] =>
+  all.map((f, k) => (waiting(f) || (!f.source?.path && waiting(all[k + 1])) ? { ...f, name: 'await', presentationHint: 'label' } : !f.source?.path ? asLibrary(f) : { ...f, name: frameName(f.name) }));
 
 /**
  * Sem Main, o arquivo inteiro é "Topo.dll!Program.<Main>$(string[] args)"; a função dentro de outra é

@@ -150,7 +150,9 @@ describe('função que pausa', () => {
   const py = 'async def busca(i):\n    await espera(1)\n    return i\n\ndef conta():\n    for i in range(3):\n        yield i\n        i = 0\n';
 
   it('await e yield pausam: a função não terminou', async () => {
-    assert.deepEqual(await phrases('/a.py', py, [{ frames: [{ name: 'busca', line: 2 }, { name: '<module>', line: 9 }] }, { frames: [{ name: '<module>', line: 9 }] }]), [
+    const js = 'async function busca(i) {\n  await espera(1);\n  return i;\n}\nbusca(1);\n';
+    const file = (line: number) => ({ name: '<anonymous>', line, scope: 'Module' });
+    assert.deepEqual(await phrases('/a.mjs', js, [{ frames: [{ name: 'busca', line: 2 }, file(5)] }, { frames: [file(6)] }]), [
       'busca chegou a um await e pausou: ela continua dali quando a espera acabar, e enquanto isso o resto do programa anda.',
     ]);
     assert.deepEqual(await phrases('/a.py', py, [{ frames: [{ name: 'conta', line: 7 }, { name: '<module>', line: 9 }] }, { frames: [{ name: '<module>', line: 9 }] }]), [

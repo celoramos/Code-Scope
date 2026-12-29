@@ -158,6 +158,7 @@ export interface PanelStrings {
     | 'callsBelow'
     | 'callsBelowOne'
     | 'paused'
+    | 'leftStack'
     | 'unnamedFunction'
     | 'itemsFrame'
     | 'classFrame'
@@ -409,6 +410,7 @@ const pt: PanelStrings = {
     callsBelow: 'mais {0} chamadas esperando embaixo',
     callsBelowOne: 'mais 1 chamada esperando embaixo',
     paused: 'pausou',
+    leftStack: 'saiu da pilha',
     unnamedFunction: 'função sem nome',
     itemsFrame: 'itens da linha',
     classFrame: 'classe {0}',
@@ -659,6 +661,7 @@ const en: PanelStrings = {
     callsBelow: '{0} more calls waiting below',
     callsBelowOne: '1 more call waiting below',
     paused: 'paused',
+    leftStack: 'left the stack',
     unnamedFunction: 'unnamed function',
     itemsFrame: 'items of the line',
     classFrame: 'class {0}',

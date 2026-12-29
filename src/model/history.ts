@@ -47,9 +47,9 @@ export class History {
     return this.items.at(-1);
   }
 
-  /** O passo mais recente desta thread (Snapshot.thread). */
-  lastOf(thread: number | undefined): Snapshot | undefined {
-    return this.items.filter((s) => s.thread === thread).at(-1);
+  /** Os passos desta thread (Snapshot.thread), do mais antigo ao mais recente. */
+  of(thread: number | undefined): Snapshot[] {
+    return this.items.filter((s) => s.thread === thread);
   }
 
   /** Cópia de todos os snapshots, do mais antigo ao mais novo. */

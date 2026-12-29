@@ -15,7 +15,7 @@ import { isLoop, parseCondition, type Syntax } from '../model/condition';
 import { dropDefinitions, dropVariables, libraryModules, loopVariables, notYetAssigned, notYetDeclared, variableNames, type Before } from '../model/declared';
 import { enclosingFunction } from '../model/enclosing';
 import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
-import { braceFunctions, functionAt, unnamedAt } from '../model/functionAt';
+import { braceFunctions, filePauses, functionAt, unnamedAt } from '../model/functionAt';
 import { keepLoopNames, loopNames, notYetBound } from '../model/loopNames';
 import { IDENT, NAME_END, usesName } from '../model/names';
 import { usedNames } from '../model/outer';
@@ -54,12 +54,14 @@ export interface StepOptions {
   projectDeclarations?: (file: string, extensions: readonly string[]) => Promise<Declarations> | undefined;
   /** O número da thread que parou (Threads). */
   thread?: number;
-  /** O passo anterior dela. */
+  /** Os passos de antes dela, do mais antigo ao mais recente. */
+  past?: readonly Snapshot[];
+  /** O mais recente deles, para quem só tem ele. */
   previous?: Snapshot;
   reason?: string;
   /** O erro que parou o programa, como o debugger ou o próprio programa o escreveu. */
   errorText?: string;
-  /** Foi um passo pedido (F10 ou F11) que chegou aqui, e não o Continuar. */
+  /** Foi um passo pedido (F10 ou F11) que chegou aqui, e não o Continuar nem o sair da função (Shift+F11). */
   stepped?: boolean;
   /** Houve paradas que o painel não leu entre previous e esta. */
   missed?: boolean;
@@ -82,7 +84,8 @@ const MAX_REREADS = 3;
 /** No Lua, a função local passa a existir na linha do end dela, e não na do nome. */
 const LOCAL_FUNCTION = new RegExp(`^\\s*local\\s+(?:function\\s+(${IDENT})|(${IDENT})\\s*=\\s*function\\b)`, 'u');
 
-export async function collectStep(session: Session, threadId: number | undefined, opts: StepOptions): Promise<Step | undefined> {
+export async function collectStep(session: Session, threadId: number | undefined, options: StepOptions): Promise<Step | undefined> {
+  const opts = { previous: options.past?.at(-1), ...options };
   for (let left = MAX_REREADS; ; left--) {
     // As referências que a leitura usa começam no primeiro pedido de escopos: antes dele não há o que perder.
     let before: number | undefined;
@@ -130,6 +133,8 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
     },
     lines: async (file) => (await sourceOf(file))?.lines,
     previous: opts.previous,
+    past: opts.past,
+    walked: opts.reason === 'step' && opts.stepped !== false,
     // Dentro de uma função: os nomes que ela usa, para trazer as globais, os static e o closure.
     outer: async (file, line, adapter) => {
       const s = await sourceOf(file);
@@ -152,6 +157,10 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
     unnamedAt: async (f, own, adapter) => {
       const s = await sourceOf(f.source?.path ?? '');
       return s ? unnamedAt(adapter.braced?.(s.text) ?? s.text, f, own, adapter.id) : undefined;
+    },
+    filePauses: async (file, line) => {
+      const s = await sourceOf(file);
+      return s && filePauses(s.text, line);
     },
     pointerLengths: async (file, line) => {
       const s = await sourceOf(file);
@@ -216,6 +225,7 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   if (block) snap.block = block;
   const reason = opts.stepped && opts.previous && walkedTo(opts.previous, snap, shaped?.lines ?? [], syntax) ? 'step' : opts.reason;
   if (reason === 'breakpoint' && opts.previous) snap.jumped = true;
+  if (opts.reason === 'step' && opts.stepped === false) snap.steppedOut = true;
   if (!opts.missed) keepLoopNames(snap, opts.previous, loopNames(snap.code, collected.adapter.id), block);
   // O gdb para no for antes de o "int i = 0" rodar: ali o i também é lixo.
   if (source && collected.adapter.id === 'c' && (!opts.previous || (!opts.missed && loopArrival(opts.previous, snap, block, reason) === 'start'))) dropVariables(snap, loopVariables(source.text, snap.line));

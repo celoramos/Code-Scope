@@ -19,10 +19,25 @@ export interface FunctionPlace {
   text: string;
   /** Corpo de uma class do Python, que roda uma vez, quando a classe é definida. */
   classBody?: true;
-  /** Há um yield ou um await entre o começo da função e a linha: ela já pode ter pausado. */
-  pausesBefore: boolean;
-  /** A função tem yield ou await em algum lugar. */
-  pauses: boolean;
+  /** async def do Python. */
+  async?: true;
+  pauses: Pauses;
+}
+
+export type Pause = 'yield' | 'await';
+
+/** Onde um código pausa, visto de uma linha dele. Não conta o que está numa função de dentro, num texto ou num comentário. */
+export interface Pauses {
+  /** Acima da linha: ele já pausou. */
+  before?: Pause;
+  /** No comando da linha. */
+  here?: Pause;
+  /** Sem o before: ele pode ter pausado numa volta de antes do laço em que a linha está, ou num yield from acima dela. */
+  maybe?: Pause;
+  /** Da linha em diante, com as voltas que ainda faltam do laço. */
+  ahead?: Pause;
+  /** O comando da linha não pausa: prende a thread ali até uma tarefa acabar (o .Result e o .Wait() do C#). */
+  holds?: true;
 }
 
 export interface BraceFunction {
@@ -42,7 +57,7 @@ export interface BraceFunction {
 // O if pode ser um valor: x = if (a > b) { do Ruby, let x = match f(y) { do Rust.
 const CONTROL = /^\s*(?:\}\s*)?(?:[^(){}]*=\s*|return\s+)?(?:else\s*)?(?:if|for|while|switch|catch|try|do|else|synchronized|foreach|using|lock|unless|until|loop|match|unsafe)\b/;
 const FUNCTION_HEADER = /(?:\)\s*(?:throws\s+[\w.,\s]+|const|noexcept|override|final|async\*?|sync\*|:\s*[\w<>[\]|.,?\\&\s]+)*\s*$|=>\s*$|^\s*(?:func\b|(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe)\s+)*fn\b))/;
-const PAUSE = /\b(?:yield|await)\b/;
+const LOOP = /\b(?:for|foreach|while|do|loop|until|repeat)\b/;
 /** Linhas de um cabeçalho quebrado em várias. */
 const MAX_HEADER = 12;
 
@@ -86,10 +101,139 @@ function unnamedParams(header: string): string | undefined {
   return undefined;
 }
 
+/** Espaços no lugar de um texto. O await da conta que está dentro dele, "{await busca(1)}", continua lá: ele pausa. */
+function blank(text: string): string {
+  if (!text.includes('await')) return ' '.repeat(text.length);
+  const parts = text.split(/(\{[^{}]*\bawait\b[^{}]*\})/);
+  return parts.map((part, k) => (k % 2 ? part.replace(/\bawait\b|[^]/g, (s) => (s === 'await' ? s : ' ')) : ' '.repeat(part.length))).join('');
+}
+
 /** As linhas com os textos e os comentários em branco, no mesmo lugar. */
-const plainLines = (source: string) => source.split(/\r?\n/).map((l) => l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/.*$/g, (s) => ' '.repeat(s.length)));
+const plainLines = (source: string) => source.split(/\r?\n/).map((l) => l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/.*$/g, blank));
 
 let last: { source: string; plain: string[]; functions: BraceFunction[] } | undefined;
+
+/** Só pelas palavras, para quem não achou a função no código. */
+export const pauseIn = (code: string): Pause | undefined => /\b(yield|await)\b/.exec(code)?.[1] as Pause | undefined;
+
+/** yield from conta(), yield* conta(): se a outra não entregar nada, esta nem pausa. */
+const DELEGATES = /\byield\s*(?:from\b|\*)/g;
+
+/** string.Join(", ", v) não espera ninguém; thread.Join() espera. */
+const HOLDS = /\.(?:Result(?![\p{L}\p{N}_]|\s*\(|\s*=(?!=))|Wait(?:All|Any)?\s*\(|GetResult\s*\(|Join\s*\(\s*\))/u;
+
+/** Onde o corpo pausa, visto da linha k dele. body já vem sem os textos, os comentários e as funções de dentro. */
+function pausesAt(body: string[], k: number, python: boolean): Pauses {
+  const holding = !python && body.some((l) => HOLDS.test(l));
+  if (!holding && !body.some(pauseIn)) return {};
+  // No cabeçalho, a função ainda não começou.
+  const [from, to] = statementAt(body, Math.max(0, k));
+  const holds = holding && HOLDS.test(body.slice(from, to + 1).join(' '));
+  const [start, end] = loopsIn(body, python).filter(([a, b]) => a <= from && from <= b).sort(([a], [b]) => a - b)[0] ?? [from, from - 1];
+  // O gerador async tem os dois: o yield é o que faz dele um gerador.
+  const pause = (lines: string[]): Pause | undefined => (lines.some((l) => /\byield\b/.test(l)) ? 'yield' : lines.some(pauseIn) ? 'await' : undefined);
+  const above = body.slice(0, from);
+  const before = pause(above.map((l) => l.replace(DELEGATES, '')));
+  const found = { before, here: pause(body.slice(from, to + 1)), maybe: before ? undefined : pause([...above, ...body.slice(start, end + 1)]), ahead: pause(body.slice(start)) };
+  return { ...Object.fromEntries(Object.entries(found).filter(([, p]) => p)), ...(holds ? { holds } : {}) };
+}
+
+const balance = (code: string) => count(code, '(') + count(code, '[') - count(code, ')') - count(code, ']');
+
+/** Primeira e última linha do comando que passa pela linha k: await gather(a, b) pode ocupar várias. */
+function statementAt(body: string[], k: number): [number, number] {
+  let from = k;
+  for (let i = k - 1, open = 0; i >= 0 && k - i <= MAX_HEADER; i--) {
+    open += balance(body[i]);
+    if (open <= 0) continue;
+    from = i;
+    open = 0;
+  }
+  let to = from;
+  for (let open = balance(body[from] ?? ''); to < body.length - 1 && to - k < MAX_HEADER && (open > 0 || to < k); open += balance(body[to])) to++;
+  return [from, to];
+}
+
+/** Os laços de um corpo: a linha do cabeçalho e a última de cada um. */
+function loopsIn(body: string[], python: boolean): [number, number][] {
+  const loops: [number, number][] = [];
+  /** Linha do cabeçalho de cada chave aberta, quando ela é de um laço. */
+  const open: (number | undefined)[] = [];
+  for (const [i, text] of body.entries()) {
+    if (python) {
+      if (!/^\s*(?:await\s+)?(?:for|while)\b/.test(text)) continue;
+      let end = i;
+      while (end + 1 < body.length && (!body[end + 1].trim() || indentOf(body[end + 1]) > indentOf(text))) end++;
+      loops.push([i, end]);
+      continue;
+    }
+    // for (...) sem chaves: o corpo está na mesma linha ou na de baixo.
+    if (LOOP.test(text) && !/[{}]/.test(text)) loops.push([i, /;\s*$/.test(text) ? i : i + 1]);
+    for (let c = 0; c < text.length; c++) {
+      if (text[c] === '{') {
+        // A chave sozinha na linha é do cabeçalho de cima.
+        let at = i;
+        if (!text.slice(0, c).trim()) while (at > 0 && !body[--at].trim());
+        open.push(LOOP.test(body[at]) ? at : undefined);
+      } else if (text[c] === '}') {
+        const at = open.pop();
+        if (at !== undefined) loops.push([at, i]);
+      }
+    }
+  }
+  return loops;
+}
+
+const indentOf = (s: string) => /^\s*/.exec(s)?.[0].length ?? 0;
+
+/** As linhas de um trecho com chaves, sem o que está dentro das funções de dentro dele. */
+function withoutInner(lines: string[], from: number, functions: BraceFunction[]): string[] {
+  const own = [...lines];
+  for (const f of functions)
+    for (let i = Math.max(f.open - from, 0); i <= f.end - from && i < own.length; i++) {
+      const [start, end] = [i === f.open - from ? f.from + 1 : 0, i === f.end - from ? f.to : own[i].length];
+      own[i] = own[i].slice(0, start) + ' '.repeat(Math.max(0, end - start)) + own[i].slice(end);
+    }
+  return own.map((l) => withoutArrows(l.replace(/`(?:[^`\\]|\\.)*`/g, blank)));
+}
+
+/** ids.forEach(async (id) => await busca(id)): o await é da arrow, e não de quem chamou o forEach. */
+function withoutArrows(line: string): string {
+  let out = line;
+  for (const m of line.includes('=>') ? [...line.matchAll(ARROW('=>'))].reverse() : []) {
+    let end = m.index + m[0].length;
+    for (let open = 0; end < out.length; end++) {
+      if (/[([{]/.test(out[end])) open++;
+      else if (/[)\]}]/.test(out[end]) && open-- === 0) break;
+      else if (/[,;]/.test(out[end]) && open === 0) break;
+    }
+    out = `${out.slice(0, m.index + m[0].length)} ${out.slice(end)}`;
+  }
+  return out;
+}
+
+/** Textos e comentários do Python. O segundo grupo são as aspas do texto que continua nas linhas de baixo. */
+const PYTHON_TEXT = /("""|''')[^]*?\1|("""|''')[^]*$|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|#.*$/g;
+
+/** O corpo de uma def, sem os textos, os comentários e as funções e classes de dentro. */
+function ownPython(lines: string[]): string[] {
+  let inner = Infinity;
+  let quotes = '';
+  return lines.map((l) => {
+    const end = quotes ? l.indexOf(quotes) : 0;
+    if (end < 0) return '';
+    const rest = quotes ? ' '.repeat(end + 3) + l.slice(end + 3) : l;
+    quotes = '';
+    const code = rest.replace(PYTHON_TEXT, (s: string, _closed?: string, opened = '') => {
+      quotes = opened || quotes;
+      return blank(s);
+    });
+    if (!code.trim() || indentOf(code) > inner) return '';
+    inner = /^\s*(?:async\s+)?(?:def|class)\b/.test(code) ? indentOf(code) : Infinity;
+    // O async for e o async with esperam sem escrever a palavra.
+    return code.replace(/\basync(?=\s+(?:for|with)\b)/g, 'await');
+  });
+}
 
 /** As linhas que braceFunctions já preparou. */
 function plainOf(source: string): string[] {
@@ -134,11 +278,23 @@ export function braceFunctions(source: string): BraceFunction[] {
   return functions;
 }
 
-/** O que está entre as chaves. */
-function bodyText(source: string, f: BraceFunction): string {
+/** O que está entre as chaves. As colunas da primeira linha continuam no lugar. */
+function bodyLines(source: string, f: BraceFunction): string[] {
   const lines = plainOf(source).slice(f.open - 1, f.end);
   lines.push((lines.pop() ?? '').slice(0, f.to));
-  return [lines[0].slice(f.from + 1), ...lines.slice(1)].join('\n');
+  return [' '.repeat(f.from + 1) + lines[0].slice(f.from + 1), ...lines.slice(1)];
+}
+
+const bodyText = (source: string, f: BraceFunction) => bodyLines(source, f).join('\n');
+
+function bracePauses(source: string, f: BraceFunction, line: number): Pauses {
+  const inner = braceFunctions(source).filter((g) => g !== f && (g.open > f.open || (g.open === f.open && g.from > f.from)) && (g.end < f.end || (g.end === f.end && g.to < f.to)));
+  return pausesAt(withoutInner(bodyLines(source, f), f.open, inner), line - f.open, false);
+}
+
+/** O mesmo para o código de fora das funções, que também pausa no JavaScript e no C#. */
+export function filePauses(source: string, line: number): Pauses {
+  return /\bawait\b/.test(source) || HOLDS.test(source) ? pausesAt(withoutInner(plainOf(source), 1, braceFunctions(source)), line - 1, false) : {};
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -159,8 +315,7 @@ function braceFunctionAt(source: string, line: number, name: string): FunctionPl
       body: firstCode(lines, f.open + 1) ?? f.open,
       params: withoutDefaults(paren < 0 ? f.header : f.header.slice(paren)),
       text: bodyText(source, f),
-      pausesBefore: PAUSE.test(lines.slice(f.open, line - 1).join('\n')),
-      pauses: PAUSE.test(lines.slice(f.start - 1, f.end).join('\n')),
+      pauses: bracePauses(source, f, line),
     };
   }
   return undefined;
@@ -176,7 +331,7 @@ const withoutDefaults = (params: string) => params.replace(/=(?!>)[^,)]*/g, '');
 
 function pythonFunctionAt(source: string, line: number, name: string): FunctionPlace | undefined {
   const lines = source.split(/\r?\n/);
-  const indent = (s: string) => /^\s*/.exec(s)?.[0].length ?? 0;
+  const indent = indentOf;
   const header = new RegExp(`^\\s*(?:async\\s+)?(def|class)\\s+${escape(name)}${NAME_END}`, 'u');
   for (let i = Math.min(line, lines.length) - 1; i >= 0; i--) {
     const m = header.exec(lines[i]);
@@ -195,14 +350,16 @@ function pythonFunctionAt(source: string, line: number, name: string): FunctionP
       while (body < end && !(lines[body - 1].trim().length > 3 && lines[body - 1].trimEnd().endsWith(doc[1]))) body++;
       body = firstCode(lines, body + 1) ?? body;
     }
+    // Nem o global e o nonlocal.
+    while (body < end && /^\s*(?:global|nonlocal)\b/.test(lines[body - 1])) body = firstCode(lines, body + 1) ?? end;
     return {
       start: i + 1,
       body,
       params: withoutDefaults(head.slice(Math.max(0, head.indexOf('(')))),
       text: lines.slice(open + 1, end).join('\n'),
       ...(m[1] === 'class' ? { classBody: true as const } : {}),
-      pausesBefore: PAUSE.test(lines.slice(open + 1, line - 1).join('\n')),
-      pauses: PAUSE.test(lines.slice(open + 1, end).join('\n')),
+      ...(/^\s*async\b/.test(lines[i]) ? { async: true as const } : {}),
+      pauses: pausesAt(ownPython(lines.slice(open + 1, end)), line - open - 2, true),
     };
   }
   return undefined;
@@ -241,7 +398,10 @@ export function unnamedAt(source: string, at: { line: number; column?: number },
   // As que podem ser, da mais de dentro para a mais de fora.
   const places = [...text.matchAll(INLINE[language] ?? /(?!)/g)]
     .filter((m) => m.index < column)
-    .map((m): FunctionPlace => ({ start: at.line, column: m.index + 1, body: at.line, params: withoutDefaults(m[1]), text: text.slice(m.index + m[0].length), pausesBefore: false, pauses: false }))
+    .map((m): FunctionPlace => {
+      const body = text.slice(m.index + m[0].length);
+      return { start: at.line, column: m.index + 1, body: at.line, params: withoutDefaults(m[1]), text: body, pauses: pausesAt([withoutArrows(body)], 0, python) };
+    })
     .reverse();
   /** A que tem a linha no meio dela: só perde para as de dentro. */
   let around: FunctionPlace | undefined;
@@ -262,15 +422,13 @@ export function unnamedAt(source: string, at: { line: number; column?: number },
 
 function unnamedPlace(source: string, f: BraceFunction, line: number, params: string): FunctionPlace {
   const lines = source.split(/\r?\n/);
-  const text = bodyText(source, f);
   return {
     start: f.start,
     ...(f.start === f.end ? { column: f.from + 1 } : {}),
     body: firstCode(lines, f.open + 1) ?? f.open,
     params: withoutDefaults(params),
-    text,
-    pausesBefore: PAUSE.test(lines.slice(f.open, line - 1).join('\n')),
-    pauses: PAUSE.test(text),
+    text: bodyText(source, f),
+    pauses: bracePauses(source, f, line),
   };
 }
 

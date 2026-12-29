@@ -1,5 +1,5 @@
 import { callChanges, ownVars } from './calls';
-import type { Snapshot } from './snapshot';
+import type { Scalar, Snapshot } from './snapshot';
 
 /*
  * Árvore de recursão: todas as chamadas desde o começo, cada uma pendurada em
@@ -57,8 +57,9 @@ export function buildCallTree(past: readonly Snapshot[]): CallTree | undefined {
     ...Array.from({ length: first.callsBelow?.total ?? 0 }, () => node('', [])),
     ...(first.calls ?? []).filter((c) => !c.library).map((c) => (c.program ? node('', []) : node(c.kind ? 'ƒ' : c.name, ownVars(c), c.fn))),
   ];
-  /** Chamadas pausadas num yield ou num await: a mesma volta para a pilha depois. */
+  /** Chamadas que pausaram num yield ou num await, com as variáveis do começo delas: a mesma volta para a pilha depois. */
   const paused: CallNode[] = [];
+  const started = new Map<CallNode, readonly Scalar[]>();
   for (let k = 1; k < stack.length; k++) stack[k - 1].children.push(stack[k]);
   const root = stack[0];
 
@@ -77,16 +78,20 @@ export function buildCallTree(past: readonly Snapshot[]): CallTree | undefined {
         if (c.value !== undefined) done.returned = c.value;
       } else {
         const name = c.what === 'module' ? '' : c.what ? 'ƒ' : c.name;
-        const back = c.resumed ? paused.map((n) => n.name === name && n.fn === c.fn).lastIndexOf(true) : -1;
-        if (back >= 0) {
+        const same = (n: CallNode) => n.name === name && n.fn === c.fn;
+        // fib(3) e fib(2) pausadas ao mesmo tempo: o n diz qual delas voltou.
+        const equal = (n: CallNode) => same(n) && (started.get(n) ?? []).every((v) => c.vars.every((w) => w.name !== v.name || w.value === v.value));
+        const back = c.resumed ? [equal, same].map((test) => paused.map(test).lastIndexOf(true)).find((k) => k >= 0) : undefined;
+        if (back !== undefined) {
           const [again] = paused.splice(back, 1);
           again.active = true;
           stack.push(again);
           continue;
         }
-        const parent = stack[stack.length - 1];
         const child = node(name, c.vars, c.fn);
-        if (parent) parent.children.push(child);
+        started.set(child, c.vars);
+        // Ninguém embaixo dela: a do setTimeout e a que o asyncio marcou ficam penduradas no começo do programa.
+        (stack.at(-1) ?? root).children.push(child);
         stack.push(child);
       }
     }

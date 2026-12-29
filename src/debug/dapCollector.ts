@@ -4,7 +4,9 @@ import { alignHeap } from '../model/heapIdentity';
 import { isRangeGroup, type IndirectSequence, type LanguageAdapter, type VariableShape } from './adapters/adapter';
 import { HeapCollector, linkSameArrays } from './heapCollector';
 import { nodeValue } from '../model/heap';
-import { isParameter, mayChange, parameterOrder, type FunctionPlace } from '../model/functionAt';
+import { isParameter, mayChange, parameterOrder, pauseIn, type FunctionPlace, type Pauses } from '../model/functionAt';
+import { heldBefore, pausedBefore } from '../model/calls';
+import { usesName } from '../model/names';
 
 type Sequence = Extract<VariableShape, { kind: 'sequence' }>;
 
@@ -46,6 +48,10 @@ export interface CollectOptions {
   lines?: (file: string) => Promise<readonly string[] | undefined>;
   /** Passo anterior: objetos sem identidade no debugger herdam o id pelos caminhos. */
   previous?: Snapshot;
+  /** Todos os passos de antes, para reconhecer a função que o painel já viu pausar. */
+  past?: readonly Snapshot[];
+  /** Quem chegou até aqui foi um passo: numa função que começa agora, ele para na primeira linha dela. */
+  walked?: boolean;
   /**
    * Nomes que a função parada usa e nomes declarados fora das funções, para trazer as variáveis
    * de fora que ela usa (a lista global, o static int[] memo). undefined no topo do programa,
@@ -56,6 +62,8 @@ export interface CollectOptions {
   functionAt?: (file: string, line: number, name: string, adapter: LanguageAdapter) => Promise<FunctionPlace | undefined>;
   /** O mesmo para a função sem nome, pelas variáveis que são dela. */
   unnamedAt?: (f: DapStackFrame, own: ReadonlySet<string>, adapter: LanguageAdapter) => Promise<FunctionPlace | undefined>;
+  /** Onde o código de fora das funções pausa, visto da linha: o await no topo do arquivo. */
+  filePauses?: (file: string, line: number) => Promise<Pauses | undefined>;
   /** Tamanho de cada ponteiro que é array, achado no código ("v" => "n"): o int v[] do C. */
   pointerLengths?: (file: string, line: number) => Promise<ReadonlyMap<string, string> | undefined>;
   /** Nomes que o debugger já mostra e que ainda não têm valor: o C lista a variável antes de a linha dela rodar. */
@@ -116,7 +124,7 @@ export async function collectSnapshot(
   // Daqui em diante toda resposta de "variables" já vem arrumada pelo adaptador.
   session = adapter.translate?.(session, lines) ?? normalizing(session, adapter);
 
-  const user = programFrames(stackFrames);
+  const { frames: user } = programFrames(stackFrames);
   /** As locais de um quadro que já têm valor. */
   const born = async (f: DapStackFrame, vars: DapVariable[]) => {
     const at = { file: f.source?.path ?? file, line: f.line, name: functionName(f.name).name, height: user.length - 1 - user.indexOf(f) };
@@ -276,7 +284,7 @@ export async function collectSnapshot(
   if (refs.length > 0) snapshot.refs = refs;
   alignHeap(opts.previous, snapshot);
 
-  const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, unnamedAt: opts.unnamedAt, lines, locals: frameLocals, scopes, born });
+  const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, unnamedAt: opts.unnamedAt, filePauses: opts.filePauses, past: opts.past, walked: opts.walked, sources: opts.lines, lines, locals: frameLocals, scopes, born });
   if (calls.length > 0) snapshot.calls = calls;
   if (below) snapshot.callsBelow = below;
 
@@ -398,25 +406,34 @@ async function readLocals(
 
 const isLibrary = (f: DapStackFrame): boolean => f.source?.presentationHint === 'deemphasize';
 
+/** Por que ninguém espera pela função mais de baixo: ela tinha pausado num await, ou tinha ficado marcada para depois. */
+type Gap = 'await' | 'later';
+
+/** As filas do Node, que chamam de volta a função que pausou. Só às vezes o js-debug as manda. */
+const NODE_QUEUE = /^<node_internals>\/internal\/(?:process\/task_queues|timers)$/;
+
 /**
  * As chamadas do programa, do topo para baixo. A biblioteca no meio fica de fora, e quem chamou por ela continua
  * esperando embaixo (o require e o emit do Node, o forEach do Java). Ela só entra quando o programa parou dentro
  * dela. Qualquer outro quadro encerra a pilha: embaixo do rótulo do js-debug está quem marcou a função para
  * depois, que não espera por ela.
  */
-function programFrames(frames: DapStackFrame[]): DapStackFrame[] {
-  const calls: DapStackFrame[] = [];
+function programFrames(all: DapStackFrame[]): { frames: DapStackFrame[]; gap?: Gap } {
+  const frames: DapStackFrame[] = [];
   let inLibrary = true;
-  for (const f of frames) {
+  // Uma função da biblioteca chamou a do programa: quem pausou no await foi ela.
+  let called = false;
+  for (const f of all) {
     if (isLibrary(f)) {
-      if (inLibrary && f.source?.path) calls.push(f);
+      if (inLibrary && f.source?.path) frames.push(f);
+      called ||= !NODE_QUEUE.test(f.source?.path ?? '');
       continue;
     }
-    if (!isUserFrame(f)) break;
-    inLibrary = false;
-    calls.push(f);
+    if (!isUserFrame(f)) return { frames, ...(f.presentationHint === 'label' && !inLibrary ? { gap: f.name === 'await' && !called ? 'await' : 'later' } : {}) };
+    inLibrary = called = false;
+    frames.push(f);
   }
-  return calls;
+  return { frames };
 }
 
 export function isUserFrame(f: DapStackFrame): boolean {
@@ -467,8 +484,10 @@ function unnamed(raw: string): { kind: CallKind; owner?: string } | undefined {
 /** Prefixos que o debugger põe no nome da função e que não são classes do aluno. */
 const NOT_OWNERS = new Set(['global', 'Object', 'Module', '<anonymous>', 'exports', 'main']);
 
-interface CallContext extends Pick<CollectOptions, 'functionAt' | 'unnamedAt'> {
+interface CallContext extends Pick<CollectOptions, 'functionAt' | 'unnamedAt' | 'filePauses' | 'past' | 'walked'> {
   userTypes?: ReadonlySet<string>;
+  /** Linhas de um arquivo do programa. */
+  sources: CollectOptions['lines'];
   /** Linhas do arquivo parado. */
   lines: readonly string[];
   /** Locais e escopos do quadro parado, já lidos. */
@@ -503,9 +522,39 @@ function isAtomic(adapter: LanguageAdapter, v: DapVariable | undefined): boolean
   return shape?.kind === 'integer' || (shape?.kind === 'scalar' && !shape.callable && ATOMIC.test(shape.value) && !(shape.value.startsWith('"') && MUTABLE_TEXT.has(adapter.id)));
 }
 
+/** Nestas, o yield é outra coisa: no Ruby ele chama o bloco, no Java dá o valor do switch, no Go e no C++ é uma função. */
+const NO_PAUSES = new Set(['ruby', 'java', 'go', 'c']);
+/** Nestas, o código de fora das funções também pode esperar num await. */
+const TOP_AWAIT = new Set(['javascript', 'csharp']);
+/** Nestas, a função que volta depois de um await não tem embaixo quem a chamou. */
+const RESUMED_ALONE = new Set(['javascript', 'csharp', 'dart']);
+
+interface CallPlace {
+  /** O quadro parado, chegado por um passo. */
+  walked: boolean;
+  /** Nenhuma outra função está embaixo dela. */
+  alone: boolean;
+  gap?: Gap;
+  named: boolean;
+  /** O painel já a viu pausar? */
+  seen: () => boolean;
+}
+
+/** A função já tinha rodado um pedaço e pausado antes desta parada? */
+function hadPaused(adapter: LanguageAdapter, { pauses: { before, here, maybe }, body }: FunctionPlace, line: number, at: CallPlace): boolean {
+  if (before === 'yield') return true;
+  if (RESUMED_ALONE.has(adapter.id)) {
+    if (!at.alone) return maybe === 'yield' && at.seen();
+    // O js-debug diz quando foi um await. Sem isso, a que tem nome e está sozinha pode estar em outra volta do laço.
+    return !(at.gap && adapter.id === 'javascript') && (before !== undefined || (at.named && maybe !== undefined));
+  }
+  // O debugpy para de novo na linha do await quando a espera acaba.
+  return before !== undefined || (at.walked && here !== undefined && line > body && adapter.id === 'python') || (maybe !== undefined && at.seen());
+}
+
 async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames: DapStackFrame[], top: Snapshot, ctx: CallContext): Promise<{ calls: CallFrame[]; below?: CallsBelow }> {
   const { userTypes } = ctx;
-  const all = programFrames(stackFrames);
+  const { frames: all, gap } = programFrames(stackFrames);
   const user = all.slice(0, MAX_CALLS);
   const calls: CallFrame[] = [];
   // A recursão funda para nas mesmas poucas linhas: cada uma é procurada no código uma vez.
@@ -515,6 +564,14 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
     const key = `${file}:${f.line}:${name}`;
     if (!places.has(key)) places.set(key, ctx.functionAt?.(file, f.line, name, adapter).catch(() => undefined) ?? Promise.resolve(undefined));
     return places.get(key) as Promise<FunctionPlace | undefined>;
+  };
+  const pausesOutside = async (f: DapStackFrame): Promise<Pauses | undefined> => (TOP_AWAIT.has(adapter.id) ? ctx.filePauses?.(f.source?.path ?? '', f.line).catch(() => undefined) : {});
+  /** No asyncio, a tarefa fica em cima de quem ligou o laço de eventos. Só espera por ela quem é async ou a cita na linha: asyncio.run(main()). */
+  const waitsFor = async (below: DapStackFrame, name: string) => {
+    const caller = functionName(below.name);
+    if (!caller.program && !caller.kind && (await placeOf(below, caller.name))?.async) return true;
+    const lines = await ctx.sources?.(below.source?.path ?? '').catch(() => undefined);
+    return !lines || usesName(lines[below.line - 1] ?? '', name);
   };
   /** Identidade da função: o arquivo e a linha onde ela começa ou, sem o código, a assinatura que o debugger deu. */
   const identity = (f: DapStackFrame, name: string, place: FunctionPlace | undefined) =>
@@ -557,26 +614,40 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
       const shape = self ? adapter.shape(self) : undefined;
       if (shape?.kind === 'object') owner = shape.type;
     }
-    const resumed = place?.pauses && !place.classBody && (f.line > place.body ? place.pausesBefore : adapter.id === 'python' && [...own].some((n) => !n.startsWith('(return)') && !isParameter(place, n)));
     const params = kind === 'anonymous' ? adapter.blockParams?.(ctx.lines, f.line) : undefined;
-    const args = vars.filter((v) => own.has(v.name) && (params ? params.includes(v.name) : !place || resumed || isParameter(place, v.name))).map((v) => v.name);
-    // O debugpy dá as variáveis em ordem alfabética; a frase segue a ordem dos parâmetros.
-    if (place && !resumed) args.sort((x, y) => parameterOrder(place, x) - parameterOrder(place, y));
     const fn = program ? baseName(f.source?.path ?? '') : kind === 'anonymous' && !place ? undefined : identity(f, name, place);
     const aliases = adapter.id === 'php' || (adapter.id === 'c' && !/\.c$/i.test(f.source?.path ?? ''));
     const fixed = vars.filter((v) => (params ? params.includes(v.name) : place && isParameter(place, v.name) && !mayChange(place, v.name, aliases)) && isAtomic(adapter, listed.find((x) => x.name === v.name))).map((v) => v.name);
+    const call: CallFrame = { name, line: f.line, ...(fn && fn !== name ? { fn } : {}), ...(program ? { program } : {}), ...(kind ? { kind } : {}), ...(fixed.length > 0 ? { fixed } : {}), vars };
+    const alone = k === all.length - 1;
+    /** No C#, quem chamou com .Result ou .Wait() ficou preso na linha enquanto a tarefa andava em outra thread. */
+    const held = adapter.id === 'csharp' && heldBefore(ctx.past ?? [], call);
+    const pauses = NO_PAUSES.has(adapter.id) || place?.classBody ? {} : program ? await pausesOutside(f) : place?.pauses;
+    // Na linha parada, a palavra pode estar num texto, numa função de dentro ou querer dizer outra coisa.
+    const pausing = pauses?.here ?? (k === 0 && pauses && pauseIn(ctx.lines[f.line - 1] ?? '') ? false : undefined);
+    const resumed =
+      held ||
+      (alone && gap === 'await') ||
+      // A que ela espera, na própria linha, já tinha pausado: ela pausou junto.
+      (pauses?.here !== undefined && calls.at(-1)?.resumed === true) ||
+      (program
+        ? alone && !gap && (pauses?.before ?? pauses?.maybe) !== undefined
+        : place !== undefined && pauses === place.pauses && hadPaused(adapter, place, f.line, { walked: k === 0 && ctx.walked === true, alone, gap, named: !kind, seen: () => pausedBefore(ctx.past ?? [], call, own) }));
+    const later = !resumed && !program && (alone ? gap !== undefined : adapter.id === 'python' && place?.async === true && !(await waitsFor(all[k + 1], name)));
+    const args = vars.filter((v) => own.has(v.name) && (params ? params.includes(v.name) : !place || resumed || isParameter(place, v.name))).map((v) => v.name);
+    // O debugpy dá as variáveis em ordem alfabética; a frase segue a ordem dos parâmetros.
+    if (place && !resumed) args.sort((x, y) => parameterOrder(place, x) - parameterOrder(place, y));
     calls.push({
-      name,
-      line: f.line,
-      ...(fn && fn !== name ? { fn } : {}),
-      ...(program ? { program } : {}),
-      ...(kind ? { kind } : {}),
+      ...call,
       ...(owner && !program ? { owner } : {}),
       ...(program || (args.length === vars.length && args.every((n, i) => n === vars[i].name)) ? {} : { args }),
-      ...(fixed.length > 0 ? { fixed } : {}),
       ...(resumed ? { resumed } : {}),
+      ...(held ? { held } : {}),
+      ...(adapter.id === 'csharp' && pauses?.holds ? { holds: true as const } : {}),
+      ...(pauses?.ahead ? { pauses: pauses.ahead } : {}),
+      ...(pausing === undefined ? {} : { pausing }),
+      ...(later ? { later } : {}),
       ...(isLibrary(f) ? { library: true as const } : {}),
-      vars,
     });
   }
   const rest = all.slice(MAX_CALLS);

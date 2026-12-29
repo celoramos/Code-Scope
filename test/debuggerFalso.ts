@@ -39,6 +39,8 @@ export interface FakeProgram {
   evaluate?: Record<string, Raw | string>;
   pages?: (v: Raw, page: Paging) => Raw[];
   previous?: Snapshot;
+  /** Todos os passos de antes, no lugar do previous. */
+  past?: readonly Snapshot[];
   /** Por que o debugger parou, e se foi um passo que a pessoa pediu que chegou ali. */
   reason?: string;
   stepped?: boolean;
@@ -102,7 +104,7 @@ export async function stepOf(p: FakeProgram): Promise<Step & { asked: string[] }
     debugType: p.type,
     limits: { maxElements: 50, maxArrays: 20 },
     readSource: async () => toSource(p.source),
-    previous: p.previous,
+    ...(p.past ? { past: p.past } : { previous: p.previous }),
     reason: p.reason,
     stepped: p.stepped,
   });
