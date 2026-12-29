@@ -72,7 +72,7 @@ export const ownVars = (f: CallFrame): Scalar[] => f.args?.flatMap((name) => f.v
 const functionKey = (f: CallFrame) => f.fn ?? f.name;
 
 /** A mesma função, e não outra com o mesmo nome. Sem fn (sessão salva antes, código sem leitura), vale o nome. */
-function sameFunction(a: CallFrame, b: CallFrame): boolean {
+export function sameFunction(a: CallFrame, b: CallFrame): boolean {
   return a.name === b.name && a.kind === b.kind && (a.fn === undefined || b.fn === undefined || a.fn === b.fn);
 }
 

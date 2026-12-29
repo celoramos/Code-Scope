@@ -14,7 +14,7 @@ export interface Block {
   to: number;
   /** O corpo está na mesma linha do if ou do laço. */
   inline?: true;
-  /** O programa parou no corpo, e não na condição (o js-debug para mais de uma vez na mesma linha). */
+  /** O programa parou no corpo, e não na condição (o js-debug e o vsdbg param mais de uma vez na mesma linha). */
   inside?: true;
   /** O programa parou depois do corpo, ainda na mesma linha: if (a) x(); y(); */
   after?: true;
@@ -158,7 +158,7 @@ export function blockOf(lines: readonly string[], line: number, syntax: Syntax, 
     from: line + body.row,
     to: line + to,
     ...(inline ? { inline } : {}),
-    ...(inline && place.where === 'body' ? { inside: true as const } : {}),
+    ...(place.where === 'body' ? { inside: true as const } : {}),
     ...(place.where === 'after' ? { after: true as const } : {}),
     ...(place.from > indent ? { at: place.from - indent } : {}),
   };
@@ -224,7 +224,7 @@ function doBefore(text: string): boolean {
   return body.startsWith('{') ? closing([body], { row: 0, col: 0 }, '{', '}')?.col === body.length - 1 : body.endsWith(';');
 }
 
-/** A linha fecha um do { ... } while (x);? O corpo está para cima. */
+/** A linha fecha um do { ... } while (x);? O corpo está para cima, da chave em diante: é nela que o C# começa outra volta. */
 function doWhile(lines: readonly string[], line: number, rows: string[]): Block | undefined {
   if (!/^\s*(?:\}\s*)?(?:while|until\uE001)\s*\(.*\)\s*;?\s*$/.test(rows[0])) return undefined;
   // A chave que fecha o corpo está na própria linha, ou sozinha na de cima.
@@ -241,7 +241,7 @@ function doWhile(lines: readonly string[], line: number, rows: string[]): Block 
       if (text[col] === '}') depth++;
       else if (text[col] === '{' && --depth === 0) {
         const before = text.slice(0, col).trim() || (row > 0 ? code(lines[row - 1], false).trim() : '');
-        return /(?:^|[^\p{L}\p{N}_$])do$/u.test(before) ? { from: row + 2, to: line - 1, tail: true } : undefined;
+        return /(?:^|[^\p{L}\p{N}_$])do$/u.test(before) ? { from: row + 1, to: line - 1, tail: true } : undefined;
       }
     }
   }

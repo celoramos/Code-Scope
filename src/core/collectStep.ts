@@ -1,14 +1,15 @@
 import { collectSnapshot, type Collected, type FramePlace, type Limits, type Session } from '../debug/dapCollector';
 import { applyCollectionRoles, applyEmptyMaps, pickAdapter } from '../debug/adapters';
-import { declaredClasses, declaredEnums } from '../debug/adapters/adapter';
+import { declaredClasses, declaredEnums, type LanguageAdapter } from '../debug/adapters/adapter';
 import { evaluateCondition, type HeaderRun } from '../debug/conditionEval';
 import { readErrorText, readExceptionInfo, type ExceptionInfoBody } from '../debug/exceptionFilters';
 import { parseAnnotations } from '../model/annotations';
 import { blockOf, breaksOut, headerAt, inCatch, inSameLoop } from '../model/block';
 import { ownCall } from '../model/callee';
-import { commandAt } from '../model/command';
+import { braceAt, commandAt } from '../model/command';
 import { callChanges } from '../model/calls';
 import { parseClasses } from '../model/classes';
+import { catchAround, notYetRun } from '../model/csharpDeclarations';
 import { walkedBy } from '../model/graph';
 import { indexNames } from '../model/indexNames';
 import { isLoop, parseCondition, type Syntax } from '../model/condition';
@@ -166,18 +167,25 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
       const s = await sourceOf(file);
       return s ? pointerLengths(s.text, line) : undefined;
     },
-    // Em C, a variável declarada mais abaixo guarda lixo: só entra quando a declaração rodar.
+    // Em C, a variável declarada mais abaixo guarda lixo, e em C#, 0, null ou o valor da volta anterior: só entra
+    // quando a declaração rodar.
     notYetDeclared: async (at, vars, adapter) => {
       const unborn = adapter.unborn ?? adapter.unavailable;
-      if (adapter.id !== 'c' && unborn === undefined) return undefined;
+      if (!LISTS_EARLY.has(adapter.id) && unborn === undefined) return undefined;
       const s = await sourceOf(at.file);
       if (!s) return undefined;
+      if (adapter.id === 'csharp') return notYetRun(s.text, at.line, at.column, vars, { ...sameCallBefore(opts.previous, at), stepped: opts.stepped === true && !opts.missed });
       if (unborn !== undefined) return notYetAssigned(adapter.braced?.(s.text) ?? s.text, at.line, vars.filter((v) => v.value === unborn).map((v) => v.name));
       return notYetDeclared(s.text, at.line, vars.map((v) => v.name), sameCallBefore(opts.previous, at));
     },
-    inCatch: async (file, line, name, adapter) => {
+    inCatch: async ({ file, line, column }, name, adapter) => {
       const s = await sourceOf(file);
+      if (s && adapter.id === 'csharp') return catchAround(s.text, line, column)?.name === name;
       return s ? inCatch(adapter.braced ? adapter.braced(s.text).split('\n') : s.lines, line, adapter.id === 'python', name) : undefined;
+    },
+    catchAt: async ({ file, line, column }) => {
+      const s = await sourceOf(file);
+      return s && catchAround(s.text, line, column);
     },
   });
   if (!collected) return undefined;
@@ -185,7 +193,10 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   const source = await sourceOf(snap.file);
   // Onde ficam os blocos e as funções: o próprio texto ou, no Ruby e no Lua, o equivalente com chaves.
   const shaped = source && collected.adapter.braced ? toSource(collected.adapter.braced(source.text)) : source;
-  snap.code = source?.lines[snap.line - 1]?.trim();
+  const column = collected.raw.frame.column;
+  const line = shaped?.lines[snap.line - 1];
+  const brace = collected.adapter.id === 'csharp' && line && column ? braceAt(line, column) : undefined;
+  snap.code = brace && !brace.opens ? brace.code : source?.lines[snap.line - 1]?.trim();
   if (source) applyEmptyMaps(snap, source.text, collected.adapter);
   if (source) applyCollectionRoles(snap, source.text, collected.adapter);
   if (source) applyTextRoles(snap, source.text);
@@ -215,13 +226,13 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
     if (exercise) snap.exercise = exercise;
   }
   if (opts.reason === 'exception') snap.exception = await readException(session, thread, opts.errorText);
-  const enters = shaped && !snap.exception ? ownCall(shaped.lines[snap.line - 1]?.trim(), shaped.text, collected.adapter.id === 'python') : undefined;
+  const enters = shaped && !snap.exception && !brace ? ownCall(shaped.lines[snap.line - 1]?.trim(), shaped.text, collected.adapter.id === 'python') : undefined;
   if (enters) snap.enters = enters;
   const syntax = conditionSyntax(collected.adapter.id);
-  const column = collected.raw.frame.column;
-  const line = shaped?.lines[snap.line - 1];
-  const place = shaped ? headerAt(shaped.lines, snap.line, syntax, column) : undefined;
-  const block = shaped ? blockOf(shaped.lines, snap.line, syntax, column) : undefined;
+  // Na chave que fecha um bloco, o que vem depois dela na linha ainda não rodou, e pode nem rodar.
+  const headers = brace?.code === '}' ? undefined : shaped?.lines;
+  const place = headers && headerAt(headers, snap.line, syntax, column);
+  const block = headers && blockOf(headers, snap.line, syntax, column);
   if (block) snap.block = block;
   const reason = opts.stepped && opts.previous && walkedTo(opts.previous, snap, shaped?.lines ?? [], syntax) ? 'step' : opts.reason;
   if (reason === 'breakpoint' && opts.previous) snap.jumped = true;
@@ -230,8 +241,8 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   // O gdb para no for antes de o "int i = 0" rodar: ali o i também é lixo.
   if (source && collected.adapter.id === 'c' && (!opts.previous || (!opts.missed && loopArrival(opts.previous, snap, block, reason) === 'start'))) dropVariables(snap, loopVariables(source.text, snap.line));
   // O js-debug e o vsdbg param em cada comando da linha.
-  const here = line && column && STOPS_AT_COMMANDS.has(collected.adapter.id) ? commandAt(line, column) : undefined;
-  if (here) snap.here = here;
+  const here = brace ?? (line && column && STOPS_AT_COMMANDS.has(collected.adapter.id) ? commandAt(line, column) : undefined);
+  if (here) snap.here = { from: here.from, code: here.code };
   const breaks = shaped && syntax !== 'python' ? breaksOut(shaped.lines, snap.line, column) : undefined;
   if (breaks) snap.breaks = breaks;
   if (shaped && syntax !== 'python' && line?.trim().startsWith('}')) {
@@ -282,8 +293,12 @@ function sameCallBefore(previous: Snapshot | undefined, at: FramePlace): Before 
   const k = at.height - (previous?.callsBelow?.total ?? 0);
   const call = previous?.calls?.[k];
   if (!previous || !call || call.name !== at.name) return {};
-  return { line: call.line, names: k === (previous.calls?.length ?? 0) - 1 ? variableNames(previous) : call.vars.map((v) => v.name) };
+  const top = k === (previous.calls?.length ?? 0) - 1;
+  return { line: call.line, names: top ? variableNames(previous) : call.vars.map((v) => v.name), ...(top ? { code: previous.here?.code } : {}) };
 }
+
+/** Listam a variável antes de a linha dela rodar, sem dizer que ela ainda não tem valor. */
+const LISTS_EARLY = new Set<LanguageAdapter['id']>(['c', 'csharp']);
 
 const STOPS_AT_COMMANDS = new Set(['javascript', 'csharp']);
 

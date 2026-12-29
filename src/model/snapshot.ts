@@ -147,8 +147,10 @@ export interface Snapshot {
   breaks?: 'switch' | 'loop';
   /** O que há na pilha embaixo de calls, quando ela não coube. */
   callsBelow?: CallsBelow;
-  /** Erro que um catch capturou e guardou numa variável (o "e"). */
-  caught?: { name: string; type: string; message?: string };
+  /** Erro que um catch capturou, com a variável em que ele o guardou (o "e"), se há uma. */
+  caught?: { name?: string; type: string; message?: string };
+  /** A linha que deu erro, enquanto nenhum catch ficou com ele: o programa ainda está num finally ou num when. */
+  failed?: number;
   /** Classes do arquivo: de quem herdam e que métodos escrevem. */
   classes?: Record<string, ClassInfo>;
   /** O programa parou por um erro que ninguém tratou. */

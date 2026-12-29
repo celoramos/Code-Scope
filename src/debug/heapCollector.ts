@@ -257,6 +257,8 @@ async function evalTrue(session: Session, frameId: number, expression: string): 
 }
 
 async function variables(session: Session, variablesReference: number): Promise<DapVariable[]> {
+  // Objeto sem campo nenhum: não há o que abrir.
+  if (variablesReference <= 0) return [];
   const res = (await session.customRequest('variables', { variablesReference })) as { variables?: DapVariable[] };
   return res.variables ?? [];
 }

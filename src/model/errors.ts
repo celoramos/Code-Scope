@@ -64,7 +64,7 @@ export function explainHandled(prev: Snapshot | undefined, next: Snapshot, langu
     title: m.handledTitle(c.type),
     handled: true,
     // "other" diz que o programa parou, e aqui ele continua.
-    sentences: [m.handledJump(prev.line, c.name, /\.pyw?$/i.test(next.file) ? 'except' : /\.rb$/i.test(next.file) ? 'rescue' : 'catch'), ...(kind === 'other' ? [] : [m.errorKind(kind, c.message ?? '')])],
+    sentences: [m.handledJump(prev.failed ?? prev.line, c.name, /\.pyw?$/i.test(next.file) ? 'except' : /\.rb$/i.test(next.file) ? 'rescue' : 'catch'), ...(kind === 'other' ? [] : [m.errorKind(kind, c.message ?? '')])],
   };
 }
 

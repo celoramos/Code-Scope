@@ -1,4 +1,4 @@
-import { stackSize, type CallChange } from './calls';
+import { sameFunction, stackSize, type CallChange } from './calls';
 import { alignHeap } from './heapIdentity';
 import type { Snapshot } from './snapshot';
 
@@ -24,6 +24,18 @@ export function callerBefore(past: readonly Snapshot[], snapshot: Snapshot, call
   const same = structuredClone(state);
   alignHeap(snapshot, same);
   return same;
+}
+
+/** A parada anterior na mesma chamada em que o último destes passos está. undefined quando ela acabou de começar. */
+export function lastHere(past: readonly Snapshot[]): Snapshot | undefined {
+  const now = past.at(-1);
+  const top = now?.calls?.at(-1);
+  for (let k = past.length - 2; now && k >= 0 && stackSize(past[k]) >= stackSize(now); k--) {
+    if (stackSize(past[k]) > stackSize(now)) continue;
+    const before = past[k].calls?.at(-1);
+    return top && before && sameFunction(top, before) ? past[k] : undefined;
+  }
+  return undefined;
 }
 
 /** O array que a função deixou assim já foi contado lá dentro, com o nome que ele tinha lá. */

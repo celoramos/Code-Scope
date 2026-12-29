@@ -153,7 +153,8 @@ export interface Messages {
   errorUndefinedFromIndex(array: string, index: number, language: string, empty: string): string;
   errorKind(kind: ErrorKindName, message: string): string;
   handledTitle(type: string): string;
-  handledJump(line: number, name: string, word: 'catch' | 'except' | 'rescue'): string;
+  /** name: a variável que guardou o erro. Um catch pode não dar nome a ele. */
+  handledJump(line: number, name: string | undefined, word: 'catch' | 'except' | 'rescue'): string;
 
   /** vars já vem como "n = 3, i = 0". */
   /** name undefined, aqui e abaixo: a função não tem nome (arrow, lambda). */
@@ -444,7 +445,7 @@ const pt: Messages = {
 
   handledTitle: (type) => `Erro tratado: ${type}`,
   handledJump: (line, name, word) =>
-    `A linha ${line} deu erro, e o programa pulou direto para o ${word}: o resto do try não rodou. O erro ficou guardado em ${name}, e o programa continua.`,
+    `A linha ${line} deu erro, e o programa pulou direto para o ${word}: o resto do try não rodou. ${name ? `O erro ficou guardado em ${name}, e o programa continua.` : 'O programa continua.'}`,
   callEntered: (name, vars, who) =>
     `O programa entrou ${name ? `na função ${name}` : 'numa função sem nome'}${vars ? `, com ${vars}` : ''}.${
       { caller: ' Quem chamou fica esperando ela terminar.', nobody: '', scheduled: ' Ela tinha ficado marcada para rodar depois, e a vez dela chegou agora.' }[who]
@@ -723,7 +724,7 @@ const en: Messages = {
 
   handledTitle: (type) => `Handled error: ${type}`,
   handledJump: (line, name, word) =>
-    `Line ${line} raised an error, and the program jumped straight to the ${word}: the rest of the try did not run. The error is stored in ${name}, and the program goes on.`,
+    `Line ${line} raised an error, and the program jumped straight to the ${word}: the rest of the try did not run. ${name ? `The error is stored in ${name}, and the program goes on.` : 'The program goes on.'}`,
   callEntered: (name, vars, who) =>
     `The program entered ${name ? `the function ${name}` : 'an unnamed function'}${vars ? `, with ${vars}` : ''}.${
       { caller: ' The caller waits for it to finish.', nobody: '', scheduled: ' It had been scheduled to run later, and its turn has come.' }[who]

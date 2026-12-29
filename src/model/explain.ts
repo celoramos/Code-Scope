@@ -91,10 +91,10 @@ function sentence(c: Change, m: Messages): string {
   }
 }
 
-/** "ord (BTreeMap)", sem o caminho nem os parâmetros do tipo. */
+/** "ord (BTreeMap)", sem o caminho nem os parâmetros do tipo. No C#, "object {System.Random}" é o object que o código escreveu. */
 function unreadNames(list: NonNullable<Snapshot['unread']>): string[] {
   return list.map(({ name, type }) => {
-    const short = type?.replace(/<.*$/s, '').split(/::|[.\\]/).pop()?.trim();
+    const short = type?.replace(/(?:<| \{).*$/s, '').split(/::|[.\\]/).pop()?.trim();
     return short ? `${name} (${short})` : name;
   });
 }

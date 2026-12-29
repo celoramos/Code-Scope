@@ -68,14 +68,19 @@ export interface CollectOptions {
   pointerLengths?: (file: string, line: number) => Promise<ReadonlyMap<string, string> | undefined>;
   /** Nomes que o debugger já mostra e que ainda não têm valor: o C lista a variável antes de a linha dela rodar. */
   notYetDeclared?: (at: FramePlace, vars: DapVariable[], adapter: LanguageAdapter) => Promise<ReadonlySet<string> | undefined>;
-  /** O nome foi criado pelo catch em que a linha está? undefined sem o texto do arquivo. */
-  inCatch?: (file: string, line: number, name: string, adapter: LanguageAdapter) => Promise<boolean | undefined>;
+  /** O nome foi criado pelo catch em que a parada está? undefined sem o texto do arquivo. */
+  inCatch?: (at: CatchPlace, name: string, adapter: LanguageAdapter) => Promise<boolean | undefined>;
+  /** O catch em que a parada está, com o nome que guarda o erro, se ele dá um: para o debugger que lista o erro à parte. */
+  catchAt?: (at: CatchPlace, adapter: LanguageAdapter) => Promise<{ name?: string } | undefined>;
 }
+
+type CatchPlace = Pick<FramePlace, 'file' | 'line' | 'column'>;
 
 /** Um quadro da pilha, com a posição dele a partir de baixo. */
 export interface FramePlace {
   file: string;
   line: number;
+  column?: number;
   name: string;
   height: number;
 }
@@ -127,11 +132,11 @@ export async function collectSnapshot(
   const { frames: user } = programFrames(stackFrames);
   /** As locais de um quadro que já têm valor. */
   const born = async (f: DapStackFrame, vars: DapVariable[]) => {
-    const at = { file: f.source?.path ?? file, line: f.line, name: functionName(f.name).name, height: user.length - 1 - user.indexOf(f) };
+    const at = { file: f.source?.path ?? file, line: f.line, column: f.column, name: functionName(f.name).name, height: user.length - 1 - user.indexOf(f) };
     const unborn = await opts.notYetDeclared?.(at, vars, adapter).catch(() => undefined);
     return unborn?.size ? vars.filter((v) => !unborn.has(v.name)) : vars;
   };
-  const { scopes, locals: allLocals, hidden, missing } = await readLocals(session, adapter, frame);
+  const { scopes, locals: allLocals, hidden, missing, thrown } = await readLocals(session, adapter, frame);
   const frameLocals = await born(frame, allLocals);
   const locals: DapVariable[] = [];
   let returned: Snapshot['returned'];
@@ -170,6 +175,7 @@ export async function collectSnapshot(
   const unread: NonNullable<Snapshot['unread']> = [];
   const elements: Record<string, DapVariable[]> = {};
   let caught: Snapshot['caught'];
+  const place: CatchPlace = { file, line: frame.line, column: frame.column };
   const lengths = adapter.pointerSequence ? await opts.pointerLengths?.(file, frame.line).catch(() => undefined) : undefined;
   for (const local of locals) {
     // Queue do Python: o que interessa é a lista que ela guarda.
@@ -193,7 +199,7 @@ export async function collectSnapshot(
     if (error) {
       const { message } = await caughtMessage(session, v, error, frame.id);
       // Fora do catch é um valor como outro qualquer: const e = new Error('ruim') não faz linha nenhuma falhar.
-      if ((await opts.inCatch?.(file, frame.line, v.name, adapter).catch(() => undefined)) ?? true) caught = { name: v.name, type: error.type, ...(message !== undefined ? { message } : {}) };
+      if ((await opts.inCatch?.(place, v.name, adapter).catch(() => undefined)) ?? true) caught = { name: v.name, type: error.type, ...(message !== undefined ? { message } : {}) };
       else scalars.push({ name: v.name, value: clip(message ? `${error.type}: ${message}` : error.type) });
       continue;
     }
@@ -259,6 +265,12 @@ export async function collectSnapshot(
         break;
     }
   }
+  // Na linha do catch o "e" ainda está vazio, e um catch sem nome não tem "e" nenhum.
+  const thrownError = !caught && thrown && adapter.caughtError?.(thrown);
+  if (thrown && thrownError) {
+    const clause = await opts.catchAt?.(place, adapter).catch(() => undefined);
+    if (clause) caught = { ...clause, type: thrownError.type, ...(await caughtMessage(session, thrown, thrownError, frame.id)) };
+  }
 
   const snapshot: Snapshot = {
     line: frame.line,
@@ -273,6 +285,8 @@ export async function collectSnapshot(
   const unanswered = missing.length > 0 ? await born(frame, missing) : [];
   if (unanswered.length > 0) snapshot.missing = unanswered.map((v) => v.name);
   if (caught) snapshot.caught = caught;
+  // O erro está no ar, e quem roda é um finally ou o when de um catch: a linha que falhou ficou para trás.
+  else if (thrownError && opts.previous) snapshot.failed = opts.previous.failed ?? opts.previous.line;
   const shadowed = hidden.flatMap((v) => summarize(adapter, v));
   if (shadowed.length > 0) snapshot.shadowed = shadowed;
 
@@ -377,19 +391,24 @@ async function readLocals(
   session: Session,
   adapter: LanguageAdapter,
   frame: DapStackFrame,
-): Promise<{ scopes: DapScope[]; locals: DapVariable[]; hidden: DapVariable[]; missing: DapVariable[] }> {
+): Promise<{ scopes: DapScope[]; locals: DapVariable[]; hidden: DapVariable[]; missing: DapVariable[]; thrown?: DapVariable }> {
   const { scopes } = (await session.customRequest('scopes', { frameId: frame.id })) as { scopes: DapScope[] };
   // Alguns debuggers dividem as locais em vários escopos (JavaScript tem "Local" e "Block").
   const locals: DapVariable[] = [];
   // Variáveis de fora com o mesmo nome de uma de dentro: existem, mas o código não alcança.
   const hidden: DapVariable[] = [];
   const missing = new Map<string, DapVariable>();
+  let thrown: DapVariable | undefined;
   const seenNames = new Set<string>();
   for (const scope of adapter.localScopes(scopes)) {
     const found = await variables(session, scope.variablesReference);
     for (const v of [...found, ...(await grouped(session, adapter, found))]) {
       if (adapter.unavailable !== undefined && v.value === adapter.unavailable) {
         missing.set(v.name, v);
+        continue;
+      }
+      if (v.name === adapter.thrownName) {
+        thrown = v;
         continue;
       }
       // O escopo mais interno vem primeiro e esconde o de fora, como no próprio código.
@@ -401,7 +420,7 @@ async function readLocals(
       locals.push(v);
     }
   }
-  return { scopes, locals, hidden, missing: [...missing.values()].filter((v) => !seenNames.has(v.name)) };
+  return { scopes, locals, hidden, missing: [...missing.values()].filter((v) => !seenNames.has(v.name)), thrown };
 }
 
 const isLibrary = (f: DapStackFrame): boolean => f.source?.presentationHint === 'deemphasize';
@@ -1051,7 +1070,7 @@ async function readMap(session: Session, adapter: LanguageAdapter, v: DapVariabl
 async function caughtMessage(
   session: Session,
   v: DapVariable,
-  error: { message?: string; messageField?: string },
+  error: { message?: string; messageField?: string; messageCall?: string },
   frameId: number,
 ): Promise<{ message?: string }> {
   if (error.message !== undefined) return { message: error.message };
@@ -1063,9 +1082,10 @@ async function caughtMessage(
   }
   const field = fields.find((f) => f.name === error.messageField);
   if (field && field.value !== 'null') return { message: field.value.replace(/^"(.*)"$/s, '$1') };
+  if (!error.messageCall) return {};
   // Último recurso: perguntar ao programa. getMessage() só lê.
   try {
-    const res = (await session.customRequest('evaluate', { expression: `${v.evaluateName ?? v.name}.getMessage()`, frameId, context: 'watch' })) as { result?: string };
+    const res = (await session.customRequest('evaluate', { expression: `${v.evaluateName ?? v.name}.${error.messageCall}`, frameId, context: 'watch' })) as { result?: string };
     return res.result && res.result !== 'null' ? { message: res.result.replace(/^"(.*)"$/s, '$1') } : {};
   } catch {
     return {};
@@ -1114,6 +1134,7 @@ async function firstChildren(session: Session, v: DapVariable, max: number): Pro
 }
 
 async function variables(session: Session, variablesReference: number, extra: object = {}): Promise<DapVariable[]> {
+  if (variablesReference <= 0) return [];
   const res = (await session.customRequest('variables', { variablesReference, ...extra })) as {
     variables?: DapVariable[];
   };

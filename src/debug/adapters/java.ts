@@ -261,7 +261,7 @@ export const javaAdapter: LanguageAdapter = {
   // "NumberFormatException@30": a mensagem está no campo detailMessage.
   caughtError(v) {
     const m = /^([\p{L}\p{N}_.$]*(?:Exception|Error))@\d+$/u.exec(v.value);
-    return m && v.variablesReference > 0 ? { type: simpleClassName(m[1]), messageField: 'detailMessage' } : undefined;
+    return m && v.variablesReference > 0 ? { type: simpleClassName(m[1]), messageField: 'detailMessage', messageCall: 'getMessage()' } : undefined;
   },
 
   mapEntry(child) {

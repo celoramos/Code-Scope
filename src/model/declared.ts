@@ -15,6 +15,10 @@ import type { Snapshot } from './snapshot';
 export interface Before {
   line?: number;
   names?: Iterable<string>;
+  /** O comando em que a chamada estava parada, quando o debugger para em cada um da linha. */
+  code?: string;
+  /** Um passo levou de lá até aqui: nada rodou no meio sem o painel ver. */
+  stepped?: boolean;
 }
 
 /**

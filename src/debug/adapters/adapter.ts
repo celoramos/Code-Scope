@@ -184,8 +184,11 @@ export interface LanguageAdapter {
   /**
    * Variável que guarda um erro capturado (o "e" do catch). messageField:
    * campo do objeto que tem a mensagem, quando ela não vem no próprio valor.
+   * messageCall: o que perguntar ao programa quando nem o campo tem.
    */
-  caughtError?(v: DapVariable): { type: string; message?: string; messageField?: string } | undefined;
+  caughtError?(v: DapVariable): { type: string; message?: string; messageField?: string; messageCall?: string } | undefined;
+  /** Variável que o debugger inventa com o erro em andamento, e que não é do aluno ("$exception"). */
+  thrownName?: string;
   /**
    * Arruma a resposta de "variables" antes de qualquer leitura: o debugger do
    * C# põe o tipo no nome ("i [int]") e acrescenta filhos que não são do
@@ -268,8 +271,8 @@ export { IDENT };
 
 /** Classes declaradas no arquivo: só objetos delas são desenhados. */
 export function declaredClasses(source: string): Set<string> {
-  // class (Java, JavaScript, Python, C#, C++), struct (C, C++, C#) e record (C#, Java).
-  const declared = [...source.matchAll(new RegExp(`\\b(?:class|struct|record)\\s+(${IDENT})`, 'gu'))].map((m) => m[1]);
+  // class (Java, JavaScript, Python, C#, C++), struct (C, C++, C#) e record (C#, Java; no C#, também record struct).
+  const declared = [...source.matchAll(new RegExp(`\\b(?:class|struct|record(?:\\s+(?:class|struct)\\b)?)\\s+(${IDENT})`, 'gu'))].map((m) => m[1]);
   // Em Go o nome vem antes: type No struct.
   const go = [...source.matchAll(new RegExp(`\\btype\\s+(${IDENT})\\s+struct\\b`, 'gu'))].map((m) => m[1]);
   // C: o nome que o programa usa é o do typedef ("typedef struct no {...} No;" e "typedef struct no No;").

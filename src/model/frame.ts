@@ -1,6 +1,6 @@
 import { checkExercise, type ExerciseView } from './annotations';
 import { callChanges, describeCalls, returnNote, toldCalls, type CallChange } from './calls';
-import { callerBefore } from './callerLine';
+import { callerBefore, lastHere } from './callerLine';
 import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
 import { diff, type Change } from './diff';
@@ -166,7 +166,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     explanation = explainLine({ prev, snapshot, changes, executed, error, notes: note, ran }, options.language);
   }
   // Na chamada e na primeira parada, a frase do passo não passa por explainLine com as notas.
-  if (options.beginnerMode && !error && (switched || !prev)) explanation.push(...[unreadNote(prev, snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
+  if (options.beginnerMode && !error && (switched ? !caller : !prev)) explanation.push(...[unreadNote(lastHere(own), snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
   if (options.beginnerMode && elsewhere) explanation.unshift(MESSAGES[options.language].elsewhere);
   if (options.beginnerMode && snapshot.finished) explanation.push(MESSAGES[options.language].finished(snapshot.line));
   return {

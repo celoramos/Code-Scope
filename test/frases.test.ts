@@ -30,6 +30,25 @@ describe('aviso do que o painel não sabe desenhar', () => {
     assert.deepEqual(say(stop('/x/a.rs', 1, 'x', { unread: [ord] }), stop('/x/a.rs', 2, 'y', { unread: [ord] }), 'en'), ['Nothing changed in what the panel shows. It cannot draw ord (BTreeMap) yet.']);
   });
 
+  it('na volta de uma função, quem chamou já tinha sido avisado: só a variável nova é citada', () => {
+    const main = (line: number) => ({ name: 'main', line, vars: [] });
+    const soma = (line: number) => ({ name: 'soma', line, vars: [] });
+    const mapa = { name: 'mapa', type: 'BTreeMap' };
+    const past = [
+      stop('/x/a.rs', 1, 'let ord = novo();', { calls: [main(1)] }),
+      stop('/x/a.rs', 2, 'let mapa = soma(1);', { calls: [main(2)], unread: [ord] }),
+      stop('/x/a.rs', 9, 'a + 1', { calls: [main(2), soma(9)] }),
+      stop('/x/a.rs', 10, '}', { calls: [main(2), soma(10)] }),
+      stop('/x/a.rs', 2, 'let mapa = soma(1);', { calls: [main(2)], unread: [ord] }),
+    ];
+    const notes = (steps: Snapshot[]) => frameOf(steps).explanation.filter((t) => t.startsWith('O painel ainda'));
+    assert.deepEqual(past.map((_, k) => notes(past.slice(0, k + 1)).length), [0, 1, 0, 0, 0]);
+    // Rust: a volta já para na linha de baixo, com o resultado guardado.
+    assert.deepEqual(notes([...past.slice(0, 4), stop('/x/a.rs', 3, 'fim();', { calls: [main(3)], unread: [ord, mapa] })]), ['O painel ainda não sabe desenhar mapa (BTreeMap). O valor está em Variáveis, no painel de execução do VS Code.']);
+    // Outra chamada da mesma função é avisada de novo: o ord dela é outro.
+    assert.equal(notes([...past, stop('/x/a.rs', 9, 'a + 1', { calls: [main(2), soma(9)], unread: [ord] })]).length, 1);
+  });
+
   it('muitas variáveis: quatro nomes e quantas faltam', () => {
     const unread = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => ({ name }));
     assert.match(say(stop('/x/a.rs', 1, 'x'), stop('/x/a.rs', 2, 'y', { unread }))[0], /desenhar a, b, c, d e 2 mais\./);
