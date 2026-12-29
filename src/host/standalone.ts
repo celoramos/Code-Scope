@@ -219,6 +219,7 @@ async function onStopped(threadId: number | undefined, reason: string | undefine
       previous: history.last(),
       missed: stops.missed,
       reason,
+      dropped: () => !stops.isCurrent(gen),
     });
     if (!step || !stops.isCurrent(gen)) return;
     const lost = stops.takeLost();

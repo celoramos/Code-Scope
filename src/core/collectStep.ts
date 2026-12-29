@@ -65,6 +65,8 @@ export interface StepOptions {
    * leitura, ela é refeita. Sem isto, as referências valem enquanto o programa estiver parado.
    */
   renewed?: () => number;
+  /** Outra parada já chegou: esta leitura vai ser descartada, e não pede mais nada ao debugger. */
+  dropped?: () => boolean;
 }
 
 export interface Step {
@@ -83,6 +85,7 @@ export async function collectStep(session: Session, threadId: number | undefined
     let before: number | undefined;
     const watched: Session = {
       customRequest(command, args) {
+        if (opts.dropped?.()) return Promise.reject(new Error('outra parada chegou'));
         if (command === 'scopes') before ??= opts.renewed?.();
         return session.customRequest(command, args);
       },

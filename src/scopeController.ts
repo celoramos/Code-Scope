@@ -191,10 +191,12 @@ export class ScopeController implements vscode.Disposable {
           errorText: text ?? (session.type === 'lldb' ? this.runner.panel.errors : undefined),
           stepped: this.lastStep !== undefined,
           renewed: () => this.renewals,
+          dropped: () => !this.stops.isCurrent(gen),
         });
       } finally {
         // Sem await daqui até o push: quem olha vê o contador e o passo novo juntos, nunca um sem o outro.
-        this.stopsRead++;
+        // A leitura descartada não conta: quem espera por ela quer a parada que veio depois.
+        if (this.stops.isCurrent(gen)) this.stopsRead++;
       }
       // O Ruby do botão para antes do programa, e chama isso de pausa.
       if ((reason === 'step' || (reason === 'pause' && session.type === 'rdbg')) && !onDisk(step?.snapshot.file) && this.stops.isCurrent(gen) && (await this.runner.isOutside(session, threadId))) {
