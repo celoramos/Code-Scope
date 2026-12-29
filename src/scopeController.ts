@@ -368,7 +368,7 @@ export class ScopeController implements vscode.Disposable {
   private showCurrent() {
     const step = this.history.current();
     if (!step) return;
-    const compare = this.compared && { current: summarizeSession(this.history.all()), saved: this.compared };
+    const compare = this.compared && { current: this.history.summary(), saved: this.compared };
     const frame = makeFrame(step, readSettings().frame);
     this.view.post({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });
     this.runner.panel.shown(frame);

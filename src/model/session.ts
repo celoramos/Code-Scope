@@ -1,4 +1,4 @@
-import { algorithmStats } from './focus';
+import { countSteps, type Counts } from './focus';
 import type { Snapshot } from './snapshot';
 import { traceValues } from './trace';
 
@@ -64,9 +64,8 @@ export interface Comparison {
   saved: SessionSummary;
 }
 
-export function summarizeSession(snapshots: readonly Snapshot[]): SessionSummary {
-  const stats = algorithmStats(snapshots);
-  return { file: baseName(snapshots.at(-1)?.file ?? ''), steps: snapshots.length, comparisons: stats.comparisons, swaps: stats.swaps };
+export function summarizeSession(snapshots: readonly Snapshot[], { steps, comparisons, swaps }: Counts = countSteps(snapshots)): SessionSummary {
+  return { file: baseName(snapshots.at(-1)?.file ?? ''), steps, comparisons, swaps };
 }
 
 /**

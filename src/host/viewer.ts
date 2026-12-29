@@ -43,7 +43,7 @@ function sendControls() {
 function show() {
   const step = history.current();
   if (!step) return;
-  const compare = compared && { current: summarizeSession(history.all()), saved: compared };
+  const compare = compared && { current: history.summary(), saved: compared };
   const frame = makeFrame(step, options);
   sendControls();
   postToPanel({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });

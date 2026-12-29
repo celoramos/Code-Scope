@@ -81,19 +81,30 @@ function tested(s: Snapshot): IndexAccess[] {
   return s.condition ? indexAccesses(s.condition.text, s.condition.ahead ? afterAhead(s, s.condition.ahead) : s) : [];
 }
 
-/** Contas do começo até o passo atual. */
-export function algorithmStats(past: readonly Snapshot[]): AlgorithmStats {
-  let comparisons = 0;
-  let swaps = 0;
-  let size = 0;
-  past.forEach((s, k) => {
-    const accesses = s.condition?.ahead?.again ? [] : tested(s);
-    if (accesses.length > 0) {
-      comparisons++;
-      for (const a of accesses) size = Math.max(size, s.arrays.find((x) => x.name === a.array)?.length ?? 0);
-    }
-    if (k > 0) swaps += diff(past[k - 1], s, past[k - 2]).filter((c) => c.kind === 'swap').length;
-  });
+/** O que o programa fez do começo até um passo; size é 0 enquanto nenhum array foi comparado. */
+export interface Counts {
+  steps: number;
+  comparisons: number;
+  swaps: number;
+  size: number;
+}
+
+const NOTHING_YET: Counts = { steps: 0, comparisons: 0, swaps: 0, size: 0 };
+
+/** Soma um passo às contas dos que vieram antes dele. */
+export function countStep(before: Counts = NOTHING_YET, s: Snapshot, prev?: Snapshot, older?: Snapshot): Counts {
+  let { comparisons, swaps, size } = before;
+  const accesses = s.condition?.ahead?.again ? [] : tested(s);
+  if (accesses.length > 0) comparisons++;
+  for (const a of accesses) size = Math.max(size, s.arrays.find((x) => x.name === a.array)?.length ?? 0);
+  if (prev) swaps += diff(prev, s, older).filter((c) => c.kind === 'swap').length;
+  return { steps: before.steps + 1, comparisons, swaps, size };
+}
+
+/** Contas do começo até o último destes passos. */
+export const countSteps = (past: readonly Snapshot[]): Counts => past.reduce((before, s, k) => countStep(before, s, past[k - 1], past[k - 2]), NOTHING_YET);
+
+export function algorithmStats({ comparisons, swaps, size }: Counts): AlgorithmStats {
   if (size === 0) return { comparisons, swaps };
   const curves = [size, BIG_N].map((n) => ({ size: n, values: growthTable(n) }));
   return { comparisons, swaps, size, curves };

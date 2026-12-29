@@ -9,7 +9,7 @@ import { explainCondition, storesNote } from './condition';
 import { explainError, explainHandled, type ErrorView } from './errors';
 import { explainFlow } from './flow';
 import { ranNote } from './ran';
-import { algorithmStats, arrayFocus, rangeNote, type AlgorithmStats, type ArrayFocus } from './focus';
+import { algorithmStats, arrayFocus, countSteps, rangeNote, type AlgorithmStats, type ArrayFocus } from './focus';
 import { arrayAliases, explainHeap, heapDelta, heapView, referenceNames, type HeapDelta, type HeapView } from './heap';
 import { MESSAGES, type Language } from './messages';
 import type { Step } from './history';
@@ -169,7 +169,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     enters: snapshot.finished ? undefined : snapshot.enters,
     ...(snapshot.finished ? { finished: true as const } : {}),
     shadows: shadows(snapshot),
-    stats: algorithmStats(step.past),
+    stats: algorithmStats(step.counts ?? countSteps(step.past)),
     heapDelta: switched ? { added: [], fields: {} } : heapDelta(prev, snapshot),
     arrows,
     axes,

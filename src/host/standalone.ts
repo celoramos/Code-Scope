@@ -189,7 +189,7 @@ const session: Session = {
 function showCurrent() {
   const step = history.current();
   if (!step) return;
-  const compare = compared && { current: summarizeSession(history.all()), saved: compared };
+  const compare = compared && { current: history.summary(), saved: compared };
   const frame = makeFrame(step, frameOptions);
   postToPanel({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });
   panel.shown(frame);
