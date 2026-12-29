@@ -27,14 +27,14 @@ async function walk(file: string, breakpointLine: number, steps: number, config:
   } finally {
     listening.dispose();
   }
-  return { lines: snaps.map((s) => s.line), ends, finished: snaps.at(-1)?.finished };
+  return { lines: snaps.map((s) => s.line), ends, finished: snaps.at(-1)?.finished, printed: snaps.map((s) => s.printed ?? '').join('') };
 }
 
 describe('Programa que abre outro processo', () => {
   it('Python, multiprocessing: os passos ficam, e o painel só acaba com o programa', async function () {
     if (!fs.existsSync(python)) this.skip();
     const file = fixture('filho.py');
-    const { lines, ends, finished } = await walk(file, 9, 6, {
+    const { lines, ends, finished, printed } = await walk(file, 9, 6, {
       type: 'debugpy',
       request: 'launch',
       name: 'Python processos',
@@ -45,6 +45,7 @@ describe('Programa que abre outro processo', () => {
       console: 'internalConsole',
     });
     assert.deepEqual(lines, [9, 10, 11, 12, 13, 14]);
+    assert.equal(printed, '6\n');
     assert.ok(ends.every((n) => n === lines.length), `o painel disse que acabou com ${ends.join(', ')} passos`);
     assert.ok(finished, 'o último passo não diz que o programa chegou ao fim');
   });

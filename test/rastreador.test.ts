@@ -5,7 +5,7 @@ import { panicAtEntry } from '../src/debug/exceptionFilters';
 import { debugTracker, type DebugListener } from '../src/debug/tracker';
 
 /** O que o painel ouve, na ordem em que ouviu. */
-function listen(type: string) {
+function listen(type: string, more: object = {}) {
   const heard: string[] = [];
   const asked: string[] = [];
   const listener: DebugListener = {
@@ -17,7 +17,7 @@ function listen(type: string) {
     output: (category, text) => heard.push(`saída ${category} ${text}`),
     terminal: (pid) => heard.push(`terminal ${pid}`),
   };
-  const session = { type, customRequest: (command: string, args?: { threadId: number }) => Promise.resolve(asked.push(args ? `${command} ${args.threadId}` : command)) };
+  const session = { type, ...more, customRequest: (command: string, args?: { threadId: number }) => Promise.resolve(asked.push(args ? `${command} ${args.threadId}` : command)) };
   return { heard, asked, tracker: debugTracker(session as unknown as vscode.DebugSession, listener) };
 }
 
@@ -35,6 +35,22 @@ describe('conversa entre o editor e o debugger', () => {
     tracker.onWillReceiveMessage?.({ type: 'request', command: 'stackTrace', arguments: { levels: 1 } });
     tracker.onWillReceiveMessage?.({ type: 'response', command: 'runInTerminal', body: { shellProcessId: 7 } });
     assert.deepEqual(heard, ['pedido stackTrace', 'renovou', 'terminal 7']);
+  });
+
+  it('no Python, o que o processo filho escreve já vem pela sessão do programa, e a dele não repete', () => {
+    const said = (type: string, more: object) => {
+      const { heard, tracker } = listen(type, more);
+      tracker.onDidSendMessage?.({ type: 'event', event: 'output', body: { category: 'stdout', output: '6' } });
+      return heard.filter((h) => h.startsWith('saída'));
+    };
+    const opened = { configuration: { request: 'launch' } };
+    const child = { configuration: { request: 'attach' }, parentSession: opened };
+    assert.deepEqual(said('debugpy', opened), ['saída stdout 6']);
+    assert.deepEqual(said('debugpy', child), []);
+    assert.deepEqual(said('debugpy', { configuration: { request: 'attach' }, parentSession: child }), [], 'o neto');
+    // Num programa que já estava aberto, cada processo só conta o que ele mesmo escreveu. No JavaScript, sempre.
+    assert.deepEqual(said('debugpy', { ...child, parentSession: { configuration: { request: 'attach' } } }), ['saída stdout 6']);
+    assert.deepEqual(said('pwa-node', { configuration: { request: 'launch' }, parentSession: opened }), ['saída stdout 6']);
   });
 
   it('o debugger do Lua às vezes fecha sem avisar que o programa acabou', () => {

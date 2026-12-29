@@ -1,4 +1,5 @@
 import type * as vscode from 'vscode';
+import { rootOf } from '../core/debugSessions';
 import { MOVES } from '../core/programPhase';
 import { waitsForUser } from '../core/stopSequence';
 
@@ -68,6 +69,13 @@ function nudger(session: vscode.DebugSession) {
   };
 }
 
+/**
+ * No Python que o editor abriu, os processos filhos escrevem na mesma saída do programa, e tudo já vem pela sessão
+ * dele. O debugpy manda de novo pela sessão de cada filho.
+ */
+const repeatsOutput = (session: vscode.DebugSession): boolean =>
+  session.type === 'debugpy' && session.parentSession !== undefined && rootOf(session).configuration.request === 'launch';
+
 interface DapMessage {
   type?: string;
   seq?: number;
@@ -135,7 +143,7 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
         return;
       }
       if (m.event === 'output') {
-        listener.output(m.body?.category, m.body?.output);
+        if (!repeatsOutput(session)) listener.output(m.body?.category, m.body?.output);
         if (session.type === 'rdbg') rubyFailed = RUBY_FAILED.exec(m.body?.output ?? '')?.[1] ?? rubyFailed;
       }
       listener.event(m.event, m.body?.exitCode, session);

@@ -26,6 +26,7 @@
 - Rust: numa linha como `numeros.swap(0, 1)`, **Entrar na função** entrava no código do próprio Rust e, no Windows, às vezes mostrava um erro que o programa não tem. Agora só entra no que você escreveu.
 - Numa execução com mais de 1000 passos, a conta de comparações e trocas parava de subir: 1225 comparações apareciam como 1000. Agora ela conta todas.
 - Programa que abre outro processo (`multiprocessing` no Python, `child_process` ou um worker no Node): os passos sumiam quando o outro processo começava, e o painel dizia que o programa tinha acabado quando ele terminava. Agora os passos ficam, e o painel só acaba com o programa.
+- Python: o que esse outro processo escrevia aparecia duas vezes na tela do programa.
 - **IntelliJ:** às vezes, logo depois de abrir a IDE, o painel mostrava uma página de erro do navegador e não saía dela, nem com o programa parado. Agora ele se carrega de novo sozinho e recebe o que tinha perdido.
 
 ## 0.9.4
