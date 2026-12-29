@@ -162,6 +162,8 @@ export interface Snapshot {
   jumped?: boolean;
   /** Paradas que o painel não leu: o F10 veio antes de a leitura terminar. */
   skipped?: number;
+  /** De que thread, worker ou processo é a parada, no programa que faz mais de uma coisa ao mesmo tempo. A primeira fica sem número. */
+  thread?: number;
   /** Notas do professor na linha parada (comentários @note). */
   notes?: string[];
   /** Exercício declarado no arquivo (comentários @exercise e @expect). */

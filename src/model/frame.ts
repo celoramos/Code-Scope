@@ -14,6 +14,7 @@ import { arrayAliases, explainHeap, heapDelta, heapView, referenceNames, type He
 import { MESSAGES, type Language } from './messages';
 import type { Step } from './history';
 import { arrowsFor, matrixAxesFor, VALUE_NAMES, type Arrow, type MatrixAxes } from './pointers';
+import { sameThread } from './sameThread';
 import type { Comparison } from './session';
 import type { Snapshot } from './snapshot';
 import { graphNotes, graphViews, type GraphView } from './graph';
@@ -121,6 +122,9 @@ export function frameOrLine(step: Step, options: FrameOptions): { frame: Frame; 
 
 export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTIONS): Frame {
   const { snapshot, prev, older } = step;
+  const own = sameThread(step.past);
+  // O debugger parou em outra thread: o passo anterior não é desta.
+  const elsewhere = own.length < step.past.length && step.past.at(-2)?.thread !== snapshot.thread;
   const arrows: Record<string, Arrow[]> = {};
   const axes: Record<string, MatrixAxes> = {};
   for (const arr of snapshot.arrays) {
@@ -147,7 +151,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
   const executed = prev && prev.file === snapshot.file && !jumped && skipped === 0 ? { line: prev.line, code: prev.code } : undefined;
   const error = explainError(snapshot, options.language) ?? (switched ? undefined : explainHandled(prev, snapshot, options.language));
   // No gdb, a linha da chamada termina no mesmo passo em que a função.
-  const caller = switched ? callerBefore(step.past, snapshot, calls) : undefined;
+  const caller = switched ? callerBefore(own, snapshot, calls) : undefined;
   const lineChanges = caller ? diff(caller, snapshot) : changes;
   let explanation: string[] = [];
   if (options.beginnerMode && switched) {
@@ -163,6 +167,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
   }
   // Na chamada e na primeira parada, a frase do passo não passa por explainLine com as notas.
   if (options.beginnerMode && !error && (switched || !prev)) explanation.push(...[unreadNote(prev, snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
+  if (options.beginnerMode && elsewhere) explanation.unshift(MESSAGES[options.language].elsewhere);
   if (options.beginnerMode && snapshot.finished) explanation.push(MESSAGES[options.language].finished(snapshot.line));
   return {
     snapshot,
@@ -171,11 +176,11 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     calls,
     heap: heapView(snapshot),
     focus: arrayFocus(snapshot),
-    callTree: buildCallTree(step.past),
-    prediction: questionFor(step.past),
-    loopsEnded: loopsAt(step.past).ended,
+    callTree: buildCallTree(own),
+    prediction: questionFor(own),
+    loopsEnded: loopsAt(own).ended,
     conditionNotes: explainCondition(snapshot.condition, options.language),
-    answers: answers(snapshot),
+    answers: elsewhere ? {} : answers(snapshot),
     graphs: graphViews(snapshot),
     kinds: variableKinds(snapshot),
     output: outputView(step.past),

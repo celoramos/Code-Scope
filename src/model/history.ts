@@ -1,4 +1,5 @@
 import { countStep, type Counts } from './focus';
+import { sameThread } from './sameThread';
 import { findStep, summarizeSession, type SessionSummary } from './session';
 import type { Snapshot } from './snapshot';
 
@@ -7,6 +8,7 @@ export const MAX_STEPS = 1000;
 
 export interface Step {
   snapshot: Snapshot;
+  /** Os dois passos de antes, na mesma thread. */
   prev?: Snapshot;
   older?: Snapshot;
   /** Todos os passos até este, do mais antigo ao atual: base do teste de mesa. */
@@ -30,8 +32,9 @@ export class History {
 
   /** Um passo novo sempre leva o cursor para o fim, mesmo se o aluno estava revendo. */
   push(snapshot: Snapshot) {
-    this.counts.push(countStep(this.counts.at(-1), snapshot, this.items.at(-1), this.items.at(-2)));
     this.items.push(snapshot);
+    const own = sameThread(this.items);
+    this.counts.push(countStep(this.counts.at(-1), snapshot, own.at(-2), own.at(-3)));
     if (this.items.length > MAX_STEPS) {
       this.items.shift();
       this.counts.shift();
@@ -42,6 +45,11 @@ export class History {
   /** O passo mais recente, onde quer que o cursor esteja. */
   last(): Snapshot | undefined {
     return this.items.at(-1);
+  }
+
+  /** O passo mais recente desta thread (Snapshot.thread). */
+  lastOf(thread: number | undefined): Snapshot | undefined {
+    return this.items.filter((s) => s.thread === thread).at(-1);
   }
 
   /** Cópia de todos os snapshots, do mais antigo ao mais novo. */
@@ -99,11 +107,13 @@ export class History {
   current(): Step | undefined {
     const snapshot = this.items[this.cursor];
     if (!snapshot) return undefined;
+    const past = this.items.slice(0, this.cursor + 1);
+    const own = sameThread(past);
     return {
       snapshot,
-      prev: this.items[this.cursor - 1],
-      older: this.items[this.cursor - 2],
-      past: this.items.slice(0, this.cursor + 1),
+      prev: own.at(-2),
+      older: own.at(-3),
+      past,
       counts: this.counts[this.cursor],
       index: this.cursor + 1,
       total: this.items.length,

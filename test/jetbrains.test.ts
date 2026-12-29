@@ -92,9 +92,9 @@ async function openIde(over: Answers = {}, language: Language = 'pt') {
     },
     text: (id: string) => doc.getElementById(id)?.textContent?.trim() ?? '',
     /** O depurador parou nesta linha, com estas variáveis. */
-    stop: async (at: number, vars: Record<string, string> = {}) => {
+    stop: async (at: number, vars: Record<string, string> = {}, threadId = 1) => {
       [line, locals] = [at, vars];
-      send({ type: 'stopped', threadId: 1, reason: 'step', debugType: 'java' });
+      send({ type: 'stopped', threadId, reason: 'step', debugType: 'java' });
       await settle(30);
     },
   };
@@ -327,6 +327,20 @@ describe('plugin JetBrains: primeiros passos', function () {
     await settle();
     assert.equal(ide.of('run').length, 1);
     assert.equal(ide.of('pick').length, 1);
+  });
+});
+
+describe('plugin JetBrains: mais de uma thread', function () {
+  this.timeout(20_000);
+
+  it('o passo de cada thread se compara com os dela', async () => {
+    const ide = await running();
+    await ide.stop(5, { idade: '18' });
+    await ide.stop(7, { n: '2' }, 31);
+    assert.match(ide.text('explanation'), /^Este passo é de outra parte do programa.*O programa parou antes da linha 7/);
+    await ide.stop(6, { idade: '19' });
+    assert.match(ide.text('explanation'), /^Este passo é de outra parte do programa.*idade avançou de 18 para 19\.$/);
+    assert.deepEqual(ide.errors, []);
   });
 });
 

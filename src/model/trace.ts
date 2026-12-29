@@ -72,10 +72,13 @@ export function traceTable(snapshots: readonly Snapshot[], first = 1, max = MAX_
     }
   }
 
-  // A coluna da chamada só aparece quando alguma vez houve duas funções do aluno em andamento.
-  const showCalls = snapshots.some((s) => callDepth(s) > 1);
+  // A coluna da chamada só aparece quando alguma vez houve duas funções do aluno em andamento, na mesma thread ou não.
+  const showCalls = snapshots.some((s) => callDepth(s) > 1 || s.thread !== snapshots[0].thread);
+  /** Os valores da última linha de cada thread. */
+  const before = new Map<number | undefined, Map<string, string>>();
   const rows: TraceRow[] = perStep.map((values, k) => {
-    const prev = perStep[k - 1];
+    const prev = before.get(snapshots[k].thread);
+    before.set(snapshots[k].thread, values);
     const call = showCalls ? callLabel(snapshots[k]) : undefined;
     return {
       step: first + k,

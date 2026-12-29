@@ -62,6 +62,9 @@ class JavaDap(
         }
     }
 
+    /** A thread que parou: o painel só compara um passo com os da mesma. */
+    fun thread(): Long? = jdi { context.thread?.threadReference?.uniqueID() }
+
     private fun atBreakpoint(): Boolean = ReadAction.computeBlocking<Boolean, Throwable> {
         val position = session.currentPosition ?: return@computeBlocking false
         XDebuggerManager.getInstance(project).breakpointManager.allBreakpoints.any {

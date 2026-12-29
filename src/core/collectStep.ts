@@ -52,6 +52,9 @@ export interface StepOptions {
    * da linguagem do arquivo parado. Sem isto, só valem as classes do próprio arquivo.
    */
   projectDeclarations?: (file: string, extensions: readonly string[]) => Promise<Declarations> | undefined;
+  /** O número da thread que parou (Threads). */
+  thread?: number;
+  /** O passo anterior dela. */
   previous?: Snapshot;
   reason?: string;
   /** O erro que parou o programa, como o debugger ou o próprio programa o escreveu. */
@@ -190,6 +193,7 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   // Classes do arquivo: herança (polimorfismo) e se escrevem equals (identidade e igualdade).
   const classes = shaped ? parseClasses(shaped.text) : {};
   if (Object.keys(classes).length > 0) snap.classes = classes;
+  if (opts.thread !== undefined) snap.thread = opts.thread;
   // Exercício e notas do professor vêm de comentários no próprio arquivo.
   if (source) {
     const { notes, exercise } = parseAnnotations(source.text);

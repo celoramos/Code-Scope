@@ -48,6 +48,8 @@ class CodeScopeService(private val project: Project) : Disposable {
     @Volatile private var active: SessionEvents? = null
     @Volatile internal var dap: JavaDap? = null
         private set
+    /** A thread da última parada. */
+    @Volatile private var thread: Long? = null
     private var revealed = false
     /** Os avisos do depurador saem um de cada vez, na ordem em que aconteceram. */
     val queue: ExecutorService = AppExecutorUtil.createBoundedApplicationPoolExecutor("Code Scope", 1)
@@ -126,7 +128,7 @@ class CodeScopeService(private val project: Project) : Disposable {
         }
     }
 
-    private fun stoppedEvent(reason: String) = obj("type" to "stopped", "threadId" to 1, "reason" to reason, "debugType" to "java")
+    private fun stoppedEvent(reason: String) = obj("type" to "stopped", "threadId" to thread, "reason" to reason, "debugType" to "java")
 
     /** Configurações mudaram em Settings > Tools > Code Scope. */
     fun sendSettings() = send(settingsEvent())
@@ -154,6 +156,7 @@ class CodeScopeService(private val project: Project) : Disposable {
         dap = d
         queue.execute {
             val reason = runCatching { d.reason() }.getOrDefault("breakpoint")
+            thread = runCatching { d.thread() }.getOrNull()
             sendOutput(events)
             send(stoppedEvent(reason))
         }

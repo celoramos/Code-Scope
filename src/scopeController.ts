@@ -17,6 +17,7 @@ import type { LessonTrail } from './core/lessonTrail';
 import { editorTrail } from './trail';
 import { saveFile, type FromWebview, type ScopeViewProvider } from './webview/scopeViewProvider';
 import { StopSequence } from './core/stopSequence';
+import { Threads } from './core/threads';
 import { ProjectDeclarations } from './projectDeclarations';
 import { viewerHtml } from './webview/viewerPage';
 import { FEEDBACK_URL, invalidSession, pickSession, readError } from './webview/strings';
@@ -48,6 +49,7 @@ export class ScopeController implements vscode.Disposable {
   /** Cada parada ganha um número; uma coleta só publica se ainda for a mais recente. */
   private readonly stops = new StopSequence();
   private readonly sessions = new DebugSessions();
+  private readonly threads = new Threads();
   /** Abrir o painel na próxima parada (configuração codeScope.revealOnDebug). */
   private revealPending = false;
   /** O arquivo que estava na tela na última vez que o painel soube. */
@@ -152,6 +154,7 @@ export class ScopeController implements vscode.Disposable {
     // O histórico da sessão anterior fica disponível até aqui. Aqui não se descarta leitura nenhuma:
     // a parada de outro programa, aberto junto com este, pode estar sendo lida.
     this.history.clear();
+    this.threads.clear();
     this.declarations.clear();
     this.setState('running');
     this.view.post({ type: 'reset' });
@@ -173,6 +176,7 @@ export class ScopeController implements vscode.Disposable {
   private async onStopped(session: vscode.DebugSession, threadId: number | undefined, reason?: string, text?: string) {
     const gen = this.stops.start();
     this.sessions.stopped(session);
+    const thread = this.threads.of(session, threadId);
     // O painel deu o programa por encerrado quando outra sessão acabou, e esta continua.
     if (this.state !== 'running') this.setState('running');
     this.runner.stopped(session, threadId);
@@ -185,7 +189,8 @@ export class ScopeController implements vscode.Disposable {
           limits: readSettings().limits,
           readSource,
           projectDeclarations: (file, extensions) => this.declarations.get(file, extensions),
-          previous: this.history.last(),
+          thread,
+          previous: this.history.lastOf(thread),
           missed: this.stops.missed,
           reason,
           errorText: text ?? (session.type === 'lldb' ? this.runner.panel.errors : undefined),
@@ -213,7 +218,7 @@ export class ScopeController implements vscode.Disposable {
       if (!this.stops.isCurrent(gen)) return;
       if ((reason === 'step' || reason === 'breakpoint') && this.walksOn(session, threadId, collected, gen)) return;
       // O erro já apareceu: daqui o programa só tem de acabar.
-      const failed = this.history.last();
+      const failed = this.history.lastOf(thread);
       if (session.type === 'php' ? sameError(failed, collected.snapshot) : reason === 'step' && stillPanicking(failed, collected.snapshot)) {
         this.stops.finish(gen);
         await session.customRequest('continue', { threadId });
@@ -244,7 +249,7 @@ export class ScopeController implements vscode.Disposable {
 
   /** Parou de novo na mesma linha sem nada mudar: pede o mesmo passo outra vez, em vez de mostrar dois iguais. */
   private walksOn(session: vscode.DebugSession, threadId: number | undefined, { adapter, snapshot }: Collected, gen: number): boolean {
-    const same = threadId !== undefined && !this.stops.missed && stopsAgain(adapter.repeatsStops, this.history.last(), snapshot);
+    const same = threadId !== undefined && !this.stops.missed && stopsAgain(adapter.repeatsStops, this.history.lastOf(snapshot.thread), snapshot);
     if (!same || !this.lastStep || this.repeated >= MAX_REPEATED) {
       this.repeated = 0;
       return false;

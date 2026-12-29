@@ -82,8 +82,9 @@ export function findStep(snapshots: readonly Snapshot[], from: number, query: st
   const values = snapshots.map(traceValues);
   const isVariable = values.some((v) => v.has(q));
   const needle = q.toLowerCase();
-  const matches = (i: number) =>
-    isVariable ? values[i].has(q) && (i === 0 || values[i].get(q) !== values[i - 1].get(q)) : (snapshots[i].code ?? '').toLowerCase().includes(needle);
+  /** O valor que a variável tinha no passo de antes, na mesma thread. */
+  const before = (i: number) => values.filter((_, k) => k < i && snapshots[k].thread === snapshots[i].thread).at(-1)?.get(q);
+  const matches = (i: number) => (isVariable ? values[i].has(q) && values[i].get(q) !== before(i) : (snapshots[i].code ?? '').toLowerCase().includes(needle));
   for (let i = from + dir; i >= 0 && i < snapshots.length; i += dir) {
     if (matches(i)) return i;
   }

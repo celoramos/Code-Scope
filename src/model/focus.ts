@@ -2,6 +2,7 @@ import { diff } from './diff';
 import { afterAhead } from './forHeader';
 import { indexAccesses, type IndexAccess } from './indexExpr';
 import { MESSAGES, type Language } from './messages';
+import { sameThread } from './sameThread';
 import type { Snapshot } from './snapshot';
 
 /*
@@ -102,7 +103,11 @@ export function countStep(before: Counts = NOTHING_YET, s: Snapshot, prev?: Snap
 }
 
 /** Contas do começo até o último destes passos. */
-export const countSteps = (past: readonly Snapshot[]): Counts => past.reduce((before, s, k) => countStep(before, s, past[k - 1], past[k - 2]), NOTHING_YET);
+export const countSteps = (past: readonly Snapshot[]): Counts =>
+  past.reduce((before, s, k) => {
+    const own = sameThread(past.slice(0, k + 1));
+    return countStep(before, s, own.at(-2), own.at(-3));
+  }, NOTHING_YET);
 
 export function algorithmStats({ comparisons, swaps, size }: Counts): AlgorithmStats {
   if (size === 0) return { comparisons, swaps };
