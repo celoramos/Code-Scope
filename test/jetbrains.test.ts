@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import * as esbuild from 'esbuild';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import type { HostEvent, HostRequest } from '../src/host/bridge';
-import { parseRun } from '../src/model/session';
+import { parseRun, serializeSession } from '../src/model/session';
 import type { Language } from '../src/model/messages';
 import { jetbrainsPage } from '../src/webview/jetbrainsPage';
 import { viewerShell } from '../src/webview/viewerPage';
@@ -346,6 +346,20 @@ describe('plugin JetBrains: salvar página e textos', function () {
     assert.equal(parseRun(session)?.snapshots.length, 2);
     assert.equal(parseRun(session)?.sources['Ola.java'], SOURCE);
     assert.match(html, /<title>Ola\.java, passo a passo<\/title>/);
+  });
+
+  it('um passo estragado na sessão aberta avisa quando chega nele, e os de antes continuam abrindo', async () => {
+    const steps = [4, 5, 6].map((line) => ({ line, file: FILE, arrays: [], pointers: [], ...(line === 5 ? { calls: 7 as never } : {}) }));
+    const ide = await openIde({ 'open-file': () => serializeSession(steps) });
+    await ide.click('open-session');
+    assert.equal(ide.text('counter'), 'Passo 1 de 3');
+    await ide.click('forward');
+    assert.equal(ide.text('counter'), 'Passo 2 de 3');
+    assert.match(ide.text('status'), /^Não consegui ler as variáveis deste passo/);
+    await ide.click('back');
+    assert.equal(ide.text('counter'), 'Passo 1 de 3');
+    assert.equal(ide.text('status'), '');
+    assert.deepEqual(ide.errors, []);
   });
 
   it('as teclas citadas são as da IDE', async () => {

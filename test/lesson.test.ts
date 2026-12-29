@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
 import { checkExercise, parseAnnotations } from '../src/model/annotations';
 import { stepDetails } from '../src/model/details';
 import { History } from '../src/model/history';
@@ -104,6 +105,20 @@ describe('sessão salva', () => {
     assert.equal(parseSession('não é json'), undefined);
     assert.equal(parseSession(JSON.stringify({ format: 'code-scope-session', version: 1, snapshots: [] })), undefined);
     assert.equal(parseSession(JSON.stringify({ format: 'code-scope-session', version: 99, snapshots: [snap(1, 0)] })), undefined);
+  });
+
+  it('o arquivo mexido à mão: tudo o que é aceito, o histórico consegue carregar', () => {
+    const steps = JSON.parse(fs.readFileSync('test/fixtures/panel/Grafo.json', 'utf8')).slice(0, 12) as Record<string, unknown>[];
+    const text = (snapshots: unknown) => JSON.stringify({ format: 'code-scope-session', version: 1, snapshots });
+    assert.equal(parseSession(text(steps))?.length, 12);
+    for (const field of new Set(steps.flatMap((s) => Object.keys(s)))) {
+      for (const wrong of [null, 7, 'x', {}, [null], [{}], [{ name: 7 }]]) {
+        const read = parseSession(text(steps.map((s, k) => (k === 5 ? { ...s, [field]: wrong } : s))));
+        if (!read) continue;
+        const history = new History();
+        assert.doesNotThrow(() => (history.load(read), history.summary()), `${field} = ${JSON.stringify(wrong)}`);
+      }
+    }
   });
 
   it('o histórico carrega a sessão a partir do primeiro passo', () => {

@@ -106,6 +106,19 @@ export interface FrameOptions {
 
 export const DEFAULT_FRAME_OPTIONS: FrameOptions = { valueNames: VALUE_NAMES, beginnerMode: true, language: 'pt' };
 
+/**
+ * O quadro do passo. Se ele, ou um de antes, estiver estragado (uma sessão salva mexida à mão, um defeito do painel),
+ * vem só a linha, com o motivo em failure: a pessoa continua sabendo onde está e pode andar para os outros.
+ */
+export function frameOrLine(step: Step, options: FrameOptions): { frame: Frame; failure?: unknown } {
+  try {
+    return { frame: makeFrame(step, options) };
+  } catch (failure) {
+    const snapshot: Snapshot = { line: step.snapshot.line, file: step.snapshot.file, arrays: [], pointers: [] };
+    return { frame: makeFrame({ snapshot, past: [snapshot], index: step.index, total: step.total }, options), failure };
+  }
+}
+
 export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTIONS): Frame {
   const { snapshot, prev, older } = step;
   const arrows: Record<string, Arrow[]> = {};

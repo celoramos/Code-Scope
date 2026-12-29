@@ -29,6 +29,7 @@
 - Python: o que esse outro processo escrevia aparecia duas vezes na tela do programa.
 - Apertando F10 depressa, o painel não pede mais ao debugger as variáveis dos passos que já passaram.
 - Quando o debugger demora mais de dez segundos para responder, o painel avisa. Antes, ficava parado sem dizer nada.
+- Sessão salva com um passo estragado: o painel mostra a linha dele e avisa. Antes, ficava no passo de antes, sem explicar.
 - **IntelliJ:** às vezes, logo depois de abrir a IDE, o painel mostrava uma página de erro do navegador e não saía dela, nem com o programa parado. Agora ele se carrega de novo sozinho e recebe o que tinha perdido.
 
 ## 0.9.4

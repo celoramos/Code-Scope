@@ -6,13 +6,13 @@ import { onPanelMessage, postToPanel } from './shim';
 import '../../media/src/main.js';
 import { openLink } from '../core/openLink';
 import { Player, readingTime } from '../core/player';
-import { makeFrame, type FrameOptions } from '../model/frame';
+import { frameOrLine, type FrameOptions } from '../model/frame';
 import { History } from '../model/history';
 import type { Language } from '../model/messages';
 import { paintLines, type Piece } from '../model/paint';
 import { VALUE_NAMES } from '../model/pointers';
 import { parseRun, serializeSession, summarizeSession, type SavedRun, type SessionSummary } from '../model/session';
-import { FEEDBACK_URL, invalidSession, VIEWER_STRINGS } from '../webview/strings';
+import { FEEDBACK_URL, invalidSession, readError, VIEWER_STRINGS } from '../webview/strings';
 
 const language: Language = document.documentElement.lang.startsWith('pt') ? 'pt' : 'en';
 const t = VIEWER_STRINGS[language];
@@ -44,9 +44,10 @@ function show() {
   const step = history.current();
   if (!step) return;
   const compare = compared && { current: history.summary(), saved: compared };
-  const frame = makeFrame(step, options);
+  const { frame, failure } = frameOrLine(step, options);
   sendControls();
   postToPanel({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });
+  if (failure) postToPanel({ type: 'error', text: readError(language, failure) });
   showSource(step.snapshot.file, step.snapshot.line);
   player.shown(readingTime([...frame.explanation, ...(frame.error?.sentences ?? [])], 'normal'));
 }

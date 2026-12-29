@@ -46,7 +46,10 @@ export function parseSession(text: string): Snapshot[] | undefined {
     if (data.format !== FORMAT || typeof data.version !== 'number' || data.version > VERSION) return undefined;
     const snapshots = data.snapshots;
     if (!Array.isArray(snapshots) || snapshots.length === 0) return undefined;
-    return snapshots.every((s: Partial<Snapshot>) => typeof s.line === 'number' && Array.isArray(s.arrays) && Array.isArray(s.pointers)) ? (snapshots as Snapshot[]) : undefined;
+    if (!snapshots.every((s: Partial<Snapshot>) => typeof s.line === 'number' && Array.isArray(s.arrays) && Array.isArray(s.pointers))) return undefined;
+    // Conta agora: um arquivo que nem isso aguenta também quebraria ao entrar no histórico.
+    countSteps(snapshots as Snapshot[]);
+    return snapshots as Snapshot[];
   } catch {
     return undefined;
   }

@@ -8,7 +8,7 @@ import { MOVES, onDisk } from './core/programPhase';
 import type { Collected } from './debug/dapCollector';
 import { registerPauseOnErrors } from './debug/pauseOnErrors';
 import { registerDebugTracker } from './debug/trackerFactory';
-import { makeFrame } from './model/frame';
+import { frameOrLine } from './model/frame';
 import { History } from './model/history';
 import { sameError, stillPanicking, stopsAgain } from './model/sameStop';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from './model/session';
@@ -232,11 +232,8 @@ export class ScopeController implements vscode.Disposable {
       this.showCurrent();
       await this.revealOnFirstStop();
     } catch (err) {
-      this.lastError = err instanceof Error ? (err.stack ?? err.message) : String(err);
       // O processo pode ter acabado no meio da leitura.
-      if (!this.stops.isCurrent(gen) || !this.sessions.isOpen(session)) return;
-      this.log.error('falha ao ler variáveis', err instanceof Error ? err : String(err));
-      this.view.post({ type: 'error', text: readError(uiLanguage(), err) });
+      if (this.stops.isCurrent(gen) && this.sessions.isOpen(session)) this.failed('falha ao ler variáveis', err);
     } finally {
       if (this.stops.isCurrent(gen)) this.runner.panel.readDone();
       this.stops.finish(gen);
@@ -390,10 +387,18 @@ export class ScopeController implements vscode.Disposable {
     const step = this.history.current();
     if (!step) return;
     const compare = this.compared && { current: this.history.summary(), saved: this.compared };
-    const frame = makeFrame(step, readSettings().frame);
+    const { frame, failure } = frameOrLine(step, readSettings().frame);
     this.view.post({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });
+    if (failure) this.failed('falha ao desenhar o passo', failure);
     this.runner.panel.shown(frame);
     void this.trail.shown(frame);
+  }
+
+  /** O passo que não deu para ler ou desenhar avisa no painel. */
+  private failed(what: string, err: unknown) {
+    this.lastError = err instanceof Error ? (err.stack ?? err.message) : String(err);
+    this.log.error(what, err instanceof Error ? err : String(err));
+    this.view.post({ type: 'error', text: readError(uiLanguage(), err) });
   }
 
   dispose() {

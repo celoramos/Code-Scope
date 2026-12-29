@@ -11,7 +11,7 @@ import { LessonTrail } from '../core/lessonTrail';
 import { ProgramPanel } from '../core/programPanel';
 import { declaredClasses, declaredEnums } from '../debug/adapters/adapter';
 import type { Session } from '../debug/dapCollector';
-import { makeFrame, type FrameOptions } from '../model/frame';
+import { frameOrLine, type FrameOptions } from '../model/frame';
 import { History } from '../model/history';
 import { explainJavac, explainNoStart, javacProblem } from '../model/javacErrors';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from '../model/session';
@@ -190,10 +190,17 @@ function showCurrent() {
   const step = history.current();
   if (!step) return;
   const compare = compared && { current: history.summary(), saved: compared };
-  const frame = makeFrame(step, frameOptions);
+  const { frame, failure } = frameOrLine(step, frameOptions);
   postToPanel({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });
+  if (failure) failed(failure);
   panel.shown(frame);
   void trail.shown(frame).catch(logError);
+}
+
+/** O passo que não deu para ler ou desenhar avisa no painel. */
+function failed(err: unknown) {
+  logError(err);
+  postToPanel({ type: 'error', text: readError(language, err) });
 }
 
 function setState(s: typeof state) {
@@ -229,9 +236,7 @@ async function onStopped(threadId: number | undefined, reason: string | undefine
     history.push(step.snapshot);
     showCurrent();
   } catch (err) {
-    if (!stops.isCurrent(gen)) return;
-    logError(err);
-    postToPanel({ type: 'error', text: readError(language, err) });
+    if (stops.isCurrent(gen)) failed(err);
   } finally {
     if (stops.isCurrent(gen)) panel.readDone();
     stops.finish(gen);
