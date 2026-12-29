@@ -19,7 +19,7 @@ export function outsideProgram(frames: { source?: { path?: string } }[], type?: 
   return (frames.length > 0 || type === 'rdbg') && !frames.some((f) => onDisk(f.source?.path) && !LIBRARY.test(f.source?.path ?? ''));
 }
 
-interface Nested {
+export interface Nested {
   parentSession?: Nested;
 }
 

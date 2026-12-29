@@ -176,13 +176,13 @@ export class ProgramRunner implements vscode.Disposable {
     this.panel.stopped();
   }
 
-  /** Evento do debugger: "stopped", "exited", "terminated"... */
-  event(session: vscode.DebugSession, name: string, exitCode: number | undefined) {
+  /** Evento do debugger: "stopped", "exited", "terminated"... aside: o programa do painel continua sem esta sessão. */
+  event(session: vscode.DebugSession, name: string, exitCode: number | undefined, aside: boolean) {
     // Antes de o painel saber da parada: o que a linha escreveu é do passo dela.
     this.readScreen();
     // O Ruby não diz como o programa acabou. Só dá para saber que foi bem quando um erro teria parado antes.
     const unknown = name === 'terminated' && session.type === 'rdbg' && !(session === this.own && readSettings().pauseOnErrors);
-    this.panel.event(name, unknown ? 1 : exitCode);
+    if (!aside || name === 'stopped') this.panel.event(name, unknown ? 1 : exitCode);
     // O terminal é nosso. Se o Ruby sair dele com erro, o editor abre um aviso que só confunde.
     if (name === 'terminated' && session === this.own) this.opening?.terminal?.dispose();
   }
@@ -226,13 +226,15 @@ export class ProgramRunner implements vscode.Disposable {
     return vscode.commands.executeCommand(`workbench.action.debug.${name}`, undefined, at);
   }
 
-  sessionEnded(session: vscode.DebugSession) {
+  /** aside: o programa do painel continua sem esta sessão. */
+  sessionEnded(session: vscode.DebugSession, aside: boolean) {
     if (session === this.own) {
       this.readScreen();
       this.own = undefined;
       this.release();
     }
     if (session === this.at?.session) this.at = undefined;
+    if (aside) return;
     if (!session.parentSession) this.terminalPid = undefined;
     this.panel.sessionEnded();
     if (!session.parentSession && !this.panel.everStopped) void this.explainEnd(session, this.panel.errors);

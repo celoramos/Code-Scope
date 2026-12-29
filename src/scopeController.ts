@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { readSettings, saveLanguage, uiLanguage } from './config';
 import { missingDebugger } from './debuggers';
 import { collectStep, toSource, type Source, type Step } from './core/collectStep';
+import { DebugSessions } from './core/debugSessions';
 import { MOVES, onDisk } from './core/programPhase';
 import type { Collected } from './debug/dapCollector';
 import { registerPauseOnErrors } from './debug/pauseOnErrors';
@@ -46,6 +47,7 @@ export class ScopeController implements vscode.Disposable {
   private renewals = 0;
   /** Cada parada ganha um número; uma coleta só publica se ainda for a mais recente. */
   private readonly stops = new StopSequence();
+  private readonly sessions = new DebugSessions();
   /** Abrir o painel na próxima parada (configuração codeScope.revealOnDebug). */
   private revealPending = false;
   /** O arquivo que estava na tela na última vez que o painel soube. */
@@ -87,21 +89,32 @@ export class ScopeController implements vscode.Disposable {
       registerDebugTracker({
         starting: (session) => this.onSessionStart(session),
         stopped: (session, threadId, reason, text) => void this.onStopped(session, threadId, reason, text),
-        request: (command) => {
+        request: (command, session) => {
           if (MOVES.has(command)) this.lastStep = command === 'next' || command === 'stepIn' ? command : undefined;
+          // Parar um processo que o programa abriu não é parar o programa.
+          else if (this.sessions.goesOnWithout(session)) return;
           this.runner.panel.request(command);
         },
         renewed: () => void this.renewals++,
-        event: (name, exitCode, session) => this.runner.event(session, name, exitCode),
+        event: (name, exitCode, session) => {
+          const aside = this.sessions.goesOnWithout(session);
+          // O aviso do editor vem depois, e até lá o programa reiniciado já pode ter começado.
+          if (name === 'terminated') this.sessions.ended(session);
+          this.runner.event(session, name, exitCode, aside);
+        },
         output: (category, text) => this.runner.panel.printed(category, text),
         terminal: (pid) => this.runner.openedTerminal(pid),
       }),
       registerPauseOnErrors(() => readSettings().pauseOnErrors, log),
       view.onMessage((msg) => this.onMessage(msg)),
       vscode.debug.onDidTerminateDebugSession((session) => {
-        this.stops.reset();
-        this.setState('ended');
-        this.runner.sessionEnded(session);
+        const aside = this.sessions.goesOnWithout(session);
+        this.sessions.ended(session);
+        if (!aside) {
+          this.stops.reset();
+          this.setState('ended');
+        }
+        this.runner.sessionEnded(session, aside);
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (!e.affectsConfiguration('codeScope')) return;
@@ -134,8 +147,10 @@ export class ScopeController implements vscode.Disposable {
 
   private onSessionStart(session: vscode.DebugSession) {
     this.log.info(`sessão iniciada: ${session.name} (type=${session.type})`);
+    // Um processo que o programa abriu: os passos dele continuam no painel.
+    if (!this.sessions.starts(session)) return;
     // O histórico da sessão anterior fica disponível até aqui. Aqui não se descarta leitura nenhuma:
-    // um programa que abre outro começa uma sessão filha, e a parada do primeiro pode estar sendo lida.
+    // a parada de outro programa, aberto junto com este, pode estar sendo lida.
     this.history.clear();
     this.declarations.clear();
     this.setState('running');
@@ -157,6 +172,9 @@ export class ScopeController implements vscode.Disposable {
 
   private async onStopped(session: vscode.DebugSession, threadId: number | undefined, reason?: string, text?: string) {
     const gen = this.stops.start();
+    this.sessions.stopped(session);
+    // O painel deu o programa por encerrado quando outra sessão acabou, e esta continua.
+    if (this.state !== 'running') this.setState('running');
     this.runner.stopped(session, threadId);
     const started = Date.now();
     try {
@@ -213,7 +231,8 @@ export class ScopeController implements vscode.Disposable {
       await this.revealOnFirstStop();
     } catch (err) {
       this.lastError = err instanceof Error ? (err.stack ?? err.message) : String(err);
-      if (!this.stops.isCurrent(gen)) return;
+      // O processo pode ter acabado no meio da leitura.
+      if (!this.stops.isCurrent(gen) || !this.sessions.isOpen(session)) return;
       this.log.error('falha ao ler variáveis', err instanceof Error ? err : String(err));
       this.view.post({ type: 'error', text: readError(uiLanguage(), err) });
     } finally {

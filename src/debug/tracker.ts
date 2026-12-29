@@ -12,7 +12,7 @@ export interface DebugListener {
   /** reason vem do evento: "breakpoint", "step", "exception"... No erro, text é o que o debugger disse dele. */
   stopped(session: vscode.DebugSession, threadId: number | undefined, reason: string | undefined, text: string | undefined): void;
   /** Pedido do editor: "next", "continue", "disconnect"... */
-  request(command: string): void;
+  request(command: string, session: vscode.DebugSession): void;
   /** O editor pediu a pilha, e o debugger jogou fora as referências que já tinha dado. */
   renewed(): void;
   event(name: string, exitCode: number | undefined, session: vscode.DebugSession): void;
@@ -117,7 +117,7 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
         nudge?.asked(m);
         if (MOVES.has(m.command)) paused = false;
         // Quem para o programa manda terminate. Este disconnect é do VS Code, que viu o debugger do Lua fechar (onExit).
-        if (session.type !== 'lua' || m.command !== 'disconnect' || paused) listener.request(m.command);
+        if (session.type !== 'lua' || m.command !== 'disconnect' || paused) listener.request(m.command, session);
       }
       // O debugger do Lua trata o pedido do quadro do topo como começo de parada (worker.lua, CMD.stackTrace).
       if (session.type === 'lua' && m.command === 'stackTrace' && !m.arguments?.startFrame && m.arguments?.levels === 1) listener.renewed();
