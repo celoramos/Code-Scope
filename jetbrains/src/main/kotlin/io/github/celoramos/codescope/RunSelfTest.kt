@@ -31,6 +31,7 @@ import javax.swing.JList
 /*
  * -PselfTest=Run:0:0 usa o painel como uma pessoa usaria, pelos botões dele: "Ver rodando" num arquivo solto,
  * a resposta digitada, o fim, rodar de novo, um erro de compilação, "Salvar página" e uma lição.
+ * Antes, confere se o painel volta sozinho quando a página que abre não é a dele.
  */
 
 private const val OLA = """import java.util.Scanner;
@@ -63,7 +64,12 @@ internal fun checkRun(project: Project) {
     try {
         openAt(project, ola.path, null)
         panel.show()
-        panel.waitFor("o botão Ver rodando", "!document.getElementById('run-first').hidden && document.getElementById('run-file').textContent.includes('Ola.java')")
+        val ready = "!document.getElementById('run-first').hidden && document.getElementById('run-file').textContent.includes('Ola.java')"
+        panel.waitFor("o botão Ver rodando", ready)
+        // Na partida da IDE, o navegador embutido às vezes mostra a página de erro dele no lugar da nossa.
+        // O painel tem de voltar sozinho e receber o que esperava, como o arquivo do editor.
+        panel.openBlank()
+        panel.waitFor("o painel de volta depois da página em branco", ready)
 
         // Sem nenhum JDK cadastrado, vale o que vem dentro da IDE.
         ApplicationManager.getApplication().invokeAndWait {
@@ -223,6 +229,16 @@ private class PanelProbe(private val project: Project) {
         ApplicationManager.getApplication().invokeAndWait {
             com.intellij.openapi.wm.ToolWindowManager.getInstance(project).getToolWindow("Code Scope")!!.show(null)
         }
+        waitLoaded()
+    }
+
+    fun openBlank() {
+        service.reloadBlank()
+        ApplicationManager.getApplication().invokeAndWait { }
+        waitLoaded()
+    }
+
+    private fun waitLoaded() {
         val until = System.currentTimeMillis() + 60_000
         while (!service.panelState.contains("carregada: true") && System.currentTimeMillis() < until) Thread.sleep(200)
     }

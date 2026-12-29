@@ -25,6 +25,7 @@
 - Rust no Windows, com o compilador da Microsoft: às vezes o debugger caía quando o programa chegava ao fim.
 - Rust: numa linha como `numeros.swap(0, 1)`, **Entrar na função** entrava no código do próprio Rust e, no Windows, às vezes mostrava um erro que o programa não tem. Agora só entra no que você escreveu.
 - Numa execução com mais de 1000 passos, a conta de comparações e trocas parava de subir: 1225 comparações apareciam como 1000. Agora ela conta todas.
+- **IntelliJ:** às vezes, logo depois de abrir a IDE, o painel mostrava uma página de erro do navegador e não saía dela, nem com o programa parado. Agora ele se carrega de novo sozinho e recebe o que tinha perdido.
 
 ## 0.9.4
 

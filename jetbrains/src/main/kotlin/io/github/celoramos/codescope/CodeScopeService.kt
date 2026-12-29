@@ -39,7 +39,7 @@ class CodeScopeService(private val project: Project) : Disposable {
     private var panel: CodeScopePanel? = null
     /** O painel já foi montado nesta janela (o SelfTest usa no diagnóstico). */
     val hasPanel get() = panel != null
-    val panelState get() = panel?.let { "página carregada: ${it.loaded}; requisições do painel: ${it.requests.get()}" } ?: "sem painel"
+    val panelState get() = panel?.state ?: "sem painel"
     /** Erros que o painel mandou; o SelfTest põe no diagnóstico. */
     val panelErrors = java.util.concurrent.ConcurrentLinkedQueue<String>()
     /** O que acontece antes de o painel existir fica guardado para quando ele abrir. */
@@ -107,6 +107,12 @@ class CodeScopeService(private val project: Project) : Disposable {
 
     /** Roda um script na página do painel (SelfTest). */
     fun runScript(js: String) = panel?.run(js)
+
+    /** Carrega o painel de novo, mas com uma página em branco no lugar da dele, uma vez só (SelfTest). */
+    fun reloadBlank() {
+        panel?.blankNext = true
+        reloadPanel()
+    }
 
     /** O idioma mudou. A página nova começa sem passos: com o programa parado, ela recebe a parada de agora. */
     fun reloadPanel() {

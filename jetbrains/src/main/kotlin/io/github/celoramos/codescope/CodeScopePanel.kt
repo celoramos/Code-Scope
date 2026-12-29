@@ -11,10 +11,16 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
+import com.intellij.util.concurrency.AppExecutorUtil
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
+import org.cef.handler.CefLoadHandler
 import org.cef.handler.CefLoadHandlerAdapter
+import java.util.concurrent.TimeUnit
 import javax.swing.JComponent
+
+/** Quantas vezes carregar de novo a página que não dá sinal. */
+private const val MAX_RETRIES = 5
 
 /*
  * O painel do Code Scope num navegador embutido (JCEF). O HTML traz o painel,
@@ -26,12 +32,20 @@ class CodeScopePanel(parent: Disposable, private val onRequest: (JsonObject) -> 
     private val gson = Gson()
     private val browser = JBCefBrowser()
     private val query = JBCefJSQuery.create(browser as JBCefBrowserBase)
-    /** A página terminou de carregar (o SelfTest usa no diagnóstico). */
-    @Volatile var loaded = false
-        private set
+    /** O script da página avisou que está rodando. */
+    @Volatile private var loaded = false
+    /** Quantas vezes a página foi carregada. É também o número dela: o que vem de uma página que já saiu não vale para a nova. */
+    @Volatile private var loads = 0
+    @Volatile private var retries = 0
+    @Volatile private var loadError: String? = null
+    @Volatile private var disposed = false
     /** Requisições que o painel já fez à IDE: zero quer dizer que o script da página não rodou. */
-    val requests = java.util.concurrent.atomic.AtomicInteger()
+    private val requests = java.util.concurrent.atomic.AtomicInteger()
+    /** Para o log e o diagnóstico do SelfTest. */
+    val state get() = "página carregada: $loaded; cargas: $loads; último erro de carga: ${loadError ?: "nenhum"}; requisições do painel: ${requests.get()}"
     private val pending = mutableListOf<String>()
+    /** Usado pelo SelfTest: a próxima carga traz uma página em branco no lugar da nossa. */
+    @Volatile var blankNext = false
 
     val component: JComponent get() = browser.component
 
@@ -45,16 +59,20 @@ class CodeScopePanel(parent: Disposable, private val onRequest: (JsonObject) -> 
             ApplicationManager.getApplication().executeOnPooledThread { answer(payload) }
             null
         }
-        // O painel avisa que está pronto pela ponte (que já vem no HTML). O fim do carregamento
-        // é só um reforço: no Linux sem tela (o CI) ele nem sempre chega.
+        // Quem diz que a página está pronta é o painel, pela ponte (que já vem no HTML). O fim da carga não diz:
+        // a página de erro do navegador também termina de carregar, e os eventos guardados se perdiam nela.
         browser.jbCefClient.addLoadHandler(object : CefLoadHandlerAdapter() {
             override fun onLoadEnd(cefBrowser: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
-                if (frame.isMain) markReady()
+                if (frame.isMain) checkIn(1)
+            }
+
+            override fun onLoadError(cefBrowser: CefBrowser, frame: CefFrame, errorCode: CefLoadHandler.ErrorCode, errorText: String, failedUrl: String) {
+                if (frame.isMain) loadError = errorText
             }
         }, browser.cefBrowser)
         ApplicationManager.getApplication().messageBus.connect(this)
             .subscribe(LafManagerListener.TOPIC, LafManagerListener { run(Theme.script()) })
-        browser.loadHTML(html())
+        load()
     }
 
     /** Evento do depurador para o painel (HostEvent em src/host/bridge.ts). */
@@ -65,41 +83,69 @@ class CodeScopePanel(parent: Disposable, private val onRequest: (JsonObject) -> 
 
     /** O idioma mudou: carrega a página do outro. O que vier antes de ela ficar pronta espera, como na primeira vez. */
     fun reload() {
-        loaded = false
-        browser.loadHTML(html())
+        retries = 0
+        load()
     }
 
-    /** O script do painel está rodando: manda o que esperava (na thread da interface, como send). */
-    private fun markReady() {
+    private fun load() {
+        loaded = false
+        loads++
+        browser.loadHTML(if (blankNext) "<html></html>" else html())
+        blankNext = false
+        // No Linux sem tela (o CI), o aviso do fim da carga nem sempre chega.
+        checkIn(20)
+    }
+
+    /**
+     * Sem o aviso do painel até lá, carrega a página de novo. Na partida da IDE, o navegador embutido às vezes
+     * abre antes de saber servir a nossa página e mostra a de erro dele; logo depois, já sabe.
+     */
+    private fun checkIn(seconds: Long) {
+        val page = loads
+        AppExecutorUtil.getAppScheduledExecutorService().schedule({
+            ApplicationManager.getApplication().invokeLater({
+                if (loaded || page != loads) return@invokeLater
+                log.warn("o painel não abriu ($state)")
+                if (retries++ < MAX_RETRIES) load()
+            }, { disposed })
+        }, seconds * (retries + 1), TimeUnit.SECONDS)
+    }
+
+    /** O script do painel está rodando nesta página: manda o que esperava (na thread da interface, como send). */
+    private fun markReady(page: Int) {
         ApplicationManager.getApplication().invokeLater {
-            if (loaded) return@invokeLater
+            if (loaded || page != loads) return@invokeLater
             loaded = true
+            retries = 0
             pending.splice().forEach(::run)
         }
     }
 
     private fun answer(payload: String) {
         val message = JsonParser.parseString(payload).asJsonObject
-        val id = message.get("id").asInt
+        val id = message.get("id").asString
         val js = try {
             val request = JsonParser.parseString(message.get("request").asString).asJsonObject
-            if (request.get("kind")?.asString == "ready") markReady()
+            if (request.get("kind")?.asString == "ready") markReady(id.substringBefore('.').toInt())
             val result = onRequest(request)
-            "window.__codeScopeResolve($id, true, ${gson.toJson(gson.toJson(result))})"
+            "window.__codeScopeResolve('$id', true, ${gson.toJson(gson.toJson(result))})"
         } catch (e: Throwable) {
             log.debug("requisição falhou: $payload", e)
-            "window.__codeScopeResolve($id, false, ${gson.toJson(e.message ?: e.toString())})"
+            "window.__codeScopeResolve('$id', false, ${gson.toJson(e.message ?: e.toString())})"
         }
         run(js)
     }
 
     fun run(js: String) = browser.cefBrowser.executeJavaScript(js, browser.cefBrowser.url, 0)
 
-    /** Liga window.__codeScopeSend ao JBCefJSQuery, com respostas por id. Vai no <head>, antes do painel. */
+    /**
+     * Liga window.__codeScopeSend ao JBCefJSQuery, com respostas por id. Vai no <head>, antes do painel.
+     * O id leva o número da página: a resposta que chega depois de ela sair não serve a um pedido da nova.
+     */
     private fun bridgeScript() = """
         window.__csPending = {}; window.__csNext = 1;
         window.__codeScopeSend = function (request, ok, fail) {
-          var id = window.__csNext++;
+          var id = '$loads.' + window.__csNext++;
           window.__csPending[id] = [ok, fail];
           var payload = JSON.stringify({ id: id, request: request });
           ${query.inject("payload")}
@@ -123,7 +169,9 @@ class CodeScopePanel(parent: Disposable, private val onRequest: (JsonObject) -> 
             .replace("<body", "<body class=\"${Theme.bodyClass()}\"")
     }
 
-    override fun dispose() {}
+    override fun dispose() {
+        disposed = true
+    }
 }
 
 private fun <T> MutableList<T>.splice(): List<T> = toList().also { clear() }
