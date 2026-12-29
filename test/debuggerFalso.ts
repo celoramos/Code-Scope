@@ -28,6 +28,8 @@ export interface FakeProgram {
   type: string;
   file: string;
   source: string;
+  /** Os outros arquivos do programa, pelo caminho. */
+  others?: Record<string, string>;
   line: number;
   /** Do topo para baixo. Sem isto, um quadro só, com o nome em frame. */
   frames?: Partial<DapStackFrame>[];
@@ -36,8 +38,13 @@ export interface FakeProgram {
   scopes: Record<string, Raw[]>;
   /** Escopos dos quadros de baixo, na ordem deles. */
   below?: Record<string, Raw[]>[];
+  /** "x@2" responde só no quadro 2 (o do topo é o 1); "x", em qualquer um. */
   evaluate?: Record<string, Raw | string>;
   pages?: (v: Raw, page: Paging) => Raw[];
+  /** Os bytes de um pedaço da memória, um por letra. Sem isto, o debugger não sabe ler a memória. */
+  memory?: (address: number, count: number) => string | undefined;
+  /** A mesma sessão em todos os passos, como a do VS Code. */
+  live?: LiveSession;
   previous?: Snapshot;
   /** Todos os passos de antes, no lugar do previous. */
   past?: readonly Snapshot[];
@@ -48,6 +55,13 @@ export interface FakeProgram {
 
 export interface FakeSession extends Session {
   asked: string[];
+}
+
+export class LiveSession implements Session {
+  now?: FakeSession;
+  customRequest(command: string, args?: unknown): Thenable<any> {
+    return (this.now as FakeSession).customRequest(command, args);
+  }
 }
 
 export function fakeDebugger(p: FakeProgram): FakeSession {
@@ -81,15 +95,21 @@ export function fakeDebugger(p: FakeProgram): FakeSession {
         case 'variables': {
           const node = nodes.get(args.variablesReference);
           if (!node) throw new Error(`referência desconhecida: ${args.variablesReference}`);
+          if (p.type === 'java' && (args.start ?? 0) + (args.count ?? 0) > (node.kids?.length ?? 0)) throw new Error('Attempted to get more values from array than length of array');
           const kids = p.pages ? p.pages(node, args) : (node.kids ?? []).slice(args.start ?? 0, args.count ? (args.start ?? 0) + args.count : undefined);
           return { variables: kids.map((k) => send(k, k)) };
         }
         case 'evaluate': {
-          const answer = p.evaluate?.[args.expression];
+          const answer = p.evaluate?.[`${args.expression}@${args.frameId}`] ?? p.evaluate?.[args.expression];
           if (answer === undefined) throw new Error(`não sei avaliar: ${args.expression}`);
           const node: Raw = typeof answer === 'string' ? { name: '', value: answer } : answer;
           const { value, name: _name, ...rest } = send(node, node);
           return { ...rest, result: value };
+        }
+        case 'readMemory': {
+          const bytes = p.memory?.(Number(args.memoryReference) + (args.offset ?? 0), args.count);
+          if (bytes === undefined) throw new Error('não sei ler a memória');
+          return { address: args.memoryReference, data: btoa(bytes), unreadableBytes: args.count - bytes.length };
         }
         default:
           throw new Error(command);
@@ -100,10 +120,14 @@ export function fakeDebugger(p: FakeProgram): FakeSession {
 
 export async function stepOf(p: FakeProgram): Promise<Step & { asked: string[] }> {
   const session = fakeDebugger(p);
-  const step = await collectStep(session, 1, {
+  if (p.live) p.live.now = session;
+  const step = await collectStep(p.live ?? session, 1, {
     debugType: p.type,
     limits: { maxElements: 50, maxArrays: 20 },
-    readSource: async () => toSource(p.source),
+    readSource: async (file) => {
+      if (!p.others || file === p.file) return toSource(p.source);
+      return file in p.others ? toSource(p.others[file]) : undefined;
+    },
     ...(p.past ? { past: p.past } : { previous: p.previous }),
     reason: p.reason,
     stepped: p.stepped,

@@ -59,6 +59,17 @@ export interface IndirectSequence {
   bits?: { width: string };
 }
 
+/** O lugar para onde um ponteiro aponta (C e C++). */
+export interface PointedPlace {
+  address: bigint;
+  /** Tipo do que mora lá, escrito como em storage. "void" não diz qual é. */
+  type: string;
+  /** O nome que o debugger já dá ao endereço de uma global, com os bytes além do começo dela. */
+  symbol?: { name: string; offset: number };
+  /** Ponteiro de char: quase sempre é um texto, e só às vezes o endereço de uma letra. */
+  text?: true;
+}
+
 export interface LanguageAdapter {
   /** Identificador estável, usado no log e nos testes. */
   readonly id: string;
@@ -139,6 +150,17 @@ export interface LanguageAdapter {
    * tamanho achada no código: como ler os itens. undefined se o ponteiro não pode ser array.
    */
   pointerSequence?(v: DapVariable, length: string): IndirectSequence | undefined;
+  /** Para onde o ponteiro aponta. undefined para o que não é ponteiro, para NULL, lixo e função. */
+  pointsTo?(v: DapVariable): PointedPlace | undefined;
+  /** O tipo do que mora na variável e, num array, as medidas: "int [2][3]" são { type: 'int', sizes: [2, 3] }. */
+  storage?(v: DapVariable): { type: string; sizes: number[] };
+  /**
+   * Os itens que moram juntos num lugar longe da variável (std::vector): o tipo deles e as contas que dizem onde o primeiro
+   * começa e onde o último acaba, uma para cada biblioteca padrão.
+   */
+  itemsAway?(v: DapVariable): { type: string; ends: readonly (readonly [first: string, end: string])[] } | undefined;
+  /** Bytes que um valor do tipo ocupa; undefined quando depende da máquina, e aí quem diz é o programa. */
+  sizeOf?(type: string): number | undefined;
   /**
    * Texto de um array de char do C num campo de struct (char nome[20]): "ana", não as vinte posições.
    */
@@ -167,6 +189,13 @@ export interface LanguageAdapter {
   pointee?(fields: DapVariable[]): DapVariable | undefined;
   /** Campos de um objeto, sem o que o debugger acrescenta ("special variables", "[[Prototype]]"). */
   objectFields?(fields: DapVariable[]): DapVariable[];
+  /**
+   * A classe que o new criou, quando a variável é um ponteiro para a de cima (Animal *a = new Cachorro()): a pergunta que
+   * diz qual é, e como ler a resposta.
+   */
+  realClass?: { ask: (expression: string) => string; read: (answer: string) => string | undefined };
+  /** A classe de cima, quando o filho é a parte do objeto que vem dela, com os campos dentro: "Animal (base)" no gdb. */
+  baseClass?(field: DapVariable): string | undefined;
   /** Valor vazio num campo de objeto: null, None, undefined. */
   isNull?(v: DapVariable): boolean;
   /**
@@ -231,6 +260,9 @@ export interface LanguageAdapter {
   heldList?(v: DapVariable): { fields: string[]; role: 'queue' | 'stack' | 'heap' } | undefined;
 }
 
+/** O valor dentro de um embrulho: a variável "lazy" o devolve como único filho; o objeto comum, no campo "value". */
+export const boxedField = (fields: readonly DapVariable[]): DapVariable | undefined => fields.find((f) => f.name === 'value') ?? (fields.length === 1 ? fields[0] : undefined);
+
 /** Quadro de uma biblioteca, e não do programa do aluno, marcado como o js-debug e o Dart já mandam. */
 export const asLibrary = (f: DapStackFrame): DapStackFrame => ({ ...f, source: { ...f.source, presentationHint: 'deemphasize' } });
 
@@ -244,6 +276,12 @@ export interface MapEntry {
  * entrada de um HashMap assim: '"sol":"1"'.
  */
 export function splitEntry(text: string): MapEntry | undefined {
+  const sides = entrySides(text);
+  return sides && { key: sides[0], value: unquoteSimple(sides[1]) };
+}
+
+/** Os dois lados de uma entrada, como o debugger escreveu. */
+export function entrySides(text: string): [key: string, value: string] | undefined {
   let quote: string | undefined;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
@@ -253,9 +291,7 @@ export function splitEntry(text: string): MapEntry | undefined {
     } else if (ch === '"' || ch === "'") {
       quote = ch;
     } else if (ch === ':' || (ch === '=' && text[i + 1] === '>')) {
-      const key = text.slice(0, i).trim();
-      const value = text.slice(ch === ':' ? i + 1 : i + 2).trim();
-      return { key, value: unquoteSimple(value) };
+      return [text.slice(0, i).trim(), text.slice(ch === ':' ? i + 1 : i + 2).trim()];
     }
   }
   return undefined;
@@ -275,9 +311,9 @@ export function declaredClasses(source: string): Set<string> {
   const declared = [...source.matchAll(new RegExp(`\\b(?:class|struct|record(?:\\s+(?:class|struct)\\b)?)\\s+(${IDENT})`, 'gu'))].map((m) => m[1]);
   // Em Go o nome vem antes: type No struct.
   const go = [...source.matchAll(new RegExp(`\\btype\\s+(${IDENT})\\s+struct\\b`, 'gu'))].map((m) => m[1]);
-  // C: o nome que o programa usa é o do typedef ("typedef struct no {...} No;" e "typedef struct no No;").
-  const typedefBody = [...source.matchAll(new RegExp(`\\btypedef\\s+(?:struct|union)\\s*(?:${IDENT}\\s*)?\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}\\s*(${IDENT})\\s*;`, 'gu'))].map((m) => m[1]);
-  const typedefTag = [...source.matchAll(new RegExp(`\\btypedef\\s+(?:struct|union)\\s+${IDENT}\\s+(${IDENT})\\s*;`, 'gu'))].map((m) => m[1]);
+  // C: o nome que o programa usa é o do typedef ("typedef struct no {...} No, *Lista;" e "typedef struct no No;").
+  const typedefBody = [...source.matchAll(new RegExp(`\\btypedef\\s+(?:struct|union)\\s*(?:${IDENT}\\s*)?\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}\\s*(${IDENT})\\s*[,;]`, 'gu'))].map((m) => m[1]);
+  const typedefTag = [...source.matchAll(new RegExp(`\\btypedef\\s+(?:struct|union)\\s+${IDENT}\\s+(${IDENT})\\s*[,;]`, 'gu'))].map((m) => m[1]);
   // JavaScript: const No = class { } e a função construtora, que só é classe porque alguém a usa com new.
   const assigned = [...source.matchAll(new RegExp(`(${IDENT})\\s*[=:]\\s*class\\b`, 'gu'))].map((m) => m[1]);
   const built = new Set([...source.matchAll(new RegExp(`\\bnew\\s+(${IDENT})`, 'gu'))].map((m) => m[1]));

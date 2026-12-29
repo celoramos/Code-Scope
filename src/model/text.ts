@@ -1,5 +1,6 @@
 import { NAME_END, NAME_START } from './names';
 import type { Snapshot } from './snapshot';
+import { isThrough } from './through';
 
 /*
  * Texto lido letra por letra (palavra.charAt(i), palavra[i], fatias) vira uma
@@ -30,7 +31,7 @@ export function applyTextRoles(snapshot: Snapshot, source: string): void {
   const keep = [];
   for (const v of snapshot.scalars ?? []) {
     const chars = letters(v.value);
-    if (chars && chars.length <= MAX_LETTERS && readsLetters(source, v.name)) {
+    if (chars && chars.length <= MAX_LETTERS && !isThrough(v.name) && readsLetters(source, v.name)) {
       snapshot.arrays.push({ name: v.name, values: chars, length: chars.length, kind: 'text' });
     } else {
       keep.push(v);

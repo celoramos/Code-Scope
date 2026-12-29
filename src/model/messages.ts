@@ -71,7 +71,15 @@ export interface Messages {
   ranForEach(items: string | undefined, keys: boolean): string;
   /** A chamada da linha já tinha terminado num passo anterior. */
   ranRest(line: number): string;
+  /** C++: o debugger passou pelo } da função no meio de um comando. */
+  detour(line: number): string;
+  /** O comando que parou no meio terminou, e o que ele mudou já foi contado. */
+  lineDone(line: number): string;
+  /** C++: a função já acabou, e o que falta é destruir o que ela criou. */
+  leaving: string;
   ranSame(name: string, value: string): string;
+  /** Do valor só se sabe a classe: pode ser outro objeto igual. */
+  ranReceived(name: string, value: string): string;
   ranSwapSelf(place: string): string;
   ranSwapEqual(a: string, b: string, value: string): string;
 
@@ -114,6 +122,10 @@ export interface Messages {
   variableCreated(name: string, value: string | number): string;
   variableGone(name: string): string;
   variableChanged(name: string, from: string | number, to: string | number): string;
+  /** A linha escreveu por um ponteiro do C: a frase da mudança e a razão dela. */
+  throughPointer(change: string, pointer: string, place: string): string;
+  /** O free e o delete do C. still: estes ponteiros continuam com o endereço do que foi liberado. */
+  memoryFreed(pointers: string[], still: boolean): string;
   pointerForward(name: string, from: number, to: number): string;
   pointerBack(name: string, from: number, to: number): string;
   pointerRestarted(name: string): string;
@@ -213,8 +225,11 @@ export interface Messages {
   nodeLabel(value: string): string;
   newNodeLabel(value: string): string;
   objectCreated(type: string, name: string, value?: string): string;
+  objectHeld(type: string, name: string, value?: string): string;
   refPointsTo(name: string, label: string): string;
   refAlias(name: string, other: string): string;
+  /** A referência do C++ (Aluno &a = turma[0]): não aponta, é a mesma variável. */
+  refOtherName(name: string, other: string): string;
   refNull(name: string): string;
   fieldChanged(path: string, from: string, to: string): string;
   /** as: o valor, o objeto apontado, ou null quando nasce sem apontar para nada. */
@@ -348,7 +363,11 @@ const pt: Messages = {
   ranPart: (line) => `A linha ${line} ainda não terminou: o programa parou no meio dela.`,
   ranForEach: (items, keys) => `O laço vai pegar ${keys ? 'as chaves' : 'os itens'} ${items ? `de ${items}` : keys ? 'do objeto' : 'da lista'}, ${keys ? 'uma' : 'um'} por volta.`,
   ranRest: (line) => `A chamada já tinha voltado, e o resto da linha ${line} não mudou nada no painel.`,
+  detour: (line) => `O debugger mostra a linha ${line}, mas o programa não chegou ao fim da função: o C++ só está cuidando de valores temporários.`,
+  lineDone: (line) => `A linha ${line} terminou.`,
+  leaving: 'A função já fez tudo o que tinha para fazer: antes de sair, o C++ destrói as variáveis dela.',
   ranSame: (name, value) => `${name} recebeu ${value}, o mesmo valor que já tinha.`,
+  ranReceived: (name, value) => `${name} recebeu ${value}.`,
   ranSwapSelf: (place) => `Os dois lados são a mesma posição, ${place}: trocar uma posição com ela mesma não muda nada.`,
   ranSwapEqual: (a, b, value) => `${a} e ${b} guardam o mesmo valor, ${value}: a troca foi feita, mas não aparece.`,
 
@@ -391,6 +410,9 @@ const pt: Messages = {
   variableCreated: (name, v) => `${name} foi criada valendo ${v}.`,
   variableGone: (name) => `${name} saiu de escopo.`,
   variableChanged: (name, from, to) => `${name} mudou de ${from} para ${to}.`,
+  throughPointer: (change, pointer, place) => `${change.replace(/\.$/, '')}, porque ${pointer} é ${place}.`,
+  memoryFreed: (ps, still) =>
+    `A memória para onde ${ptList(ps)} ${ps.length > 1 ? 'apontavam' : 'apontava'} foi liberada${still ? `: ${ps.length > 1 ? 'eles ainda guardam' : `${ps[0]} ainda guarda`} o endereço, mas o que estava lá não vale mais` : ''}.`,
   pointerForward: (name, from, to) => `${name} avançou de ${from} para ${to}.`,
   pointerBack: (name, from, to) => `${name} recuou de ${from} para ${to}.`,
   pointerRestarted: (name) => `${name} voltou para 0 (o laço recomeçou).`,
@@ -507,9 +529,11 @@ const pt: Messages = {
   newNodeLabel: (value) => `um nó novo (${value})`,
   objectCreated: (type, name, value) =>
     `Um objeto ${type} novo foi criado${value !== undefined ? ` (${value})` : ''}, e ${name} aponta para ele.`,
+  objectHeld: (type, name, value) => `Um objeto ${type} novo foi criado${value !== undefined ? ` (${value})` : ''}, e mora na própria variável ${name}.`,
   refPointsTo: (name, label) => `${name} agora aponta para ${label}.`,
   refAlias: (name, other) =>
     `${name} aponta para o mesmo objeto que ${other}: não é uma cópia. Mudar o objeto por um muda para o outro.`,
+  refOtherName: (name, other) => `${name} é outro nome de ${other}: não é uma cópia. O que muda em um muda no outro.`,
   refNull: (name) => `${name} agora não aponta para nenhum objeto.`,
   fieldChanged: (path, from, to) => `${path} mudou de ${from} para ${to}.`,
   fieldCreated: (path, as) => `O campo ${path} foi criado ${as === null ? 'sem apontar para nada' : 'label' in as ? `e aponta para ${as.label}` : `valendo ${as.value}`}.`,
@@ -630,7 +654,11 @@ const en: Messages = {
   ranPart: (line) => `Line ${line} is not finished yet: the program stopped in the middle of it.`,
   ranForEach: (items, keys) => `The loop will take the ${keys ? 'keys' : 'items'} of ${items ?? (keys ? 'the object' : 'the list')}, one per iteration.`,
   ranRest: (line) => `The call had already returned, and the rest of line ${line} changed nothing in the panel.`,
+  detour: (line) => `The debugger shows line ${line}, but the program has not reached the end of the function: C++ is only taking care of temporary values.`,
+  lineDone: (line) => `Line ${line} finished.`,
+  leaving: 'The function has done everything it had to do: before leaving, C++ destroys its variables.',
   ranSame: (name, value) => `${name} received ${value}, the same value it already had.`,
+  ranReceived: (name, value) => `${name} received ${value}.`,
   ranSwapSelf: (place) => `Both sides are the same position, ${place}: swapping a position with itself changes nothing.`,
   ranSwapEqual: (a, b, value) => `${a} and ${b} hold the same value, ${value}: the swap was made, but it does not show.`,
 
@@ -671,6 +699,9 @@ const en: Messages = {
   variableCreated: (name, v) => `${name} was created with the value ${v}.`,
   variableGone: (name) => `${name} went out of scope.`,
   variableChanged: (name, from, to) => `${name} changed from ${from} to ${to}.`,
+  throughPointer: (change, pointer, place) => `${change.replace(/\.$/, '')}, because ${pointer} is ${place}.`,
+  memoryFreed: (ps, still) =>
+    `The memory ${enList(ps)} pointed to was freed${still ? `: ${ps.length > 1 ? 'they still hold' : `${ps[0]} still holds`} the address, but what was there can't be used any more` : ''}.`,
   pointerForward: (name, from, to) => `${name} moved forward from ${from} to ${to}.`,
   pointerBack: (name, from, to) => `${name} moved back from ${from} to ${to}.`,
   pointerRestarted: (name) => `${name} went back to 0 (the loop started over).`,
@@ -785,9 +816,11 @@ const en: Messages = {
   newNodeLabel: (value) => `a new node (${value})`,
   objectCreated: (type, name, value) =>
     `A new ${type} object was created${value !== undefined ? ` (${value})` : ''}, and ${name} points to it.`,
+  objectHeld: (type, name, value) => `A new ${type} object was created${value !== undefined ? ` (${value})` : ''}, and it lives in the variable ${name} itself.`,
   refPointsTo: (name, label) => `${name} now points to ${label}.`,
   refAlias: (name, other) =>
     `${name} points to the same object as ${other}: it is not a copy. Changing the object through one changes it for the other.`,
+  refOtherName: (name, other) => `${name} is another name for ${other}: it is not a copy. What changes in one changes in the other.`,
   refNull: (name) => `${name} no longer points to any object.`,
   fieldChanged: (path, from, to) => `${path} changed from ${from} to ${to}.`,
   fieldCreated: (path, as) => `The field ${path} was created ${as === null ? 'pointing to nothing' : 'label' in as ? `and points to ${as.label}` : `with the value ${as.value}`}.`,

@@ -1,8 +1,12 @@
 import { pythonColon } from './block';
 import { balanced } from './condition';
+import { justFreed } from './freed';
+import { arrayText, held, mapText, NULLS, nullValues } from './held';
+import { objectNames } from './heapIdentity';
 import { usesName } from './names';
 import { rebinds } from './rebind';
 import type { ArrayVar, Snapshot } from './snapshot';
+import { isThrough, lineRun, toldThrough, unmoved, viaOf, writtenThrough, type Via } from './through';
 
 export type Structure = 'array' | 'list' | 'stack' | 'queue' | 'matrix' | 'text' | 'set' | 'deque' | 'heap';
 
@@ -11,12 +15,25 @@ interface Based {
   first?: 1;
 }
 
+/** via: a linha escreveu por um ponteiro do C (*p = 10), que aponta para o lugar que mudou. */
+interface Written {
+  via?: Via;
+}
+
+/** Um campo do struct que mora numa posição do array: "nome" ou "nascimento.ano". */
+export interface FieldChange {
+  name: string;
+  from: string;
+  to: string;
+}
+
 /*
  * Em matrizes, "array" é o nome da linha ("grade[1]"), então as mudanças de
  * células reaproveitam os mesmos tipos de um array simples.
  */
 export type Change =
-  | ({ kind: 'set'; array: string; index: number; from: string; to: string } & Based)
+  /** fields: a posição guarda um struct, e só estes campos dele mudaram. */
+  | ({ kind: 'set'; array: string; index: number; from: string; to: string; fields?: FieldChange[] } & Based & Written)
   /** steps 2: a troca terminou agora, mas começou no passo anterior (via variável auxiliar). */
   | ({ kind: 'swap'; array: string; a: number; b: number; steps: 1 | 2 } & Based)
   /** Lista ganhou um item; shifted diz se havia itens depois dele, que andaram para a direita. */
@@ -35,8 +52,9 @@ export type Change =
   | { kind: 'array-removed'; array: string }
   | { kind: 'array-resized'; array: string; from: number; to: number; structure?: Structure }
   /** restart: a linha que rodou é o for que conta com ela, e a contagem começou de novo. */
-  | { kind: 'pointer'; name: string; from?: number; to?: number; restart?: true }
-  | { kind: 'scalar'; name: string; from?: string; to?: string }
+  | ({ kind: 'pointer'; name: string; from?: number; to?: number; restart?: true } & Written)
+  /** unlinked: apontava para um objeto e agora não aponta para nenhum. */
+  | ({ kind: 'scalar'; name: string; from?: string; to?: string; unlinked?: true } & Written)
   /** Dicionário: chave nova (sem from) ou valor trocado. */
   | { kind: 'map-put'; map: string; key: string; value: string; from?: string }
   | { kind: 'map-remove'; map: string; key: string; value: string }
@@ -54,18 +72,18 @@ export function diff(prev: Snapshot | undefined, next: Snapshot, older?: Snapsho
   const changes: Change[] = [];
   const before = byName(prev.arrays);
   const oldest = older ? byName(older.arrays) : undefined;
-  // Num salto ou num passo não lido, a linha anterior não é a que mudou o nome.
-  const ran = next.jumped || next.skipped ? undefined : (prev.here?.code ?? prev.code);
+  const ran = lineRun(prev, next);
 
   for (const arr of next.arrays) {
     const p = before.get(arr.name);
-    if (!p) {
+    // Uma lista não vira conjunto: é outra coisa, com o mesmo nome.
+    if (!p || (p.kind === 'set') !== (arr.kind === 'set')) {
       changes.push(added(arr));
       continue;
     }
     const inside = changesInside(p, arr, oldest?.get(arr.name));
-    if (inside.length > 0 && arr.kind !== 'text' && rebinds(ran, arr.name, next.file)) {
-      changes.push({ kind: 'array-replaced', array: arr.name, structure: arr.rows ? 'matrix' : (arr.kind ?? 'array'), text: itemsText(arr) });
+    if (inside.length > 0 && arr.kind !== 'text' && (rebinds(ran, arr.name, next.file) || pointsElsewhere(p, arr))) {
+      changes.push({ kind: 'array-replaced', array: arr.name, structure: arr.rows ? 'matrix' : (arr.kind ?? 'array'), text: arrayText(arr) });
     } else {
       changes.push(...inside);
     }
@@ -75,31 +93,57 @@ export function diff(prev: Snapshot | undefined, next: Snapshot, older?: Snapsho
     if (!after.has(p.name)) changes.push({ kind: 'array-removed', array: p.name });
   }
 
+  const [held, heldOlder] = [prev, older].map((s) => new Map((s ? arraysInside(s) : []).map((a) => [a.id, a])));
+  for (const arr of arraysInside(next)) {
+    const p = held.get(arr.id);
+    if (p) changes.push(...changesInside(p, arr, heldOlder.get(arr.id)));
+  }
+
   changes.push(...dictionaryChanges(prev, next, ran), ...pointerChanges(prev, next), ...scalarChanges(prev, next));
   const fromOne = new Set(next.arrays.flatMap((a) => [a, ...(a.rows ?? [])]).filter((a) => a.first).map((a) => a.name));
-  return sameVariable(changes, prev, next).map((c) => (('index' in c || c.kind === 'swap') && fromOne.has(c.array) ? { ...c, first: 1 } : c));
+  const written = writtenThrough(prev, ran);
+  const freed = justFreed(prev, next);
+  return sameVariable(changes, prev, next)
+    .filter((c) => !('name' in c && isThrough(c.name)) || toldThrough(prev, next, c.name))
+    // O ponteiro não mudou: quem conta que a memória foi liberada é freedNote.
+    .filter((c) => !((c.kind === 'scalar' || c.kind === 'set') && c.to !== undefined && freed.has(c.to)))
+    .map((c) => {
+      if (('index' in c || c.kind === 'swap') && fromOne.has(c.array)) return { ...c, first: 1 };
+      const place = c.kind === 'set' ? `${c.array}[${c.index}]${c.fields?.length === 1 ? `.${c.fields[0].name}` : ''}` : (c.kind === 'pointer' || c.kind === 'scalar') && c.from !== undefined && c.to !== undefined ? c.name : undefined;
+      const via = place ? viaOf(written, place) : undefined;
+      return via ? { ...c, via } : c;
+    });
 }
 
 /**
- * x = None e depois x = 5: o painel guarda números, textos e listas em lugares diferentes, mas para o
- * aluno é a mesma variável. Sem isto, a frase diria que x foi criada e que x saiu de escopo. O mesmo vale
- * para a que o debugger deixou de informar num dos dois passos.
+ * x = None e depois x = 5, ou lista = [1, 2] e depois lista = null: o painel guarda números, textos, listas e objetos em
+ * lugares diferentes, mas para o aluno é a mesma variável. Sem isto, a frase diria que x foi criada e que x saiu de
+ * escopo. O mesmo vale para a que o debugger deixou de informar num dos dois passos.
  */
 function sameVariable(changes: Change[], prev: Snapshot, next: Snapshot): Change[] {
-  const nameOf = (c: Change) => ('name' in c ? c.name : 'array' in c ? c.array : c.map);
-  const isBorn = (c: Change) => ((c.kind === 'pointer' || c.kind === 'scalar') && c.from === undefined) || c.kind === 'array-added' || c.kind === 'map-added';
-  const born = new Set(changes.filter(isBorn).map(nameOf));
-  const gone = new Map(
-    changes.filter((c) => ((c.kind === 'pointer' || c.kind === 'scalar') && c.to === undefined) || c.kind === 'array-removed' || c.kind === 'map-removed').map((c) => [nameOf(c), c]),
-  );
-  return changes
-    .filter((c) => gone.get(nameOf(c)) !== c || !(born.has(nameOf(c)) || next.missing?.includes(nameOf(c))))
-    .filter((c) => !isBorn(c) || !prev.missing?.includes(nameOf(c)))
-    .map((c) => {
-      const old = gone.get(nameOf(c));
-      if ((c.kind !== 'pointer' && c.kind !== 'scalar') || c.from !== undefined || (old?.kind !== 'pointer' && old?.kind !== 'scalar')) return c;
-      return { kind: 'scalar', name: c.name, from: String(old.from), to: String(c.to) };
-    });
+  return changes.flatMap((c): Change[] => {
+    const name = 'name' in c ? c.name : 'array' in c ? c.array : c.map;
+    const variable = c.kind === 'pointer' || c.kind === 'scalar';
+    // Continua existindo, com outra coisa dentro: quem conta é a mudança que diz o que ela guarda agora.
+    if ((variable && c.to === undefined) || c.kind === 'array-removed' || c.kind === 'map-removed') return next.missing?.includes(name) || held(next, name) !== undefined ? [] : [c];
+    const born = variable ? c.from === undefined : c.kind === 'array-added' || c.kind === 'map-added';
+    if (!born) return [c];
+    if (prev.missing?.includes(name)) return [];
+    const from = variable ? held(prev, name) : undefined;
+    if (from === undefined || !variable) return [c];
+    const unlinked = NULLS.has(String(c.to)) && (prev.refs?.some((r) => r.name === name && r.ref !== null) || prev.unread?.some((v) => v.name === name && v.quiet));
+    return [{ kind: 'scalar', name, from, to: String(c.to), ...(unlinked ? { unlinked: true as const } : {}) }];
+  });
+}
+
+/** Os structs que moram num campo, como um array com o nome do caminho até ele: agenda.contatos. */
+function arraysInside(s: Snapshot): ArrayVar[] {
+  if (!s.heap?.some((o) => o.fields.some((f) => f.items))) return [];
+  const nameOf = objectNames(s);
+  return s.heap.flatMap((o) => {
+    const path = nameOf(o.id);
+    return path === undefined ? [] : o.fields.flatMap((f) => (f.items ? [{ ...f.items, name: `${path}.${f.name}`, id: `${o.id}.${f.name}` }] : []));
+  });
 }
 
 /** O que mudou dentro da mesma lista, do mesmo conjunto ou da mesma matriz. */
@@ -112,31 +156,52 @@ function changesInside(p: ArrayVar, arr: ArrayVar, oldest: ArrayVar | undefined)
   return [list ?? { kind: 'array-resized', array: arr.name, from: p.length, to: arr.length, ...(arr.kind === 'text' ? { structure: 'text' as const } : {}) }];
 }
 
-/** Itens mostrados na frase de uma lista que tomou o lugar de outra. */
-const MAX_TEXT_ITEMS = 8;
-
-function firstItems(items: string[], length: number): string {
-  const shown = items.slice(0, MAX_TEXT_ITEMS);
-  return `${shown.join(', ')}${length > shown.length ? ', …' : ''}`;
+/** No C, atual = prox leva o ponteiro para outro array. O realloc também pode mudar o endereço, mas leva os itens junto. */
+function pointsElsewhere(prev: ArrayVar, next: ArrayVar): boolean {
+  if (!prev.id?.startsWith('0x') || !next.id?.startsWith('0x') || prev.id === next.id) return false;
+  const [before, after] = [contents(prev, next), contents(next, prev)];
+  return before.some((v, i) => i < after.length && v !== after[i] && !unread(prev, next, i));
 }
 
-function itemsText(arr: ArrayVar): string {
-  const items = arr.rows ? arr.rows.map((r) => `[${firstItems(r.values, r.length)}]`) : arr.values;
-  return arr.kind === 'set' ? `{${firstItems(items, arr.length)}}` : `[${firstItems(items, arr.length)}]`;
+/** O que há em cada posição, para comparar com o outro passo: o struct tem campos que não cabem no texto dela. */
+function contents(a: ArrayVar, other: ArrayVar): string[] {
+  if (!a.fields || !other.fields) return a.values;
+  return a.values.map((v, i) => a.fields?.[i]?.map((f) => `${f.name}: ${f.value}`).join('\n') ?? v);
+}
+
+/** O struct que não tinha sido lido num dos passos não mudou: só agora se vê o que há nele. */
+const unread = (prev: ArrayVar, next: ArrayVar, i: number): boolean => !!prev.fields && !!next.fields && (prev.fields[i] === null || next.fields[i] === null);
+
+/** Até quantos campos de um struct são contados um por um. */
+const MAX_FIELDS = 3;
+
+function changedFields(prev: ArrayVar, next: ArrayVar, i: number): { fields?: FieldChange[] } {
+  const [was, is] = [prev.fields?.[i], next.fields?.[i]];
+  if (!was || !is) return {};
+  const before = new Map(was.map((f) => [f.name, f.value]));
+  const fields = is.flatMap((f) => {
+    const from = before.get(f.name);
+    return from === undefined || from === f.value ? [] : [{ name: f.name, from, to: f.value }];
+  });
+  const few = fields.length <= MAX_FIELDS && (fields.length < is.length || is.length === 1);
+  // O que não aparece no texto da posição precisa ser dito pelo nome do campo.
+  if (few || prev.values[i] === next.values[i]) return { fields: fields.slice(0, MAX_FIELDS) };
+  return {};
 }
 
 /** Posições alteradas de um mesmo array, juntando pares que trocaram de valor. */
 function arrayChanges(prev: ArrayVar, next: ArrayVar): Change[] {
   const changed: number[] = [];
-  const n = Math.min(prev.values.length, next.values.length);
-  for (let i = 0; i < n; i++) if (prev.values[i] !== next.values[i]) changed.push(i);
+  const [before, after] = [contents(prev, next), contents(next, prev)];
+  const n = Math.min(before.length, after.length);
+  for (let i = 0; i < n; i++) if (before[i] !== after[i] && !unread(prev, next, i)) changed.push(i);
 
   const paired = new Set<number>();
   const changes: Change[] = [];
   for (const a of changed) {
     if (paired.has(a)) continue;
     const b = changed.find(
-      (b) => b > a && !paired.has(b) && prev.values[a] === next.values[b] && prev.values[b] === next.values[a],
+      (b) => b > a && !paired.has(b) && before[a] === after[b] && before[b] === after[a],
     );
     if (b !== undefined) {
       paired.add(a).add(b);
@@ -145,7 +210,7 @@ function arrayChanges(prev: ArrayVar, next: ArrayVar): Change[] {
   }
   for (const i of changed) {
     if (!paired.has(i)) {
-      changes.push({ kind: 'set', array: next.name, index: i, from: prev.values[i], to: next.values[i] });
+      changes.push({ kind: 'set', array: next.name, index: i, from: prev.values[i], to: next.values[i], ...changedFields(prev, next, i) });
     }
   }
   return changes;
@@ -196,7 +261,8 @@ function listChange(prev: ArrayVar, next: ArrayVar): Change | undefined {
   if (Math.abs(prev.length - next.length) > 1) return blockChange(prev, next);
 
   const grew = next.length > prev.length;
-  const [longer, shorter] = grew ? [next.values, prev.values] : [prev.values, next.values];
+  const [longer, shorter] = grew ? [contents(next, prev), contents(prev, next)] : [contents(prev, next), contents(next, prev)];
+  const { values } = grew ? next : prev;
   // Com valores repetidos mais de uma posição explica a diferença. Escolhe a que a
   // estrutura usaria: inserção no fim, remoção no topo da pilha ou na frente da fila.
   const fromEnd = grew || next.kind === 'stack';
@@ -206,8 +272,8 @@ function listChange(prev: ArrayVar, next: ArrayVar): Change | undefined {
       const shifted = k < longer.length - 1;
       const structure = next.kind ?? 'list';
       return grew
-        ? { kind: 'insert', array: next.name, index: k, value: longer[k], shifted, structure }
-        : { kind: 'remove', array: next.name, index: k, value: longer[k], shifted, structure };
+        ? { kind: 'insert', array: next.name, index: k, value: values[k], shifted, structure }
+        : { kind: 'remove', array: next.name, index: k, value: values[k], shifted, structure };
     }
   }
   return undefined;
@@ -264,11 +330,13 @@ function pointerChanges(prev: Snapshot, next: Snapshot): Change[] {
   ).map(([name, from, to]) => ({ kind: 'pointer', name, from, to, ...(to === 0 && from !== undefined && from > 0 && header && usesName(header, name) ? { restart: true as const } : {}) }));
 }
 
+/** Textos, decimais, true e false, e a variável que vale null: em Java e C#, o debugger não diz de que tipo ela é. */
 function scalarChanges(prev: Snapshot, next: Snapshot): Change[] {
-  return mapChanges(
-    (prev.scalars ?? []).map((s) => [s.name, s.value]),
-    (next.scalars ?? []).map((s) => [s.name, s.value]),
-  ).map(([name, from, to]) => ({ kind: 'scalar', name, from, to }));
+  const simple = (s: Snapshot): [string, string][] => [...(s.scalars ?? []).map((v): [string, string] => [v.name, v.value]), ...nullValues(s)];
+  const scalar = (s: Snapshot, name: string) => s.scalars?.find((v) => v.name === name);
+  return mapChanges(simple(prev), simple(next))
+    .filter(([name]) => !unmoved(scalar(prev, name), scalar(next, name)))
+    .map(([name, from, to]) => ({ kind: 'scalar', name, from, to }));
 }
 
 /** Variáveis que mudaram, surgiram (from undefined) ou sumiram (to undefined). */
@@ -319,7 +387,7 @@ function dictionaryChanges(prev: Snapshot, next: Snapshot, ran: string | undefin
       for (const e of p.entries) if (!now.has(e.key)) inside.push({ kind: 'map-remove', map: m.name, key: e.key, value: e.value });
     }
     if (inside.length > 0 && rebinds(ran, m.name, next.file)) {
-      changes.push({ kind: 'map-replaced', map: m.name, text: `{${firstItems(m.entries.map((e) => `${e.key}: ${e.value}`), m.length)}}` });
+      changes.push({ kind: 'map-replaced', map: m.name, text: mapText(m) });
     } else {
       changes.push(...inside);
     }

@@ -43,6 +43,11 @@ export function evalIndex(expr: string, snapshot: Snapshot): number | undefined 
     .replace(/\b(?:len|count|sizeof)\s*\(\s*([\p{L}_$][\p{L}\p{N}_$]*)\s*\)/gu, (_, n: string) => String(lengths.get(n) ?? 'NaN'))
     .replace(/([\p{L}_$][\p{L}\p{N}_$]*)\s*\.\s*(?:length|size|len(?=\s*\())(?:\s*\(\s*\))?/gu, (_, n: string) => String(lengths.get(n) ?? 'NaN'))
     .replace(/[\p{L}_$][\p{L}\p{N}_$]*/gu, (n) => (values.has(n) ? `(${values.get(n)})` : 'NaN'));
+  return arithmetic(text);
+}
+
+/** O resultado de uma conta em que só há números. */
+export function arithmetic(text: string): number | undefined {
   if (!/^[\d\s+\-*/()]+$/.test(text)) return undefined;
   try {
     // Só dígitos, espaços, parênteses e + - * /: seguro de calcular.

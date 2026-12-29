@@ -95,7 +95,8 @@ const NOTHING_YET: Counts = { steps: 0, comparisons: 0, swaps: 0, size: 0 };
 /** Soma um passo às contas dos que vieram antes dele. */
 export function countStep(before: Counts = NOTHING_YET, s: Snapshot, prev?: Snapshot, older?: Snapshot): Counts {
   let { comparisons, swaps, size } = before;
-  const accesses = s.condition?.ahead?.again ? [] : tested(s);
+  // Num desvio do C++, a condição é a da parada anterior.
+  const accesses = s.condition?.ahead?.again || s.detour ? [] : tested(s);
   if (accesses.length > 0) comparisons++;
   for (const a of accesses) size = Math.max(size, s.arrays.find((x) => x.name === a.array)?.length ?? 0);
   if (prev) swaps += diff(prev, s, older).filter((c) => c.kind === 'swap').length;

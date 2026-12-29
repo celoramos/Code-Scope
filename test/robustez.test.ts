@@ -122,7 +122,7 @@ describe('C: struct em array', () => {
   it('a célula mostra os campos', async () => {
     const cell = (name: string, ref: number) => ({ name, value: '', type: 'struct no', variablesReference: ref });
     const snap = await collect({ 1: [{ name: 'v', value: '[2]', type: 'struct no [2]', variablesReference: 2 }], 2: [cell('[0]', 3), cell('[1]', 4)], 3: [{ name: 'v', value: '1', type: 'int', variablesReference: 0 }, { name: 'prox', value: '0x0', type: 'struct no *', variablesReference: 0 }], 4: [{ name: 'v', value: '2', type: 'int', variablesReference: 0 }] }, cAdapter);
-    assert.deepEqual(snap.arrays[0].values, ['{v: 1, prox: 0x0}', '{v: 2}']);
+    assert.deepEqual(snap.arrays[0].values, ['{v: 1, prox: null}', '{v: 2}']);
   });
 });
 
@@ -819,7 +819,7 @@ describe('Objeto de biblioteca com texto legível vira valor', () => {
   });
   const userTypes = async () => new Set(['Aluno']);
 
-  it('Java: o Optional pelo toString; Scanner sem toString continua de fora', async () => {
+  it('Java: o Optional pelo toString; o Scanner sem toString, pela classe', async () => {
     const snap = (await collectSnapshot(
       s(
         {
@@ -837,7 +837,7 @@ describe('Objeto de biblioteca com texto legível vira valor', () => {
       undefined,
       { userTypes },
     ))!.snapshot;
-    assert.deepEqual(snap.scalars, [{ name: 'melhor', value: 'Optional[Aluno[nome=Ana, nota=9.0]]' }]);
+    assert.deepEqual(snap.scalars, [{ name: 'melhor', value: 'Optional[Aluno[nome=Ana, nota=9.0]]' }, { name: 'sc', value: 'Scanner {…}' }]);
   });
 
   it('Python: Decimal e date pelo repr; range e bytes como valor; do repr padrão, o nome', async () => {

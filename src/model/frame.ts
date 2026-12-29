@@ -3,6 +3,7 @@ import { callChanges, describeCalls, returnNote, toldCalls, type CallChange } fr
 import { callerBefore, lastHere } from './callerLine';
 import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
+import { mayGoBack } from './detour';
 import { diff, type Change } from './diff';
 import { explain, missingNote, nothingShown, unreadNote } from './explain';
 import { explainCondition, storesNote } from './condition';
@@ -10,10 +11,11 @@ import { explainError, explainHandled, type ErrorView } from './errors';
 import { explainFlow } from './flow';
 import { ranNote } from './ran';
 import { algorithmStats, arrayFocus, countSteps, rangeNote, type AlgorithmStats, type ArrayFocus } from './focus';
-import { arrayAliases, explainHeap, heapDelta, heapView, referenceNames, type HeapDelta, type HeapView } from './heap';
+import { freedNote } from './freed';
+import { arrayAliases, explainHeap, heapDelta, heapView, type HeapDelta, type HeapView } from './heap';
 import { MESSAGES, type Language } from './messages';
 import type { Step } from './history';
-import { arrowsFor, matrixAxesFor, VALUE_NAMES, type Arrow, type MatrixAxes } from './pointers';
+import { addressArrows, arrowsFor, matrixAxesFor, VALUE_NAMES, type Arrow, type MatrixAxes } from './pointers';
 import { sameThread } from './sameThread';
 import type { Comparison } from './session';
 import type { Snapshot } from './snapshot';
@@ -30,6 +32,7 @@ import { variableNames } from './declared';
 import { loopsAt, type LoopRounds } from './loops';
 import { answers, questionFor, type Question } from './predict';
 import { scopeNotes, shadowChanges, shadows } from './scope';
+import { isThrough } from './through';
 import { traceTable, type TraceTable } from './trace';
 
 /** Tudo que o painel precisa para desenhar um passo. */
@@ -135,7 +138,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
       // Pilha e fila não têm índice para o aluno: as pontas ganham etiquetas no painel.
       arrows[arr.name] = [];
     } else {
-      arrows[arr.name] = arrowsFor(arr, snapshot.pointers, options.valueNames, snapshot.indexNames);
+      arrows[arr.name] = [...arrowsFor(arr, snapshot.pointers, options.valueNames, snapshot.indexNames), ...addressArrows(arr, snapshot.scalars)];
     }
   }
   const calls = toldCalls(callChanges(prev, snapshot));
@@ -144,11 +147,14 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
   // a chamada, e as variáveis da função nova aparecem como estão.
   const switched = calls.length > 0;
   const changes = switched ? [] : diff(prev, snapshot, older);
+  const { detour } = snapshot;
+  /** O programa não saiu do lugar: a condição e o resto da linha já foram contados. */
+  const still = detour !== undefined && detour.kind !== 'back';
   // F10 que cai num breakpoint na linha de baixo é só mais um passo.
   const jumped = Boolean(snapshot.jumped && prev && snapshot.line !== prev.line + 1);
   // Passos que o painel não leu: a linha anterior não é a que acabou de rodar.
   const skipped = prev ? (snapshot.skipped ?? 0) : 0;
-  const executed = prev && prev.file === snapshot.file && !jumped && skipped === 0 ? { line: prev.line, code: prev.code } : undefined;
+  const executed = prev && prev.file === snapshot.file && !jumped && skipped === 0 && !detour ? { line: prev.line, code: prev.code } : undefined;
   const error = explainError(snapshot, options.language) ?? (switched ? undefined : explainHandled(prev, snapshot, options.language));
   // No gdb, a linha da chamada termina no mesmo passo em que a função.
   const caller = switched ? callerBefore(own, snapshot, calls) : undefined;
@@ -160,13 +166,22 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
   } else if (options.beginnerMode) {
     const note = skipped > 0 ? [MESSAGES[options.language].skipped(skipped)] : jumped ? [MESSAGES[options.language].jumped(snapshot.line)] : [];
     const ran = () => {
-      if (!prev) return MESSAGES[options.language].firstStop(snapshot.line, variableNames(snapshot));
+      if (still) return '';
+      if (detour) return MESSAGES[options.language].ranPart(snapshot.line);
+      if (prev?.detour?.kind === 'back' && !mayGoBack(prev, snapshot)) return MESSAGES[options.language].lineDone(prev.line);
+      if (prev?.detour) return nothingShown(snapshot, options.language);
+      if (!prev) return MESSAGES[options.language].firstStop(snapshot.line, variableNames(snapshot).filter((n) => !isThrough(n)));
       return (executed && ranNote(prev, snapshot, older, options.language)) ?? nothingShown(snapshot, options.language);
     };
-    explanation = explainLine({ prev, snapshot, changes, executed, error, notes: note, ran }, options.language);
+    const place = still ? { ...snapshot, code: undefined, condition: undefined, block: undefined } : snapshot;
+    explanation = explainLine({ prev, snapshot: place, changes, executed, error, notes: note, ran }, options.language).filter((text) => text !== '');
   }
+  if (options.beginnerMode && still) explanation.push(detour.kind === 'end' ? MESSAGES[options.language].leaving : MESSAGES[options.language].detour(detour.at));
   // Na chamada e na primeira parada, a frase do passo não passa por explainLine com as notas.
-  if (options.beginnerMode && !error && (switched ? !caller : !prev)) explanation.push(...[unreadNote(lastHere(own), snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
+  if (options.beginnerMode && !error && (switched ? !caller : !prev)) {
+    const here = lastHere(own);
+    explanation.push(...[here && freedNote(here, snapshot, options.language), unreadNote(here, snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
+  }
   if (options.beginnerMode && elsewhere) explanation.unshift(MESSAGES[options.language].elsewhere);
   if (options.beginnerMode && snapshot.finished) explanation.push(MESSAGES[options.language].finished(snapshot.line));
   return {
@@ -177,10 +192,10 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     heap: heapView(snapshot),
     focus: arrayFocus(snapshot),
     callTree: buildCallTree(own),
-    prediction: questionFor(own),
+    prediction: still ? undefined : questionFor(own),
     loopsEnded: loopsAt(own).ended,
     conditionNotes: explainCondition(snapshot.condition, options.language),
-    answers: elsewhere ? {} : answers(snapshot),
+    answers: elsewhere || still ? {} : answers(snapshot),
     graphs: graphViews(snapshot),
     kinds: variableKinds(snapshot),
     output: outputView(step.past),
@@ -217,13 +232,12 @@ interface Line {
 
 /** O que a linha que rodou mudou, o caminho que o programa tomou e o que a próxima vai testar. */
 function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: Line, language: Language): string[] {
+  const cells = new Set(changes.flatMap((c) => (c.kind === 'set' ? [c.index] : c.kind === 'swap' ? [c.a, c.b] : []).map((i) => `${'array' in c ? c.array : ''}[${i}]`)));
   const heapNotes = prev
-    ? [...explainHeap(prev, snapshot, language), ...scopeNotes(prev, snapshot, language), ...numberNotes(prev, snapshot, language), ...mutationNotes(prev, snapshot, language), ...setNotes(prev, snapshot, language), ...graphNotes(prev, snapshot, language), ...priorityNotes(prev, snapshot, language)]
+    ? [freedNote(prev, snapshot, language), ...explainHeap(prev, snapshot, language, cells), ...scopeNotes(prev, snapshot, language), ...numberNotes(prev, snapshot, language), ...mutationNotes(prev, snapshot, language), ...setNotes(prev, snapshot, language), ...graphNotes(prev, snapshot, language), ...priorityNotes(prev, snapshot, language)]
     : [];
   // Dois nomes para o mesmo array: as mudanças aparecem nos dois, mas basta contar uma vez.
   const extraNames = new Set([...arrayAliases(snapshot).values()].flatMap((names) => names.slice(1)));
-  // raiz = None virando objeto (ou o contrário) é referência: quem explica é explainHeap.
-  const refNames = referenceNames(prev, snapshot);
   // A total de dentro começando (ou deixando) de existir não é a total mudando de valor.
   const shadowFlip = shadowChanges(prev, snapshot);
   // No heap, uma entrada mexe em várias posições: quem conta é priorityNotes.
@@ -232,7 +246,6 @@ function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: L
     (c) =>
       !('array' in c && extraNames.has(c.array)) &&
       !('array' in c && c.kind !== 'array-added' && heaps.has(c.array)) &&
-      !(c.kind === 'scalar' && refNames.has(c.name)) &&
       !((c.kind === 'scalar' || c.kind === 'pointer') && shadowFlip.has(c.name)),
   );
   // No erro, "nada mudou" só atrapalha: o cartão do erro é o que importa.

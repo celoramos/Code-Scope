@@ -1,9 +1,11 @@
 import { callChanges, stackSize } from './calls';
 import { splitTop } from './condition';
+import { mayGoBack } from './detour';
 import { MESSAGES, type Language, type Messages } from './messages';
 import { IDENT } from './names';
 import { shortOutput } from './output';
 import type { Snapshot } from './snapshot';
+import { PATH as PLACE, valueAt } from './valueAt';
 
 /*
  * O que a linha que rodou fez, para o passo em que nenhuma variável do painel mudou. "Nada mudou" é
@@ -12,6 +14,9 @@ import type { Snapshot } from './snapshot';
  */
 
 const PATH = `${IDENT}(?:(?:\\.|->|::)#?${IDENT})*`;
+const WHOLE_PATH = new RegExp(`^${PLACE}$`, 'u');
+/** O lugar no fim de "Aluno turma[30]", "int *p" e "turma[i].nota": inteiro, e não só o último nome dele. */
+const TARGET = new RegExp(`(?:(?<![\\p{L}\\p{N}_$.:>])(?:${IDENT}::)*${PLACE}|\\*+\\s*${IDENT}(?:\\[[^\\]]+\\])*)$`, 'u');
 const SCRIPT = /\.[cm]?[jt]sx?$/i;
 const PRINT = /^(?:e?print(?:ln)?!|print_r|var_dump|io\.write|\$?stdout\.(?:write(?:ln)?|puts|print)|print|console\.(?:log|info|warn|error|debug|table|dir)|System\.out\.print(?:ln|f)?|(?:std::)?(?:print|println|printf|puts|putchar)|fmt\.Print(?:ln|f)?|(?:System\.)?Console\.Write(?:Line)?|sys\.stdout\.write|process\.stdout\.write)\s*[([]|^(?:std::)?cout\s*<<|^echo\b/;
 /** No Ruby os parênteses são opcionais: puts total. */
@@ -40,6 +45,7 @@ export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefi
   if (prev.makes) return m.ranFunction(prev.makes);
   const python = /\.pyw?$/i.test(next.file);
   const code = commandOf(prev, next.file);
+  if (mayGoBack(prev, next)) return undefined;
   const ruby = /\.rb$/i.test(next.file);
   const here = prev.here;
   if (here && next.line === prev.line && next.here?.from === here.from && !/^while\b/.test(here.code)) {
@@ -94,7 +100,8 @@ function commandOf(prev: Snapshot, file: string): string | undefined {
 }
 
 function assignmentOf(code: string, file: string, python: boolean): Assignment | undefined {
-  const { parts, ops } = splitTop(code, OPERATORS);
+  // Em C e em PHP, a seta chega a um campo: p->x = 5. Nas outras, ela faz uma função.
+  const { parts, ops } = splitTop(code, /\.(?:c|h|cc|cpp|cxx|hh|hpp|php)$/i.test(file) ? OPERATORS.filter((op) => op !== '->') : OPERATORS);
   if (ops.length === 0 || NOT_STORING.has(ops[0])) return undefined;
   const value = code.slice(parts[0].length + ops[0].length).trim();
   const left = parts[0].trim();
@@ -102,8 +109,10 @@ function assignmentOf(code: string, file: string, python: boolean): Assignment |
   if (python) return { target: splitTop(left, [':']).parts[0].trim(), value };
   if (SCRIPT.test(file)) return { target: splitTop(left.replace(/^(?:export\s+)?(?:const|let|var)\s+/, ''), [':']).parts[0].trim(), value };
   if (/[?()]|&&|\|\|/.test(left)) return undefined;
-  const target = new RegExp(`(?:${PATH}|\\*${IDENT})(?:\\[[^\\]]+\\])*$`, 'u').exec(left)?.[0];
-  return target ? { target, value } : undefined;
+  const target = TARGET.exec(left)?.[0];
+  // Em "int *p = &x", o asterisco é do tipo: quem recebe é o p.
+  const typed = target?.startsWith('*') && left.length > target.length;
+  return target ? { target: target.replace(typed ? /^[*\s]+/ : /(?<=\*)\s+/, ''), value } : undefined;
 }
 
 /** Função, classe, decorador ou módulo que passou a existir. */
@@ -174,37 +183,29 @@ function scriptOnly(code: string, m: Messages): string | undefined {
   return /^(['"])use strict\1$/.test(code) ? m.ranStrict : undefined;
 }
 
-/** Quanto vale um índice: 2, i ou i + 1. */
-function indexValue(text: string, s: Snapshot): number | undefined {
-  const [, name, sign, step] = new RegExp(`^(${IDENT}|\\d+)(?:\\s*([+-])\\s*(\\d+))?$`, 'u').exec(text.trim()) ?? [];
-  if (!name) return undefined;
-  const base = /^\d/.test(name) ? Number(name) : (s.pointers.find((p) => p.name === name)?.value ?? Number(s.scalars?.find((x) => x.name === name)?.value ?? NaN));
-  const value = base + (step ? Number(`${sign}${step}`) : 0);
-  return Number.isInteger(value) && value >= 0 ? value : undefined;
-}
-
 /** O lugar em que a linha guardou, com os índices já trocados pelos valores, e o que há nele. */
 function placeOf(target: string, s: Snapshot): { label: string; value: string } | undefined {
-  const [, name, rest] = new RegExp(`^(${IDENT})((?:\\[[^\\]]+\\])*)$`, 'u').exec(target.trim()) ?? [];
-  if (!name) return undefined;
-  if (!rest) {
-    const pointer = s.pointers.find((p) => p.name === name);
-    const value = pointer ? String(pointer.value) : s.scalars?.find((x) => x.name === name)?.value;
-    return value === undefined ? undefined : { label: name, value };
-  }
-  const indexes = [...rest.matchAll(/\[([^\]]+)\]/g)].map((i) => indexValue(i[1], s));
-  if (indexes.some((i) => i === undefined)) return undefined;
-  const array = s.arrays.find((a) => a.name === name);
-  // As caixas do desenho contam a partir de 0; o rótulo fica com o número do código.
-  const row = (indexes[0] as number) - (array?.first ?? 0);
-  const col = (indexes[1] ?? 0) - (array?.rows?.[row]?.first ?? 0);
-  const value = indexes.length === 1 ? (array?.rows ? undefined : array?.values[row]) : indexes.length === 2 ? array?.rows?.[row]?.values[col] : undefined;
-  return value === undefined ? undefined : { label: `${name}${indexes.map((i) => `[${i}]`).join('')}`, value };
+  const text = target.trim();
+  // *p é o nome com que o painel mostra o que está no lugar para onde o ponteiro aponta.
+  const pointed = text.startsWith('*') ? (s.pointers.find((p) => p.name === text) ?? s.scalars?.find((v) => v.name === text)) : undefined;
+  if (pointed) return { label: text, value: String(pointed.value) };
+  const at = WHOLE_PATH.test(text) ? valueAt(text, s) : undefined;
+  return at?.rest === '' ? at : undefined;
 }
 
-function sameValue({ target }: Assignment, s: Snapshot, m: Messages): string | undefined {
+/** Valor escrito por inteiro: texto, número, true, null ou a constante de um enum. De Scanner {…} só se vê a classe. */
+const WHOLE_VALUE = new RegExp(`^(?:['"\`].*|-?[\\d.].*|true|false|True|False|None|null|undefined|nil|NULL|nullptr|${IDENT}(?:\\.|::)${IDENT})$`, 'su');
+
+/** Nestas linguagens, a.nota = x pode rodar uma função do aluno (o set da propriedade), que decide o que guardar. */
+const SETTERS = /\.(?:cs|pyw?|rb|dart|php|[cm]?[jt]sx?)$/i;
+
+function sameValue({ target, value }: Assignment, s: Snapshot, m: Messages): string | undefined {
   const place = placeOf(target, s);
-  if (place) return m.ranSame(place.label, place.value);
+  if (place) {
+    const whole = WHOLE_VALUE.test(place.value);
+    if (/\.|->/.test(place.label) && (!whole || (SETTERS.test(s.file) && (placeOf(value, s)?.value ?? value) !== place.value))) return undefined;
+    return whole ? m.ranSame(place.label, place.value) : m.ranReceived(place.label, place.value);
+  }
   return s.arrays.some((a) => a.name === target) || s.maps?.some((d) => d.name === target) ? m.ranSameItems(target) : undefined;
 }
 

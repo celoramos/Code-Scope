@@ -3,6 +3,7 @@ import type { Block } from './block';
 import type { Command } from './command';
 import type { ClassInfo } from './classes';
 import type { ConditionInfo } from './condition';
+import type { Detour } from './detour';
 import type { Pause } from './functionAt';
 
 /**
@@ -35,8 +36,16 @@ export interface ArrayVar {
   rows?: ArrayVar[];
   /** Posições que guardam objetos: o id do objeto em heap (null nas outras). */
   refs?: (string | null)[];
+  /** Posições em que mora um struct do C: todos os campos dele, que em values não cabem. null na que ainda não foi lida. */
+  fields?: (CellField[] | null)[];
   /** Identidade do objeto na memória: duas variáveis com o mesmo id são o mesmo array. */
   id?: string;
+}
+
+/** "nome" e, no struct que mora dentro do outro, "nascimento.ano". */
+export interface CellField {
+  name: string;
+  value: string;
 }
 
 /**
@@ -56,6 +65,8 @@ export interface HeapObject {
    * identidade (JavaScript).
    */
   expr?: string;
+  /** C e C++: a posição ou a variável em que ele mora, quando não veio do malloc nem do new: "turma[1]", "cx (main)". */
+  place?: string;
 }
 
 export interface ObjectField {
@@ -64,12 +75,20 @@ export interface ObjectField {
   value: string;
   /** id do objeto apontado; null quando o campo é null/None/undefined de propósito. */
   ref?: string | null;
+  /** O objeto mora no próprio campo (um struct dentro do outro), e não em outro lugar. */
+  holds?: true;
+  /** O campo guarda structs em sequência (Contato contatos[100], std::vector<Aluno>): value só mostra os primeiros. */
+  items?: Pick<ArrayVar, 'values' | 'length' | 'kind' | 'fields'>;
 }
 
 /** Variável local que guarda um objeto (ou null). */
 export interface Reference {
   name: string;
   ref: string | null;
+  /** O objeto mora na própria variável (struct do C e do Go): ela não aponta para ele, e um ponteiro pode apontar. */
+  holds?: true;
+  /** É outro nome de uma variável (Caixa &r do C++). */
+  alias?: true;
 }
 
 /** Dicionário: chave e valor como o aluno escreveria. */
@@ -95,6 +114,8 @@ export interface Scalar {
   value: string;
   /** Uma função ou uma classe guardada na variável. */
   callable?: true;
+  /** O endereço, quando o nome do lugar passa por outro ponteiro (&atual->valor): ele muda sem este mudar. */
+  at?: string;
 }
 
 export interface Snapshot {
@@ -118,10 +139,17 @@ export interface Snapshot {
   shadowed?: Scalar[];
   /** Dicionários: HashMap, dict, objeto literal, Map. */
   maps?: MapVar[];
-  /** Variáveis que o programa tem e que o painel não sabe desenhar, com o tipo que o debugger dá. */
-  unread?: { name: string; type?: string }[];
+  /**
+   * Variáveis que o programa tem e que o painel não sabe desenhar, com o tipo que o debugger dá. quiet: existe, e não há
+   * o que dizer dela (a lambda do Java).
+   */
+  unread?: { name: string; type?: string; quiet?: true }[];
   /** Variáveis que já foram criadas e que o debugger listou sem o valor nesta parada. */
   missing?: string[];
+  /** C e C++: endereços da memória que o programa já devolveu (free, delete). Um ponteiro ainda pode guardar um deles. */
+  freed?: string[];
+  /** C e C++: quantos itens cabem na memória que o programa pediu (malloc, new[]), pelo endereço. */
+  blocks?: Record<string, number>;
   /** Objetos das classes do aluno que as variáveis alcançam. */
   heap?: HeapObject[];
   /** Variáveis locais que apontam para objetos. */
@@ -141,6 +169,8 @@ export interface Snapshot {
   here?: Command;
   /** O programa parou na chave que fecha a função: dali ele só pode voltar para quem chamou. */
   ends?: true;
+  /** C++: o debugger mostra outra linha, mas o programa continua nesta (detour.ts). */
+  detour?: Detour;
   /** O Lua para no end de uma local function para criar a função: o nome dela. */
   makes?: string;
   /** De onde sai o break em que o programa parou. */

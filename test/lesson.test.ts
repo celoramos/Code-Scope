@@ -28,6 +28,12 @@ describe('anotações no código', () => {
     assert.deepEqual([...notes.entries()], [[4, ['Olhe aqui.']]]);
   });
 
+  it('a linha que escreve por um ponteiro (*p = 5) é código, e a do meio de um comentário não', () => {
+    const { notes } = parseAnnotations('int *p = &x;\n// @note Quem muda é o x.\n*p = 5;\n/* nada\n * // @note Fora daqui.\n * ainda no comentário\n */\nx++;\n');
+    assert.deepEqual(notes.get(3), ['Quem muda é o x.']);
+    assert.equal(notes.get(6), undefined);
+  });
+
   it('nota no fim da linha vale para a própria linha', () => {
     const { notes } = parseAnnotations('x = 1  # @nota Começa em um.\n');
     assert.deepEqual(notes.get(1), ['Começa em um.']);

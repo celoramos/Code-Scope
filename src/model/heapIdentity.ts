@@ -1,4 +1,5 @@
 import type { HeapObject, Snapshot } from './snapshot';
+import { isThrough } from './through';
 
 /*
  * Quando o debugger não dá identidade aos objetos (JavaScript), cada passo
@@ -32,10 +33,24 @@ export function objectPaths(s: Snapshot): Map<string, Set<string>> {
     for (const f of obj.fields) if (f.ref) walk(f.ref, /^["'\d]/.test(f.name) ? `${path}[${f.name}]` : `${path}.${f.name}`, depth + 1, seen);
     seen.delete(id);
   };
-  for (const r of s.refs ?? []) if (r.ref) walk(r.ref, r.name, 0, new Set());
+  // No C, o campo do que está em *lista se escreve (*lista).valor.
+  for (const r of s.refs ?? []) if (r.ref) walk(r.ref, isThrough(r.name) ? `(${r.name})` : r.name, 0, new Set());
   // Objetos guardados em arrays: "turma[1]" também é caminho.
   for (const a of s.arrays) a.refs?.forEach((id, i) => id && walk(id, `${a.name}[${i}]`, 0, new Set()));
   return paths;
+}
+
+/** O nome de cada objeto nas frases: o da variável em que ele mora ou, sem uma, o caminho mais curto até ele. */
+export function objectNames(s: Snapshot): (id: string) => string | undefined {
+  const paths = objectPaths(s);
+  const homes = new Map<string, string>();
+  const settle = (id: string, name: string) => {
+    if (homes.has(id)) return;
+    homes.set(id, name);
+    for (const f of s.heap?.find((o) => o.id === id)?.fields ?? []) if (f.holds && f.ref) settle(f.ref, `${name}.${f.name}`);
+  };
+  for (const r of s.refs ?? []) if (r.holds && r.ref) settle(r.ref, r.name);
+  return (id) => homes.get(id) ?? [...(paths.get(id) ?? [])].sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
 }
 
 /** Quantos campos simples (não referências) os dois objetos têm com o mesmo valor. */

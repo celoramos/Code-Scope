@@ -1,12 +1,19 @@
 import type { DapScope, DapStackFrame, DapVariable } from './dap';
-import type { ArrayVar, CallFrame, CallKind, CallsBelow, HeapObject, MapVar, Pointer, Scalar, Snapshot } from '../model/snapshot';
+import type { ArrayVar, CallFrame, CellField, CallKind, CallsBelow, HeapObject, MapVar, Pointer, Scalar, Snapshot } from '../model/snapshot';
 import { alignHeap } from '../model/heapIdentity';
-import { isRangeGroup, type IndirectSequence, type LanguageAdapter, type VariableShape } from './adapters/adapter';
+import { boxedField, isRangeGroup, type IndirectSequence, type LanguageAdapter, type VariableShape } from './adapters/adapter';
 import { HeapCollector, linkSameArrays } from './heapCollector';
 import { nodeValue } from '../model/heap';
 import { isParameter, mayChange, parameterOrder, pauseIn, type FunctionPlace, type Pauses } from '../model/functionAt';
-import { heldBefore, pausedBefore } from '../model/calls';
+import { heldBefore, pausedBefore, stackSize } from '../model/calls';
+import { nullWord } from '../model/held';
+import { className } from '../model/cTypes';
+import { freedAddresses } from '../model/freed';
 import { usesName } from '../model/names';
+import { isThrough, usesThrough } from '../model/through';
+import { arraySizes, blocksAfter, blocksToKeep, insideOf, plainSum, type KnownBlocks, type LengthOf, type PointerCode } from './arraySizes';
+import { evaluate, hexAddress, placeFinder, type Place, type PlaceFinder } from './places';
+import { MAX_CELL_FIELDS, StructMemory, UNREAD_CELL, type StructCell } from './structCells';
 
 type Sequence = Extract<VariableShape, { kind: 'sequence' }>;
 
@@ -43,7 +50,11 @@ export interface CollectOptions {
   /** Classes declaradas no arquivo parado: só objetos delas são desenhados. */
   userTypes?: (file: string) => Promise<ReadonlySet<string> | undefined>;
   /** Enums declarados no arquivo parado: aparecem como a constante (Cor.AZUL). */
+  /** As classes de que outra do programa herda. */
+  parentTypes?: (file: string, adapter: LanguageAdapter) => Promise<ReadonlySet<string> | undefined>;
   enumTypes?: (file: string) => Promise<ReadonlySet<string> | undefined>;
+  /** O tipo de verdade de cada nome que o programa deu a um: no C, o gdb escreve "Lista", e Lista é um No *. */
+  typeOf?: (file: string, adapter: LanguageAdapter) => Promise<((type: string) => string) | undefined>;
   /** Texto do arquivo parado, para os leitores que precisam olhar o código (translated.ts). */
   lines?: (file: string) => Promise<readonly string[] | undefined>;
   /** Passo anterior: objetos sem identidade no debugger herdam o id pelos caminhos. */
@@ -52,6 +63,10 @@ export interface CollectOptions {
   past?: readonly Snapshot[];
   /** Quem chegou até aqui foi um passo: numa função que começa agora, ele para na primeira linha dela. */
   walked?: boolean;
+  /** Um F10 ou F11 levou do passo anterior a este, sem parada perdida no meio. */
+  stepped?: boolean;
+  /** Os structs do C que a sessão já leu nos passos de antes. */
+  structs?: StructMemory;
   /**
    * Nomes que a função parada usa e nomes declarados fora das funções, para trazer as variáveis
    * de fora que ela usa (a lista global, o static int[] memo). undefined no topo do programa,
@@ -64,8 +79,10 @@ export interface CollectOptions {
   unnamedAt?: (f: DapStackFrame, own: ReadonlySet<string>, adapter: LanguageAdapter) => Promise<FunctionPlace | undefined>;
   /** Onde o código de fora das funções pausa, visto da linha: o await no topo do arquivo. */
   filePauses?: (file: string, line: number) => Promise<Pauses | undefined>;
-  /** Tamanho de cada ponteiro que é array, achado no código ("v" => "n"): o int v[] do C. */
-  pointerLengths?: (file: string, line: number) => Promise<ReadonlyMap<string, string> | undefined>;
+  /** O que o código diz do tamanho dos arrays a que os ponteiros do C levam: int v[], int n. */
+  pointerCode?: (file: string, line: number) => Promise<PointerCode | undefined>;
+  /** O texto dos arquivos em que podem morar as funções que este chama. */
+  programText?: (file: string) => Promise<string>;
   /** Nomes que o debugger já mostra e que ainda não têm valor: o C lista a variável antes de a linha dela rodar. */
   notYetDeclared?: (at: FramePlace, vars: DapVariable[], adapter: LanguageAdapter) => Promise<ReadonlySet<string> | undefined>;
   /** O nome foi criado pelo catch em que a parada está? undefined sem o texto do arquivo. */
@@ -83,6 +100,8 @@ export interface FramePlace {
   column?: number;
   name: string;
   height: number;
+  /** Ela espera outra terminar: a linha em que está ainda não acabou. */
+  waiting: boolean;
 }
 
 export interface Outer {
@@ -126,17 +145,26 @@ export async function collectSnapshot(
   const frame = stackFrames[0];
   const file = fileOf(frame);
   const lines = (await opts.lines?.(file).catch(() => undefined)) ?? [];
+  const typeOf = await opts.typeOf?.(file, adapter).catch(() => undefined);
+  if (typeOf) session = typed(session, typeOf);
   // Daqui em diante toda resposta de "variables" já vem arrumada pelo adaptador.
   session = adapter.translate?.(session, lines) ?? normalizing(session, adapter);
 
   const { frames: user } = programFrames(stackFrames);
   /** As locais de um quadro que já têm valor. */
   const born = async (f: DapStackFrame, vars: DapVariable[]) => {
-    const at = { file: f.source?.path ?? file, line: f.line, column: f.column, name: functionName(f.name).name, height: user.length - 1 - user.indexOf(f) };
+    const at = { file: f.source?.path ?? file, line: f.line, column: f.column, name: functionName(f.name).name, height: user.length - 1 - user.indexOf(f), waiting: f !== frame };
     const unborn = await opts.notYetDeclared?.(at, vars, adapter).catch(() => undefined);
     return unborn?.size ? vars.filter((v) => !unborn.has(v.name)) : vars;
   };
-  const { scopes, locals: allLocals, hidden, missing, thrown } = await readLocals(session, adapter, frame);
+  /** Cada quadro é lido uma vez: quem procura o lugar de um ponteiro e quem desenha a pilha olham os mesmos. */
+  const reads = new Map<number, ReturnType<typeof readLocals>>();
+  const localsOf = (f: DapStackFrame) => {
+    const read = reads.get(f.id) ?? readLocals(session, adapter, f);
+    reads.set(f.id, read);
+    return read;
+  };
+  const { scopes, locals: allLocals, hidden, missing, thrown } = await localsOf(frame);
   const frameLocals = await born(frame, allLocals);
   const locals: DapVariable[] = [];
   let returned: Snapshot['returned'];
@@ -154,7 +182,9 @@ export async function collectSnapshot(
   }
   // A lista global que a função muda, o static memo, a variável do closure: entram como as locais.
   const taken = new Set([...allLocals, ...hidden].map((v) => v.name));
-  locals.push(...(await readOuter(session, adapter, scopes, frame.id, taken, await opts.outer?.(file, frame.line, adapter).catch(() => undefined))));
+  const outer = await opts.outer?.(file, frame.line, adapter).catch(() => undefined);
+  const outerVars = await readOuter(session, adapter, scopes, frame.id, taken, outer);
+  locals.push(...outerVars);
 
   // Objetos dos arrays e das variáveis passam pelo mesmo leitor: o mesmo objeto tem o mesmo id nos dois.
   const userTypes = await opts.userTypes?.(file);
@@ -162,9 +192,27 @@ export async function collectSnapshot(
     frameId: frame.id,
     userTypes,
     enums: await opts.enumTypes?.(file),
+    parents: adapter.realClass && (await opts.parentTypes?.(file, adapter)),
     // Campo que guarda um array (a pilha dentro de uma classe Stack): os itens, como na chamada de baixo.
     sequenceText: (v, shape) => itemsText(session, adapter, v, shape, frame.id),
+    structItems: async (v, shape, home) => {
+      const own = adapter.storage?.(v);
+      const type = adapter.itemsAway?.(v)?.type ?? (own?.sizes.length === 1 ? own.type : undefined);
+      if (type === undefined || !isStruct(type)) return undefined;
+      const cells: ElementReader = { objectId: (c) => heapReader.objectId(c), enumText: (c) => heapReader.enumText(c), structs: (array, items) => heapReader.structs(array, items, home) };
+      return (await readSequence(session, adapter, v, v.name, shape, limits.maxElements, 0, cells, frame.id)).array;
+    },
     indirectText: (v) => indirectText(session, adapter, v, frame.id),
+    addressOf: async (v) => finder?.addressOf(v),
+    fieldAddress: async (type, address, field) => finder?.fieldAddress(type, address, field),
+    isFreed: (address) => freed.has(address),
+    cells: {
+      memory: opts.structs ?? new StructMemory(),
+      sizeOf: async (item) => finder?.sizeOf(item),
+      startOf: async (array, items, size, home) => finder?.startOf(array, items, size, home),
+      bytes: (address, count) => readMemory(session, address, count),
+    },
+    nullWord: nullWord(file),
   });
   const arrays: ArrayVar[] = [];
   const arrayVars: { array: ArrayVar; v: DapVariable }[] = [];
@@ -176,23 +224,157 @@ export async function collectSnapshot(
   const elements: Record<string, DapVariable[]> = {};
   let caught: Snapshot['caught'];
   const place: CatchPlace = { file, line: frame.line, column: frame.column };
-  const lengths = adapter.pointerSequence ? await opts.pointerLengths?.(file, frame.line).catch(() => undefined) : undefined;
+  const isStruct = (type: string) => {
+    const name = className(type);
+    return name !== undefined && (!userTypes || userTypes.has(name));
+  };
+  const filled = new Map<number, Promise<DapVariable[]>>();
+  const filledOf = (f: DapStackFrame) => {
+    const vars = filled.get(f.id) ?? localsOf(f).then((read) => born(f, read.locals)).catch(() => []);
+    filled.set(f.id, vars);
+    return vars;
+  };
+  const nameOf = (f: DapStackFrame) => functionName(f.name).name;
+  // A variável pode ser do main, lá embaixo de uma recursão.
+  const near = user[0] !== frame ? [frame] : user.length > MAX_CALLS ? [...user.slice(0, MAX_CALLS), user[user.length - 1]] : user;
+  const finder: PlaceFinder | undefined =
+    adapter.pointsTo && user[0] === frame
+      ? placeFinder({
+          session,
+          adapter,
+          frames: near,
+          nameOf,
+          localsOf: async (f) => (await localsOf(f).catch(() => undefined))?.locals ?? [],
+          filledOf,
+          open: (v) => variables(session, v.variablesReference).catch(() => []),
+          isStruct,
+          lengthOf: async (v, f) => lengthOf?.(v, f),
+          codeOf: async (f) => (await opts.lines?.(f.source?.path ?? '').catch(() => undefined))?.[f.line - 1] ?? '',
+          globals: outer?.declared ?? [],
+          outer: outerVars,
+          previous: opts.previous,
+        })
+      : undefined;
+  const locate = finder?.locate;
+  const addressIn = (v: DapVariable | undefined) => {
+    const to = v && adapter.pointsTo?.(v);
+    return to && hexAddress(to.address);
+  };
+  const before = adapter.pointsTo && opts.stepped ? opts.previous : undefined;
+  /** Quanto dá uma conta do código (n + 1, p->cap) numa das chamadas. */
+  const numberOf = async (sum: string, f: DapStackFrame) => {
+    const vars = [...(await localsOf(f).catch(() => undefined))?.locals ?? [], ...(f === frame ? outerVars : [])];
+    const n = plainSum(sum, vars) ?? Number((await evaluate(session, sum, f.id))?.value);
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+  };
+  const now = {
+    height: user.length,
+    file,
+    line: frame.line,
+    lines,
+    program: async () => (await opts.programText?.(file).catch(() => undefined)) ?? lines.join('\n'),
+    addressOf: async (expression: string) => addressIn(allLocals.find((v) => v.name === expression) ?? (await evaluate(session, expression, frame.id))),
+    numberOf: (sum: string) => numberOf(sum, frame),
+  };
+  const freed = new Set(before ? await freedAddresses(before, now).catch(() => []) : []);
+  const blocks: KnownBlocks = (before && (await blocksAfter(before, { ...now, freed }).catch(() => undefined))) ?? { sizes: new Map(), unknown: new Set() };
+  // Um ponteiro para o meio do que foi liberado também não leva a nada que valha.
+  for (const address of finder && freed.size > 0 ? await insideOf(freed, blocks, [...frameLocals, ...outerVars], adapter, finder.sizeOf).catch(() => []) : []) freed.add(address);
+  const code = new Map<number, Promise<PointerCode | undefined>>();
+  const lengthOf: LengthOf | undefined = adapter.pointsTo
+    ? arraySizes({
+        adapter,
+        frames: near,
+        heightOf: (f) => user.length - user.indexOf(f),
+        nameOf,
+        filledOf: async (f) => (f === frame ? [...frameLocals, ...outerVars] : filledOf(f)),
+        codeOf: (f) => {
+          const known = code.get(f.id) ?? (opts.pointerCode?.(f.source?.path ?? '', f.line).catch(() => undefined) ?? Promise.resolve(undefined));
+          code.set(f.id, known);
+          return known;
+        },
+        numberOf,
+        locate: async (v, from) => locate?.(v, from),
+        isGlobal: (v) => outerVars.includes(v),
+        isFreed: (address) => freed.has(address),
+        past: opts.past ?? [],
+        entered: opts.walked === true && opts.previous !== undefined && (stackSize(opts.previous) < user.length || (stackSize(opts.previous) === user.length && opts.previous.ends === true)),
+        blocks,
+      })
+    : undefined;
+  /** Uma variável de outra chamada, ainda sem valor, que a função parada vai preencher: int s; soma(v, 3, &s). */
+  const unfilled = async (name: string, at: Place): Promise<boolean> => {
+    const inside = `*${name}`;
+    if (!at.frame || opts.previous?.scalars?.some((v) => v.name === inside)) return false;
+    if ((await born(at.frame, (await localsOf(at.frame)).locals)).some((v) => v.name === at.root.name)) return false;
+    const fn = await opts.functionAt?.(file, frame.line, functionName(frame.name).name, adapter).catch(() => undefined);
+    return fn !== undefined && !lines.slice(fn.body - 1, frame.line - 1).some((code) => usesThrough(code, name));
+  };
+  /** O que um ponteiro mostra: o lugar para onde aponta e, com o nome *p, o que está lá. undefined para o que já se mostra de outro jeito. */
+  const follow = async (v: DapVariable): Promise<{ value: string; at?: string; inside?: DapVariable } | undefined> => {
+    const to = adapter.pointsTo?.(v);
+    if (!to || !locate) return undefined;
+    const at = await locate(v);
+    // Um char * é um texto, a não ser que aponte para uma letra. Um ponteiro para outro, sem nome para dizer, é só um
+    // endereço, a não ser que ele leve a um struct do programa (No **).
+    if (!at && (to.text || (to.type.endsWith('*') && !isStruct(to.type.slice(0, -2))))) return undefined;
+    const value = at?.label ?? hexAddress(to.address);
+    const moves = at?.path.includes('->') ? { at: hexAddress(to.address) } : {};
+    if (to.type === 'void' || at?.left === 0 || (at && (await unfilled(v.name, at)))) return { value, ...moves };
+    const [child, ...others] = await variables(session, v.variablesReference);
+    const inside = child && others.length === 0 && /^(?:\*.*)?$/.test(child.name) && !UNREADABLE.test(child.value) ? { ...child, name: `*${v.name}` } : undefined;
+    return at || inside ? { value, ...moves, inside } : undefined;
+  };
+  /** Variáveis que não levam a objeto nenhum: o que está lá é lixo. */
+  const nowhere = new Set<DapVariable>();
+  /** Onde mora o objeto de cada ponteiro que aponta para uma variável ou para uma posição de array. */
+  const places = new Map<string, string>();
+  /** O endereço, no lugar do objeto, quando o ponteiro passou do fim do array. */
+  const landed = async (v: DapVariable): Promise<{ value: string; at?: undefined; inside?: undefined } | undefined> => {
+    const shape = adapter.shape(v);
+    // A referência (Aluno &a) não diz o endereço: quem diz é &a.
+    const alias = shape.kind === 'object' && shape.inline && shape.address === undefined ? await finder?.addressOf(v) : undefined;
+    // O this de um método não muda: perguntar onde ele mora não diria nada.
+    const at = v.name === 'this' ? undefined : await locate?.(alias && shape.kind === 'object' ? { ...v, type: `${shape.type} *`, value: alias } : v);
+    if (at?.left === 0) return { value: at.label };
+    if (at) places.set(v.name, at.label.slice(1));
+    return undefined;
+  };
   for (const local of locals) {
     // Queue do Python: o que interessa é a lista que ela guarda.
     const held = adapter.heldList?.(local);
     const list = held && (await variables(session, local.variablesReference)).find((c) => held.fields.includes(c.name));
     const v = list ? { ...list, name: local.name } : local;
-    // Ponteiro que o código diz ser array: lido como array, com o tamanho que o programa tem agora.
-    const length = lengths?.get(v.name);
-    const pointer = length !== undefined ? adapter.pointerSequence?.(v, length) : undefined;
+    const drawn = (shape: VariableShape) => shape.kind === 'object' && (!userTypes || userTypes.has(shape.type));
+    const address = addressIn(v);
+    if (address && freed.has(address)) {
+      nowhere.add(local);
+      scalars.push({ name: v.name, value: address });
+      continue;
+    }
+    // Ponteiro que leva a um array: lido como array.
+    const length = await lengthOf?.(v, frame);
+    const pointer = length !== undefined ? adapter.pointerSequence?.(v, String(length)) : undefined;
     if (pointer && arrays.length < limits.maxArrays) {
       const read = await readSequence(session, adapter, v, v.name, { kind: 'sequence', collection: 'array' }, limits.maxElements, 1, heapReader, frame.id, pointer).catch(() => undefined);
       if (read && read.array.length > 0) {
+        if (address) read.array.id = address;
+        // O primeiro struct é a posição 0, e não um objeto à parte.
+        if (read.array.fields) nowhere.add(local);
         arrays.push(read.array);
         arrayVars.push({ array: read.array, v });
         elements[v.name] = read.children.slice(0, 3);
         continue;
       }
+    }
+    const isDrawn = drawn(adapter.shape(v));
+    const pointed = isDrawn ? await landed(v) : await follow(v);
+    if (pointed) {
+      if (isDrawn) nowhere.add(local);
+      scalars.push({ name: v.name, value: clip(pointed.value), ...(pointed.at ? { at: pointed.at } : {}) });
+      // O que está lá é lido como uma variável: pode ser um número, um objeto ou outro ponteiro.
+      if (pointed.inside) locals.splice(locals.indexOf(local) + 1, 0, pointed.inside);
+      continue;
     }
     // O "e" de um catch: o erro que o programa tratou.
     const error = adapter.caughtError?.(v);
@@ -250,7 +432,9 @@ export async function collectSnapshot(
         break;
       }
       case 'integer':
-        pointers.push({ name: v.name, value: shape.value });
+        // *p é o que está no lugar, e não uma posição que vira seta.
+        if (isThrough(v.name)) scalars.push({ name: v.name, value: String(shape.value) });
+        else pointers.push({ name: v.name, value: shape.value });
         break;
       case 'scalar':
         if (!shape.callable) scalars.push({ name: v.name, value: clip(shape.value) });
@@ -258,10 +442,10 @@ export async function collectSnapshot(
         break;
       case 'object':
         // Objeto de uma classe que não é do aluno: o heapReader não desenha.
-        if (adapter.saysUnread && userTypes && !userTypes.has(shape.type)) unread.push({ name: v.name, type: shape.type });
+        if (userTypes && !userTypes.has(shape.type)) unread.push({ name: v.name, ...(adapter.saysUnread ? { type: shape.type } : { quiet: true }) });
         break;
       case 'skip':
-        if (adapter.saysUnread) unread.push({ name: v.name, ...(v.type ? { type: v.type } : {}) });
+        unread.push({ name: v.name, ...(!adapter.saysUnread ? { quiet: true } : v.type ? { type: v.type } : {}) });
         break;
     }
   }
@@ -282,6 +466,9 @@ export async function collectSnapshot(
   if (returned) snapshot.returned = returned;
   if (maps.length > 0) snapshot.maps = maps;
   if (unread.length > 0) snapshot.unread = unread;
+  if (freed.size > 0) snapshot.freed = [...freed];
+  const kept = blocksToKeep(blocks.sizes);
+  if (kept) snapshot.blocks = kept;
   const unanswered = missing.length > 0 ? await born(frame, missing) : [];
   if (unanswered.length > 0) snapshot.missing = unanswered.map((v) => v.name);
   if (caught) snapshot.caught = caught;
@@ -291,14 +478,25 @@ export async function collectSnapshot(
   if (shadowed.length > 0) snapshot.shadowed = shadowed;
 
   await linkSameArrays(session, adapter, arrayVars, frame.id);
-  const refs = await heapReader.references(locals);
+  const refs = await heapReader.references(locals.filter((v) => !nowhere.has(v)));
   const heap = heapReader.heap;
+  for (const r of refs) {
+    const place = places.get(r.name);
+    const o = place !== undefined && !refs.some((x) => x.holds && x.ref === r.ref) ? heap.find((x) => x.id === r.ref) : undefined;
+    if (o) o.place = place;
+  }
+  // O ponteiro para dentro de um nó a que só o campo de outro objeto leva: agora se sabe quais são os objetos.
+  for (const s of finder && heap.length > 0 ? scalars : []) {
+    const v = /^0x[0-9a-f]+$/.test(s.value) && !freed.has(s.value) ? locals.find((x) => x.name === s.name) : undefined;
+    const at = v && (await finder?.locateIn(v, { heap, refs, arrays }));
+    if (at) Object.assign(s, { value: at.label, at: s.value });
+  }
   labelObjectCells(arrays, heap);
   if (heap.length > 0) snapshot.heap = heap;
   if (refs.length > 0) snapshot.refs = refs;
   alignHeap(opts.previous, snapshot);
 
-  const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, unnamedAt: opts.unnamedAt, filePauses: opts.filePauses, past: opts.past, walked: opts.walked, sources: opts.lines, lines, locals: frameLocals, scopes, born });
+  const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, unnamedAt: opts.unnamedAt, filePauses: opts.filePauses, past: opts.past, walked: opts.walked, sources: opts.lines, lines, locals: frameLocals, scopes, born, localsOf });
   if (calls.length > 0) snapshot.calls = calls;
   if (below) snapshot.callsBelow = below;
 
@@ -344,6 +542,18 @@ async function readOuter(session: Session, adapter: LanguageAdapter, scopes: Dap
     }
   }
   return found;
+}
+
+/** Sessão em que cada valor já vem com o tipo de verdade. */
+function typed(session: Session, typeOf: (type: string) => string): Session {
+  const real = <T extends { type?: string }>(v: T): T => (v.type ? { ...v, type: typeOf(v.type) } : v);
+  return {
+    async customRequest(command: string, args?: unknown) {
+      const res = await session.customRequest(command, args);
+      if (command === 'evaluate') return res && real(res);
+      return command === 'variables' && res?.variables ? { ...res, variables: (res.variables as DapVariable[]).map(real) } : res;
+    },
+  };
 }
 
 /** Sessão que passa cada resposta de "variables" pelo normalize do adaptador. */
@@ -513,6 +723,7 @@ interface CallContext extends Pick<CollectOptions, 'functionAt' | 'unnamedAt' | 
   locals: DapVariable[];
   scopes: DapScope[];
   born: (f: DapStackFrame, vars: DapVariable[]) => Promise<DapVariable[]>;
+  localsOf: (f: DapStackFrame) => ReturnType<typeof readLocals>;
 }
 
 /** Variáveis que o Node põe em todo arquivo: com elas, o quadro é o arquivo, e não uma função sem nome. */
@@ -618,7 +829,7 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
       owner = top.heap?.find((o) => o.id === self?.ref)?.type ?? owner;
     } else {
       // Uma chamada que falha em responder não deve esconder as outras.
-      const { scopes, locals: all } = await readLocals(session, adapter, f).catch(() => ({ scopes: [], locals: [] as DapVariable[] }));
+      const { scopes, locals: all } = await ctx.localsOf(f).catch(() => ({ scopes: [], locals: [] as DapVariable[] }));
       const locals = await ctx.born(f, all);
       listed = locals;
       own = new Set(locals.map((v) => v.name));
@@ -627,7 +838,7 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
       vars = [];
       for (const v of locals.filter((x) => !adapter.returnValue?.(x))) {
         if (vars.length >= MAX_CALL_VARS) break;
-        vars.push(...(await summarizeCall(session, adapter, v, f.id, userTypes)).filter((x) => passed(x, place)));
+        vars.push(...(await summarizeCall(session, adapter, v, f, userTypes)).filter((x) => passed(x, place)));
       }
       const self = locals.find((v) => isSelf(v.name));
       const shape = self ? adapter.shape(self) : undefined;
@@ -693,8 +904,11 @@ export const MAX_CALL_ITEMS = 8;
  * recursiva), cada chamada guarda um pedaço diferente, e é isso que o aluno
  * precisa ver na pilha. O resto fica como em summarize.
  */
-async function summarizeCall(session: Session, adapter: LanguageAdapter, v: DapVariable, frameId: number, userTypes?: ReadonlySet<string>): Promise<Scalar[]> {
+async function summarizeCall(session: Session, adapter: LanguageAdapter, v: DapVariable, f: DapStackFrame, userTypes?: ReadonlySet<string>): Promise<Scalar[]> {
   const shape = adapter.shape(v);
+  if (adapter.pointsTo && shape.kind === 'null') return [{ name: v.name, value: nullWord(f.source?.path ?? '') }];
+  // O endereço que um ponteiro guarda não diz nada: o que está lá aparece em quem é dono do lugar.
+  if (shape.kind === 'scalar' && /^0x/.test(shape.value) && adapter.pointsTo?.(v)) return [];
   // Objeto de uma classe do aluno: o tipo e os primeiros campos. Na recursão sobre uma árvore,
   // cada chamada guarda um nó diferente. O this e o self já aparecem como dono da chamada.
   if (shape.kind === 'object' && !isSelf(v.name) && (!userTypes || userTypes.has(shape.type))) {
@@ -703,7 +917,7 @@ async function summarizeCall(session: Session, adapter: LanguageAdapter, v: DapV
   }
   if (shape.kind !== 'sequence') return summarize(adapter, v);
   // O mesmo texto curto do campo com array: objeto vira a classe, lista dentro de lista vira os itens dela.
-  const text = await itemsText(session, adapter, v, shape, frameId).catch(() => undefined);
+  const text = await itemsText(session, adapter, v, shape, f.id).catch(() => undefined);
   return text === undefined ? summarize(adapter, v) : [{ name: v.name, value: clip(text) }];
 }
 
@@ -807,6 +1021,18 @@ function summarize(adapter: LanguageAdapter, v: DapVariable): Scalar[] {
 interface ElementReader {
   objectId(c: DapVariable): Promise<string | undefined>;
   enumText(c: DapVariable): Promise<string | undefined>;
+  structs(array: DapVariable, items: readonly DapVariable[]): Promise<(StructCell | undefined)[]>;
+}
+
+/** O struct do C é o próprio conteúdo da posição, e não uma seta para fora dela. */
+function livesIn(adapter: LanguageAdapter, c: DapVariable): boolean {
+  const shape = adapter.shape(c);
+  return shape.kind === 'object' && !!shape.inline;
+}
+
+async function readMemory(session: Session, address: bigint, count: number): Promise<string | undefined> {
+  const res = (await session.customRequest('readMemory', { memoryReference: hexAddress(address), offset: 0, count })) as { data?: string };
+  return res.data === undefined ? undefined : atob(res.data);
 }
 
 /**
@@ -874,13 +1100,25 @@ async function readSequence(
     const i = adapter.elementIndex(c.name);
     if (i !== undefined && i < count) byIndex[i] = c;
   }
+  // Struct que mora na própria posição (Aluno turma[30]): os campos dele. Numa lista escrita como texto, basta o tipo.
+  const structs = byIndex.filter((c) => livesIn(adapter, c));
+  const read = objects && structs.length > 0 ? await objects.structs(v, structs) : [];
+  const fields: (CellField[] | null)[] = [];
   const values: string[] = [];
   const refs: (string | null)[] = [];
   for (let i = 0; i < count; i++) {
     const c = byIndex[i];
     refs.push(null);
+    fields.push(null);
     if (!c) {
       values.push(adapter.hole ?? '?');
+      continue;
+    }
+    const home = structs.indexOf(c);
+    if (home >= 0) {
+      const cell = read[home];
+      if (cell) fields[i] = cell.fields.map((f) => ({ ...f, value: clip(f.value) }));
+      values.push(clip(cell?.text ?? UNREAD_CELL));
       continue;
     }
     // Objeto de uma classe do aluno: a posição guarda a referência, e o rótulo vem depois.
@@ -897,9 +1135,7 @@ async function readSequence(
     }
     const unbox = adapter.unbox?.(c);
     if (unbox) {
-      // Variável "lazy" devolve o próprio valor como único filho; objeto comum devolve os campos.
-      const fields = await variables(session, c.variablesReference);
-      const inner = fields.find((f) => f.name === 'value') ?? (fields.length === 1 ? fields[0] : undefined);
+      const inner = boxedField(await variables(session, c.variablesReference));
       const indirect = !inner && frameId !== undefined ? await indirectText(session, adapter, c, frameId) : undefined;
       values.push(clip(inner ? unbox(inner) : (indirect ?? adapter.formatElement(c))));
     } else {
@@ -911,6 +1147,7 @@ async function readSequence(
   }
   const array: ArrayVar = { name, values, length, ...(shape.first ? { first: shape.first } : {}) };
   if (refs.some((r) => r !== null)) array.refs = refs;
+  if (objects && structs.length > 0) array.fields = fields;
   if (shape.collection === 'list') array.kind = 'list';
   else if (shape.collection === 'set') array.kind = 'set';
 
@@ -964,8 +1201,6 @@ async function fieldsText(session: Session, v: DapVariable): Promise<string> {
   return `{${shown.join(', ')}${fields.length > MAX_CELL_FIELDS ? ', …' : ''}}`;
 }
 
-const MAX_CELL_FIELDS = 3;
-
 /** Matriz numa fileira só ("[0, 0]", "[0, 1]"...): cada linha é um trecho dela. */
 async function readGrid(session: Session, adapter: LanguageAdapter, v: DapVariable, name: string, grid: { rows: number; cols: number }, max: number): Promise<ArrayVar> {
   const rows: ArrayVar[] = [];
@@ -1004,6 +1239,9 @@ async function readPages(session: Session, adapter: LanguageAdapter, reference: 
 /** Camadas abertas de uma matriz de três dimensões. */
 export const MAX_LAYERS = 8;
 
+/** O que o debugger escreve no lugar do valor quando o endereço não é de nada. */
+const UNREADABLE = /^(?:$|<error|Cannot access memory)/;
+
 /** Coleção lida por expressões: pede o tamanho e depois os itens. */
 async function readIndirect(
   session: Session,
@@ -1011,7 +1249,8 @@ async function readIndirect(
   max: number,
   frameId: number,
 ): Promise<{ children: DapVariable[]; length: number }> {
-  const size = (await session.customRequest('evaluate', { expression: indirect.length, frameId, context: 'watch' })) as { result?: string };
+  // O tamanho que já é um número não precisa de pergunta.
+  const size = /^\d+$/.test(indirect.length) ? { result: indirect.length } : ((await session.customRequest('evaluate', { expression: indirect.length, frameId, context: 'watch' })) as { result?: string });
   const length = Number(size.result);
   if (!Number.isInteger(length) || length <= 0) return { children: [], length: 0 };
   const count = Math.min(length, max);

@@ -323,7 +323,7 @@ function braceFunctionAt(source: string, line: number, name: string): FunctionPl
 
 /** Primeira linha com código a partir de uma linha (de 1). */
 function firstCode(lines: string[], from: number): number | undefined {
-  for (let i = from; i <= lines.length; i++) if (/\S/.test(lines[i - 1]) && !/^\s*(?:\/\/|#|\*|\/\*)/.test(lines[i - 1])) return i;
+  for (let i = from; i <= lines.length; i++) if (/\S/.test(lines[i - 1]) && !/^\s*(?:\/\/|#|\*(?=[\s/]|$)|\/\*)/.test(lines[i - 1])) return i;
   return undefined;
 }
 

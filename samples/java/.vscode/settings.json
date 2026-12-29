@@ -1,0 +1,5 @@
+{
+  // F11 entra nas funções do exemplo, e não no código do próprio Java (Arrays, ArrayList).
+  "java.debug.settings.stepping.skipClasses": ["$JDK"],
+  "java.debug.settings.stepping.skipSynthetics": true
+}

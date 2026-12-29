@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict';
 import { collectStep, toSource } from '../src/core/collectStep';
 import { cAdapter } from '../src/debug/adapters/c';
 import type { Session } from '../src/debug/dapCollector';
+import { walk, type Call, type Stop } from './gdbMemoria';
 
 /*
  * C e C++ pelo CodeLLDB, a extensão que muita gente usa no macOS. Formatos gravados do CodeLLDB 1.12.3 real:
@@ -209,5 +210,26 @@ describe('C++: parâmetro por referência', () => {
     const s = await read('void troca(int &a, int &b) {\n  int t = a;\n}', 2, [{ name: 'a', type: 'int &', value: '7' }, { name: 'b', type: 'int &', value: '2' }, { name: 'media', type: 'const double &', value: '7.5' }], {}, [], 'cppdbg');
     assert.deepEqual(s.pointers, [{ name: 'a', value: 7 }, { name: 'b', value: 2 }]);
     assert.deepEqual(s.scalars, [{ name: 'media', value: '7.5' }]);
+  });
+});
+
+describe('a segunda parada no } do main', () => {
+  // Visto no CodeLLDB 1.12.3 no Windows: o F10 no } para nele de novo, já com o espaço das variáveis devolvido.
+  const c = 'int main(void) {\n  int n = 7;\n  int v[2] = {1, 2};\n  return 0;\n}\n';
+  const main = (line: number, n: string, v: string): Stop => [[{ fn: 'main', line, vars: { n: ['int', n, 0x5ffe00], v: ['int [2]', v, 0x5ffe10] } }]];
+
+  it('o que se lê ali é lixo, e não uma mudança', async () => {
+    const { frames, snapshots } = await walk(c, [main(4, '7', '1,2'), main(5, '7', '1,2'), main(5, '467203912', '0,32759')]);
+    assert.deepEqual(frames[2].explanation, ['Nada mudou neste passo.']);
+    assert.deepEqual(snapshots[2].pointers, [{ name: 'n', value: 7 }]);
+    assert.deepEqual(snapshots[2].arrays[0].values, ['1', '2']);
+  });
+
+  it('na chave que fecha outra chamada da mesma função, as variáveis são as dela', async () => {
+    const r = 'void f(int n) {\n  if (n > 0) f(n - 1);\n}\nint main(void) {\n  f(1);\n  return 0;\n}\n';
+    const f = (line: number, n: string): Call => ({ fn: 'f', line, vars: { n: ['int', n, 0x5ffe00 + Number(n) * 64] } });
+    const quem: Call = { fn: 'main', line: 5, vars: {} };
+    const { snapshots } = await walk(r, [[[f(3, '0'), f(2, '1'), quem]], [[f(3, '1'), quem]]]);
+    assert.deepEqual(snapshots[1].pointers, [{ name: 'n', value: 1 }]);
   });
 });

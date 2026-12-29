@@ -1,6 +1,6 @@
 import { countSteps, type Counts } from './focus';
 import type { Snapshot } from './snapshot';
-import { traceValues } from './trace';
+import { traceSteps } from './trace';
 
 /*
  * Sessão salva: os snapshots de uma execução, para rever sem debugger ou
@@ -79,7 +79,7 @@ export function summarizeSession(snapshots: readonly Snapshot[], { steps, compar
 export function findStep(snapshots: readonly Snapshot[], from: number, query: string, dir: 1 | -1): number | undefined {
   const q = query.trim();
   if (q === '') return undefined;
-  const values = snapshots.map(traceValues);
+  const values = traceSteps(snapshots);
   const isVariable = values.some((v) => v.has(q));
   const needle = q.toLowerCase();
   /** O valor que a variável tinha no passo de antes, na mesma thread. */

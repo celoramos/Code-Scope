@@ -17,6 +17,7 @@ const KIND = {
   boolean: t('kindBoolean'),
   none: t('kindNone'),
   function: t('kindFunction'),
+  address: t('kindAddress'),
 };
 
 /** Cada tipo tem a cor que o tema dá a ele no debugger. @type {Record<string, string>} */
@@ -25,7 +26,7 @@ const INK = { integer: 'number', decimal: 'number', number: 'number', text: 'tex
 /**
  * Uma caixa por variável, com o nome em cima e o tipo embaixo.
  * Variáveis simples: inteiros primeiro, depois boolean, char, String...
- * Os inteiros desenhados como seta levam a cor da seta.
+ * Quem é desenhado como seta (o i do laço, o ponteiro do C) leva a cor dela.
  * @param {Pointer[]} pointers
  * @param {Scalar[]} scalars
  * @param {Change[]} changes
@@ -77,15 +78,14 @@ export function renderVars(pointers, scalars, changes, arrowNames, shadows = {},
       return li;
     });
   varsEl.replaceChildren(
-    ...pointers.map((p) => {
-      const li = chip(p.name, String(p.value));
-      if (arrowNames.has(p.name)) {
+    ...[...pointers, ...scalars].map((v) => {
+      const li = chip(v.name, String(v.value));
+      if (arrowNames.has(v.name)) {
         li.classList.add('is-pointer');
-        li.style.setProperty('--ptr', `var(--cs-ptr-${colorOf(p.name)})`);
+        li.style.setProperty('--ptr', `var(--cs-ptr-${colorOf(v.name)})`);
       }
       return li;
     }),
-    ...scalars.map((sc) => chip(sc.name, sc.value)),
     ...gone,
   );
   byId('vars-box').hidden = varsEl.children.length === 0;

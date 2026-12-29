@@ -92,6 +92,7 @@ export interface PanelStrings {
     | 'kindBoolean'
     | 'kindNone'
     | 'kindFunction'
+    | 'kindAddress'
     | 'lastLine'
     | 'step'
     | 'noArrays'
@@ -344,6 +345,7 @@ const pt: PanelStrings = {
     kindBoolean: 'verdadeiro ou falso',
     kindNone: 'vazio',
     kindFunction: 'função',
+    kindAddress: 'endereço',
     lastLine: 'Última',
     step: 'Passo {0} de {1}',
     noArrays: 'Nenhuma variável para desenhar neste ponto.',
@@ -595,6 +597,7 @@ const en: PanelStrings = {
     kindBoolean: 'true or false',
     kindNone: 'empty',
     kindFunction: 'function',
+    kindAddress: 'address',
     lastLine: 'Last',
     step: 'Step {0} of {1}',
     noArrays: 'Nothing to draw at this point.',

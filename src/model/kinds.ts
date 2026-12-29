@@ -5,11 +5,12 @@ import type { Snapshot } from './snapshot';
  * Vem do valor escrito pelo debugger, que já traz as aspas; na dúvida, a variável fica sem etiqueta.
  */
 
-export type VarKind = 'integer' | 'decimal' | 'number' | 'text' | 'letter' | 'boolean' | 'none' | 'function';
+export type VarKind = 'integer' | 'decimal' | 'number' | 'text' | 'letter' | 'boolean' | 'none' | 'function' | 'address';
 
 const SCRIPT = /\.[cm]?[jt]sx?$/i;
 /** Linguagens em que as aspas simples guardam uma letra só. */
 const LETTER_QUOTES = /\.(?:java|kt|c|h|cc|cpp|cxx|hpp|cs|go|rs)$/i;
+const HAS_POINTERS = /\.(?:c|h|cc|cpp|cxx|hh|hpp|go)$/i;
 
 function kindOf(value: string, file: string): VarKind | undefined {
   if (/^(?:true|false)$/i.test(value)) return 'boolean';
@@ -18,6 +19,8 @@ function kindOf(value: string, file: string): VarKind | undefined {
   if (LETTER_QUOTES.test(file) && /^(?:-?\d+\s+)?'(?:[^'\\]|\\.[^']*)'$/u.test(value)) return 'letter';
   if (/^(["'`])[\s\S]*\1$/.test(value) && value.length > 1) return 'text';
   if (SCRIPT.test(file) && /^(?:-?(?:\d[\d.]*(?:e[+-]?\d+)?|Infinity)n?|NaN)$/i.test(value)) return 'number';
+  // Para onde um ponteiro aponta: &x, &v[2] ou só o endereço.
+  if (HAS_POINTERS.test(file) && /^(?:&[\p{L}_]|0x[0-9a-f]+$)/iu.test(value)) return 'address';
   if (/^-?\d+$/.test(value)) return 'integer';
   if (/^-?\d+\.\d*(?:e[+-]?\d+)?$|^-?\d+e[+-]?\d+$/i.test(value)) return 'decimal';
   return undefined;

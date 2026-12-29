@@ -1,13 +1,17 @@
 import type { DapScope, DapVariable } from '../dap';
+import type { Session } from '../dapCollector';
 import {
   asInteger,
   asLibrary,
   bigIntegerText,
+  boxedField,
+  entrySides,
   methodsCalledOn,
   numericIndex,
   splitEntry,
   type CollectionRole,
   type LanguageAdapter,
+  type MapEntry,
   type VariableShape,
 } from './adapter';
 import { NAME_START } from '../../model/names';
@@ -24,14 +28,17 @@ import { staticFields } from '../../model/outer';
  *   lista:     "ArrayList@11 size=4", type "ArrayList", indexedVariables 4,
  *              filhos "0", "1"... com value "\"arroz\"" e type "String"
  *   char:      value "r", sem aspas, type "char"
- *   embrulho:  dentro de coleções, "Character@41" (lazy); aberto, vira 'Character@46 "["'
+ *   embrulho:  Integer, Double, Character... vêm como "Character@41" (lazy); aberto, vira 'Character@46 "["'
+ *   entrada:   'HashMap$Node@44 "sol":"1"', com aspas em toda chave e null no lugar do objeto sem toString
  * Também aceitamos "[0]" e "(id=10)", formatos de versões antigas.
  */
 
 const ARRAY_VALUE = /^[\p{L}\p{N}_.$]+\[(\d+)\](?:\[\])*/u;
+const EMPTY_ARRAY = /^[\p{L}\p{N}_.$]+\[0\](?:\[\])*@\d+$/u;
 const INTEGRAL_TYPES = new Set(['int', 'short', 'long', 'byte', 'Integer', 'Short', 'Long', 'Byte']);
 const SCALAR_TYPES = new Set(['boolean', 'Boolean', 'char', 'Character', 'double', 'Double', 'float', 'Float', 'String']);
-const BOXED = /^(Character|Integer|Long|Short|Byte|Double|Float|Boolean)@\d+$/;
+/** "Integer@41" numa variável; 'Integer@17 "0"' na resposta de um evaluate. */
+const BOXED = /^(Character|Integer|Long|Short|Byte|Double|Float|Boolean)@\d+(?:\s+".*")?$/s;
 
 /** Escolhe o escopo de variáveis locais; cai no primeiro barato se o nome for outro. */
 export function pickLocalScope(scopes: DapScope[]): DapScope | undefined {
@@ -62,8 +69,8 @@ export function isListVariable(v: DapVariable): boolean {
  * que monta a frase. O debugger mostra "BigInteger@12"; o painel mostra o texto do toString.
  */
 const VALUE_CLASSES = new Set(['BigInteger', 'BigDecimal', 'StringBuilder', 'StringBuffer', 'AtomicInteger', 'AtomicLong', 'AtomicBoolean', 'LocalDate', 'LocalDateTime', 'LocalTime', 'Duration', 'Instant', 'UUID']);
-/** Dessas, as que são número: sem aspas, como o aluno escreve. */
-const NUMERIC_VALUE_CLASSES = new Set(['BigInteger', 'BigDecimal', 'AtomicInteger', 'AtomicLong']);
+/** Dessas, as que são texto e têm aspas, como a String. */
+const TEXT_CLASSES = new Set(['StringBuilder', 'StringBuffer']);
 
 /** Nome da classe de valor ("BigInteger"), se a variável guarda uma. */
 export function valueClass(v: DapVariable): string | undefined {
@@ -72,14 +79,18 @@ export function valueClass(v: DapVariable): string | undefined {
   return VALUE_CLASSES.has(type) ? type : undefined;
 }
 
-/** Texto de uma classe de valor: número sem aspas, texto (StringBuilder) com aspas, como uma String. */
+/** Texto de uma classe de valor: número e data sem aspas, texto (StringBuilder) com aspas, como uma String. */
 function valueClassText(text: string, type: string): string {
   const raw = text.replace(/^"(.*)"$/s, '$1');
-  return NUMERIC_VALUE_CLASSES.has(type) || type === 'AtomicBoolean' ? raw : `"${raw}"`;
+  return TEXT_CLASSES.has(type) ? `"${raw}"` : raw;
 }
 
 /** Valor de um elemento para exibir: char ganha aspas simples, como no código. */
 export function formatElement(v: DapVariable): string {
+  const entry = entryOf(v);
+  if (entry) return entryText(entry);
+  const object = objectShape(v);
+  if (object) return object.type;
   const value = cleanValue(v.value);
   const valueType = v.type && VALUE_CLASSES.has(simpleClassName(v.type)) ? simpleClassName(v.type) : undefined;
   if (valueType && /^".*"$/s.test(value)) return valueClassText(value, valueType);
@@ -116,7 +127,7 @@ export function objectShape(v: DapVariable): { type: string; id: string } | unde
   if (v.variablesReference <= 0 || isBoxed(v) || v.type === 'String') return undefined;
   const m = OBJECT_VALUE.exec(v.value);
   if (!m) return undefined;
-  return { type: simpleClassName(v.type ?? m[1]), id: `@${m[2]}` };
+  return { type: className(v.type ?? m[1]), id: `@${m[2]}` };
 }
 
 /** HashSet, LinkedHashSet, TreeSet: "HashSet@13 size=2", com os itens numerados como numa lista. */
@@ -127,6 +138,12 @@ export function isSetType(v: DapVariable): boolean {
 /** "Referencias$Conta" e "java.util.Random" viram "Conta" e "Random". */
 export function simpleClassName(type: string): string {
   return type.replace(/<.*$/, '').split(/[.$]/).pop() ?? type;
+}
+
+/** A classe sem nome (new Runnable() {...}) é a "Main$1", e não a "1". */
+function className(type: string): string {
+  const name = simpleClassName(type);
+  return /^\d/.test(name) ? (type.split('.').pop() ?? type) : name;
 }
 
 /** "@26" de "int[3]@26" ou "ArrayList@11 size=2": mesmo número, mesmo objeto. */
@@ -148,7 +165,7 @@ export function isBoxed(v: DapVariable): boolean {
  * algo como 'Character@46 "["' (variável lazy) ou só "[" (campo value).
  */
 export function unboxedValue(value: string, boxType: string | undefined): string {
-  const raw = /^\w+@\d+\s+"(.*)"$/.exec(value)?.[1] ?? cleanValue(value);
+  const raw = /^\w+@\d+\s+"(.*)"$/s.exec(value)?.[1] ?? cleanValue(value);
   return boxType === 'Character' ? `'${raw.replace(/^'(.*)'$/, '$1')}'` : raw;
 }
 
@@ -182,6 +199,118 @@ export function integralValue(v: DapVariable): number | undefined {
 /** Tira o "@10" (ou o antigo "(id=10)") que o Java põe em objetos; o resto fica como veio. */
 export function cleanValue(value: string): string {
   return value.replace(/\s*\(id=\d+\)$/, '').replace(/@\d+$/, '');
+}
+
+/** Variável que a sessão já abriu: a chave e o valor de uma entrada de Map, como estão no código do aluno. */
+interface Opened extends DapVariable {
+  entry?: MapEntry;
+}
+
+const ENTRY_VALUE = /^[\p{L}\p{N}_.$]+@\d+\s+(.*)$/su;
+
+/** 'HashMap$Node@44 "sol":"1"': os dois lados da entrada. */
+const sidesOf = (v: DapVariable) => entrySides(ENTRY_VALUE.exec(v.value)?.[1] ?? '');
+
+const entryOf = (v: Opened): MapEntry | undefined => v.entry ?? splitEntry(ENTRY_VALUE.exec(v.value)?.[1] ?? '');
+
+/** A entrada como o println escreve: sol=1. A lista que ninguém abriu fica só com as reticências. */
+function entryText({ key, value }: MapEntry): string {
+  const bare = (text: string) => (/@\d+$/.test(text) ? '[…]' : text.replace(/^(["'])(.*)\1$/s, '$2'));
+  return `${bare(key)}=${bare(value)}`;
+}
+
+/** Itens e campos de um valor que aparece dentro de uma entrada. */
+const MAX_INSIDE = 4;
+
+/**
+ * Sessão que abre o que o java-debug resume demais. Integer, Double e Character vêm como objetos ("Integer@41"). Na entrada
+ * de um Map, toda chave ganha aspas e o objeto sem toString vira null ('"1":null'). Quem lê esta sessão vê 7, 'a' e a
+ * classe do objeto, como se o debugger os tivesse mandado assim. Cada pedido é feito uma vez só por parada.
+ */
+function opening(session: Session): Session {
+  const answers = new Map<string, Promise<DapVariable[]>>();
+  const ask = (args: { variablesReference: number }): Promise<DapVariable[]> => {
+    const key = JSON.stringify(args);
+    const answer = answers.get(key) ?? (async () => (await session.customRequest('variables', args))?.variables ?? [])();
+    answers.set(key, answer);
+    return answer;
+  };
+  /**
+   * Os filhos já abertos, no máximo os primeiros; nenhum, se o debugger não responder. O java-debug recusa quem pede mais
+   * itens do que há ("Attempted to get more values from array than length of array").
+   */
+  const inside = async (v: DapVariable, first?: number): Promise<Opened[]> => {
+    if (v.variablesReference <= 0) return [];
+    const count = first && Math.min(first, v.indexedVariables ?? first);
+    return open(await ask({ variablesReference: v.variablesReference, ...(count ? { filter: 'indexed', start: 0, count } : {}) }).catch(() => []));
+  };
+
+  const unboxed = async (v: DapVariable): Promise<DapVariable> => {
+    if (!isBoxed(v)) return v;
+    const text = v.value.endsWith('"') ? v.value : boxedField(await ask({ variablesReference: v.variablesReference }).catch(() => []))?.value;
+    return text === undefined ? v : { ...v, type: BOXED.exec(v.value)?.[1], value: unboxedValue(text, undefined), variablesReference: 0 };
+  };
+
+  /** Um lado da entrada. type é a classe de verdade; v, o próprio valor, quando a entrada foi aberta. */
+  const side = async (text: string, type: string | undefined, v: Opened | undefined, { key, listed }: { key: boolean; listed: boolean }): Promise<string> => {
+    const quoted = /^"(.*)"$/s.exec(text)?.[1];
+    if (quoted !== undefined) {
+      if (type === undefined) return key ? text : (splitEntry(`0:${text}`)?.value ?? text);
+      if (type === 'String') return text;
+      if (type === 'Character') return [...quoted].length === 1 ? `'${quoted}'` : text;
+      if (!SCALAR_TYPES.has(type) && !INTEGRAL_TYPES.has(type)) return quoted;
+      return /^(?:-?[\d.]|true$|false$|NaN$|-?Infinity$)/.test(quoted) ? quoted : text;
+    }
+    if (!v) return text;
+    const map = mapShape(v);
+    if (map) {
+      const shown = (await inside(v, MAX_INSIDE)).slice(0, MAX_INSIDE).flatMap((e) => entryOf(e) ?? []);
+      return `{${shown.map((e) => `${e.key}: ${e.value}`).join(', ')}${map.kind === 'map' && (map.length ?? 0) > shown.length ? ', …' : ''}}`;
+    }
+    if (isEmptyList(v)) return '[]';
+    if (isArrayVariable(v)) {
+      // A do dicionário o coletor abre; a da variável entra no texto dela.
+      if (listed) return text;
+      const items = await inside(v, MAX_INSIDE * 2);
+      return `[${items.map((x) => formatElement(x).replace(/^"(.*)"$/s, '$1')).join(', ')}${(arrayLength(v) ?? 0) > items.length ? ', …' : ''}]`;
+    }
+    if (!key || !objectShape(v)) return formatElement(v);
+    // Duas chaves da mesma classe precisam ser diferentes: o que elas guardam vai junto.
+    const fields = await inside(v);
+    return `${formatElement(v)} {${fields.slice(0, MAX_INSIDE).map((f) => `${f.name}: ${formatElement(f)}`).join(', ')}${fields.length > MAX_INSIDE ? ', …' : ''}}`;
+  };
+
+  const open = async (vars: DapVariable[]): Promise<Opened[]> => {
+    // O args que ninguém passou não é assunto do programa.
+    const plain = await Promise.all(vars.filter((v) => v.name !== 'args' || !EMPTY_ARRAY.test(v.value)).map(unboxed));
+    const first = plain.find(sidesOf);
+    if (!first) return plain;
+    // A primeira entrada diz de que tipo são as chaves e os valores das outras.
+    const sample = await inside(first);
+    return Promise.all(
+      plain.map(async (v): Promise<Opened> => {
+        const sides = sidesOf(v);
+        if (!sides) return v;
+        const listed = /^\d+$/.test(v.name);
+        const own = v === first ? sample : !listed || sides.some((text) => text === 'null' || /@\d+$/.test(text)) ? await inside(v) : undefined;
+        const named = (name: string) => own?.find((x) => x.name === name);
+        const typeOf = (name: string) => (own ?? sample).find((x) => x.name === name)?.type;
+        const [key, value] = await Promise.all([side(sides[0], typeOf('key'), named('key'), { key: true, listed }), side(sides[1], typeOf('value'), named('value'), { key: false, listed })]);
+        return { ...v, entry: { key, value } };
+      }),
+    );
+  };
+
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    async customRequest(command: string, args?: any) {
+      if (command === 'variables') return { variables: await open(await ask(args)) };
+      const res = await session.customRequest(command, args);
+      if (command !== 'evaluate' || typeof res?.result !== 'string') return res;
+      const v = await unboxed({ name: '', type: res.type, value: res.result, variablesReference: res.variablesReference ?? 0 });
+      return v.variablesReference === (res.variablesReference ?? 0) ? res : { ...res, type: v.type, result: v.value, variablesReference: 0 };
+    },
+  };
 }
 
 /*
@@ -232,8 +361,17 @@ export const javaAdapter: LanguageAdapter = {
   },
   // O java-debug não lista os static: o memo da Fibonacci e a lista de visitados vêm por evaluate.
   outerNames: staticFields,
+  translate: opening,
+  // if (visto.get("a")): a resposta seria "Boolean@41".
+  truthy: (expression) => `(${expression}) == true`,
 
   shape(v): VariableShape {
+    // O "e" do for (Map.Entry e : mapa.entrySet()).
+    const entry = entryOf(v);
+    if (entry) return { kind: 'scalar', value: entryText(entry) };
+    // Class<?> c = String.class, que vem como "Class (String)@25".
+    const described = /^Class \((.+)\)@\d+$/.exec(v.value)?.[1];
+    if (described) return { kind: 'scalar', value: `${className(described)}.class` };
     // Mapa antes de coleção: o HashMap também chega com indexedVariables.
     const map = mapShape(v);
     if (map) return map;
@@ -243,6 +381,8 @@ export const javaAdapter: LanguageAdapter = {
       const collection = !isListVariable(v) ? 'array' : isSetType(v) ? 'set' : 'list';
       return { kind: 'sequence', length: arrayLength(v) ?? 0, collection, ...(id ? { id } : {}) };
     }
+    // Array vazio não tem filhos.
+    if (EMPTY_ARRAY.test(v.value)) return { kind: 'sequence', length: 0, collection: 'array', ...(arrayId(v) ? { id: arrayId(v) } : {}) };
     const n = integralValue(v);
     if (n !== undefined) return { kind: 'integer', value: n };
     // long acima de 2^53 (fatorial de 20 em diante, Fibonacci grande): o texto exato, não um número arredondado.
@@ -264,11 +404,7 @@ export const javaAdapter: LanguageAdapter = {
     return m && v.variablesReference > 0 ? { type: simpleClassName(m[1]), messageField: 'detailMessage', messageCall: 'getMessage()' } : undefined;
   },
 
-  mapEntry(child) {
-    // Entrada: 'HashMap$Node@44 "sol":"1"'.
-    const m = /^[\p{L}\p{N}_.$]+@\d+\s+(.*)$/u.exec(child.value);
-    return m ? splitEntry(m[1]) : undefined;
-  },
+  mapEntry: entryOf,
 
   elementIndex,
   formatElement,
@@ -281,11 +417,16 @@ export const javaAdapter: LanguageAdapter = {
   },
 
   // Objeto do JDK com toString próprio (Optional, IntSummaryStatistics, LocalDate): a variável "lazy"
-  // tem um único filho 'Optional@283 "Optional[Ana]"'. Sem toString, fica de fora, como antes.
-  async libraryText(_v, children) {
+  // tem um único filho 'Optional@283 "Optional[Ana]"'. Sem toString (Random), ou com um que só o JDK
+  // entende (Scanner), fica a classe. A lambda não tem nem uma coisa nem outra.
+  async libraryText(v, children) {
+    const type = v.type ?? cleanValue(v.value);
+    if (/^0x[\da-f]+$|\$\$Lambda/i.test(type)) return undefined;
     const kids = await children();
-    const m = kids.length === 1 && kids[0].name === '' ? /^[\p{L}\p{N}_.$]+@\d+\s+"(.*)"$/su.exec(kids[0].value) : undefined;
-    return m?.[1];
+    const text = kids.length === 1 && kids[0].name === '' ? /^[\p{L}\p{N}_.$]+@\d+\s+"(.*)"$/su.exec(kids[0].value)?.[1] : undefined;
+    if (text === undefined || text.includes('][')) return `${className(type)} {…}`;
+    // "java.awt.Point[x=1,y=2]" e "java.util.concurrent.ThreadPoolExecutor@7c75222b[Running...]", sem o pacote nem o endereço.
+    return valueClassText(text.replace(/^(?:[\p{L}_$][\p{L}\p{N}_$]*\.)+([\p{L}\p{N}_$]+)(?:@[\da-f]+)?(?=\[)/u, '$1'), type);
   },
 
   // Variável local com BigInteger, StringBuilder...: o próprio programa diz o texto.

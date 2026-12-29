@@ -77,7 +77,7 @@ export function sameFunction(a: CallFrame, b: CallFrame): boolean {
 }
 
 /** A função é a mesma, mas um parâmetro que ela nunca muda tem outro valor. */
-function otherCall(a: CallFrame, b: CallFrame): boolean {
+export function otherCall(a: CallFrame, b: CallFrame): boolean {
   const value = (f: CallFrame, name: string) => f.vars.find((v) => v.name === name)?.value;
   return (b.fixed ?? []).some((name) => a.fixed?.includes(name) && value(a, name) !== value(b, name));
 }
@@ -95,7 +95,7 @@ const citable = (f: CallFrame | undefined) => (f && !f.program && !f.kind ? f.na
 function topReplaced(prev: Snapshot, next: Snapshot): boolean {
   const a = prev.calls?.at(-1);
   const b = next.calls?.at(-1);
-  if (!a || !b || a.program || b.program || a.kind === 'items' || a.kind === 'class') return false;
+  if (!a || !b || a.program || b.program || a.kind === 'items' || a.kind === 'class' || next.detour) return false;
   // Com o valor devolvido na mão, o passo seguinte já está fora da chamada.
   if (prev.returned?.pending) return !(next.returned?.pending && next.returned.value === prev.returned.value && next.line === prev.line);
   const code = prev.code ?? '';

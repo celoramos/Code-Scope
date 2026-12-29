@@ -1,3 +1,4 @@
+import { masked, startsRaw, typedefs, type TypeNames } from './cTypes';
 import { IDENT } from './names';
 
 /*
@@ -30,29 +31,21 @@ const PREFIX = /(?:else|do|try)\b|(?:case\b[^:;{}]*|default\s*|public\s*|private
 const QUALIFIER = /(const|static|unsigned|signed|long|short|volatile|register|constexpr|inline|extern|mutable|thread_local|struct|class|enum|union)\b\s*/y;
 const QUALIFIED_NAME = new RegExp(`(?:::\\s*)?${IDENT}(?:\\s*::\\s*${IDENT})*`, 'uy');
 const DECLARATOR = new RegExp(`(?:[\\s*&]|const\\b)*(${IDENT})\\s*(?=$|[=[({]|:(?!:))`, 'uy');
-const FUNCTION_POINTER = new RegExp(`\\s*\\(\\s*\\*+\\s*(${IDENT})`, 'uy');
-const LAMBDA = /\[[^[\]]*\]\s*(?:\((?:[^()]|\([^()]*\))*\)\s*)?(?:(?:mutable|noexcept)\s*)*(?:->[^{;]*)?(?=\{)/g;
+/** int (*op)(int), void (Pilha::*metodo)(int) */
+const FUNCTION_POINTER = new RegExp(`\\s*\\(\\s*(?:${IDENT}\\s*::\\s*)*\\*+\\s*(${IDENT})`, 'uy');
+/** Depois de um nome ou de um tipo, os colchetes são de um array: new int[3]{1, 2, 3}, int z[3]{4, 5, 6}. */
+const LAMBDA = /(?<![\p{L}\p{N}_)\]](?<!\breturn)\s*)\[[^[\]]*\]\s*(?:\((?:[^()]|\([^()]*\))*\)\s*)?(?:(?:mutable|noexcept)\s*)*(?:->[^{;]*)?(?=\{)/gu;
 /** Palavras que vêm antes de um nome sem declarar nada ("return soma;"). */
 const NOT_TYPES = new Set(['return', 'goto', 'sizeof', 'typedef', 'throw', 'new', 'delete', 'using', 'break', 'continue', 'operator', 'friend', 'co_return', 'co_yield', 'co_await', 'this']);
 const NUMBER_WORDS = new Set(['int', 'char', 'double', 'long', 'short']);
-/** Tipos que nascem com o lixo da memória; os outros podem ter um construtor. */
-const RAW_TYPE = /^(?:int|char|float|double|bool|_Bool|wchar_t|size_t|\w+_t)$/;
 const CLOSES: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
-/** Texto, comentário e diretiva viram espaço: as posições continuam valendo. */
-function masked(source: string): string {
-  const blank = (s: string) => s.replace(/[^\n]/g, ' ');
-  return source
-    .replace(/\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|(?<![\p{L}\p{N}_])'(?:[^'\\\n]|\\.)*'/gu, (s) => (s[0] === '/' ? blank(s) : `0${blank(s.slice(1))}`))
-    .replace(/^[ \t]*#(?:[^\n]*\\\r?\n)*[^\n]*/gm, blank);
-}
+let last: { source: string; types?: TypeNames; functions: CFunction[] } | undefined;
 
-let last: { source: string; functions: CFunction[] } | undefined;
-
-/** As funções do arquivo, com o que cada uma declara. */
-export function cFunctions(source: string): CFunction[] {
+/** As funções do arquivo, com o que cada uma declara. types: os nomes de tipo que ele enxerga; sem eles, valem os que ele mesmo cria. */
+export function cFunctions(source: string, types?: TypeNames): CFunction[] {
   // A mesma parada pergunta uma vez por chamada da pilha.
-  if (last?.source !== source) last = { source, functions: new Reader(source).functions };
+  if (last?.source !== source || last.types !== types) last = { source, types, functions: new Reader(source, types ?? typedefs(source)).functions };
   return last.functions;
 }
 
@@ -61,7 +54,7 @@ class Reader {
   private readonly text: string;
   private readonly lineStarts = [0];
 
-  constructor(source: string) {
+  constructor(source: string, private readonly types: TypeNames) {
     this.text = masked(source);
     for (let i = this.text.indexOf('\n'); i >= 0; i = this.text.indexOf('\n', i + 1)) this.lineStarts.push(i + 1);
     this.outside(0, this.text.length);
@@ -225,7 +218,8 @@ class Reader {
     // struct { int x, y; } p;
     if (tagged && this.text[at] === '{') at = this.pair(at, to) + 1;
     if (at >= to) return;
-    const raw = sized || tagged || RAW_TYPE.test(type.replace(/^std::/, '')) || this.isPlainStruct(type);
+    // O que não é um deles pode ter um construtor.
+    const raw = sized || tagged || startsRaw(type, this.types);
     const add = (n: string, where: number, filled: boolean) => {
       const filledAt = filled ? undefined : this.firstUse(n, to, close);
       fn.declarations.push({ name: n, line: this.line(where), inFor, from: this.line(open), to: this.line(close), ...(filledAt === undefined ? {} : { filledAt }) });
@@ -272,11 +266,6 @@ class Reader {
       else if (ch === '(') i = this.pair(i, to);
     }
     return undefined;
-  }
-
-  /** Struct do C, que não tem construtor: typedef struct { ... } Par; */
-  private isPlainStruct(type: string): boolean {
-    return /^\w+$/.test(type) && new RegExp(`\\btypedef\\s+struct\\b[^;{}]*(?:\\{[^{}]*\\})?\\s*${type}\\s*[,;]`).test(this.text);
   }
 
   private firstUse(name: string, from: number, to: number): number | undefined {

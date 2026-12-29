@@ -1,7 +1,10 @@
 import type { ArrayVar, HeapObject, ObjectField, Reference } from '../model/snapshot';
-import type { LanguageAdapter, VariableShape } from './adapters/adapter';
+import { className } from '../model/cTypes';
+import { boxedField, type LanguageAdapter, type VariableShape } from './adapters/adapter';
 import type { DapVariable } from './dap';
 import type { Session } from './dapCollector';
+import { hexAddress } from './places';
+import { StructCells, type CellSource, type StructCell } from './structCells';
 
 /*
  * Objetos alcançados pelas variáveis locais: os campos de cada um e quem
@@ -22,8 +25,12 @@ type ObjectShape = Extract<VariableShape, { kind: 'object' }>;
 export const MAX_OBJECTS = 40;
 /** Perguntas "a === b" por passo, para debuggers sem identidade no valor. */
 const MAX_EVALS = 80;
+/** Perguntas "&x" por passo, uma para cada struct guardado numa variável. */
+const MAX_ADDRESSES = 20;
 /** Campos com array lidos por passo: um grafo de 40 nós com lista de vizinhos não deve travar o F10. */
 export const MAX_SEQUENCE_FIELDS = 20;
+/** Structs de um campo escritos no desenho do objeto. */
+const MAX_SHOWN_ITEMS = 4;
 
 /** Ids inventados quando o debugger não dá um; únicos durante toda a sessão da extensão. */
 let syntheticIds = 0;
@@ -32,6 +39,8 @@ export interface HeapOptions {
   frameId: number;
   /** Classes declaradas no arquivo; sem esta lista, todo objeto é desenhado. */
   userTypes?: ReadonlySet<string>;
+  /** As classes de que outra do programa herda: um ponteiro para uma delas pode apontar para um objeto da filha. */
+  parents?: ReadonlySet<string>;
   /** Enums declarados no arquivo: viram a constante, não um objeto. */
   enums?: ReadonlySet<string>;
   /**
@@ -39,8 +48,20 @@ export interface HeapOptions {
    * só o tamanho, e "[0]" parece um array com o número zero dentro.
    */
   sequenceText?: (v: DapVariable, shape: Extract<VariableShape, { kind: 'sequence' }>) => Promise<string | undefined>;
+  /** Os structs que moram num campo, um depois do outro, como num array. home: o endereço do campo, quando já se sabe. */
+  structItems?: (v: DapVariable, shape: Extract<VariableShape, { kind: 'sequence' }>, home?: string) => Promise<ArrayVar | undefined>;
   /** Texto que o debugger não mostra e uma expressão lê: a std::string num gdb sem os pretty-printers. */
   indirectText?: (v: DapVariable) => Promise<string | undefined>;
+  /** O endereço da variável: o struct que mora nela é o mesmo objeto para onde um ponteiro aponta. */
+  addressOf?: (v: DapVariable) => Promise<string | undefined>;
+  /** O endereço de um campo de um struct que mora em address, pelo mesmo motivo. */
+  fieldAddress?: (type: string, address: string, field: DapVariable) => Promise<string | undefined>;
+  /** O programa já devolveu a memória deste endereço: o que está lá é lixo. */
+  isFreed?: (address: string) => boolean;
+  /** De onde vêm os bytes dos structs que moram num array. */
+  cells?: Pick<CellSource, 'memory' | 'sizeOf' | 'startOf' | 'bytes'>;
+  /** Como o código escreve o ponteiro que não aponta para nada. */
+  nullWord?: string;
 }
 
 /**
@@ -50,16 +71,34 @@ export interface HeapOptions {
  */
 export class HeapCollector {
   private readonly ctx: HeapContext;
+  private readonly cells: StructCells | undefined;
 
   constructor(session: Session, adapter: LanguageAdapter, opts: HeapOptions) {
-    this.ctx = new HeapContext(session, adapter, opts);
+    const ctx = new HeapContext(session, adapter, opts);
+    this.ctx = ctx;
+    this.cells =
+      opts.cells &&
+      new StructCells({
+        ...opts.cells,
+        open: async (v) => (await ctx.open(v)).fields,
+        isStruct: (f) => {
+          const shape = adapter.shape(f);
+          return shape.kind === 'object' && !!shape.inline && (!opts.userTypes || opts.userTypes.has(shape.type));
+        },
+        textOf: (f) => ctx.textOf(f),
+      });
+  }
+
+  /** Os structs que moram nas posições de um array. */
+  async structs(array: DapVariable, items: readonly DapVariable[], home?: string): Promise<(StructCell | undefined)[]> {
+    return (await this.cells?.read(array, items, home)) ?? [];
   }
 
   /** id do objeto guardado na variável, se for objeto de uma classe do aluno. */
   async objectId(v: DapVariable): Promise<string | undefined> {
     const shape = this.ctx.adapter.shape(v);
     // Struct guardado dentro do array (Aluno turma[3]) é o valor da célula, não uma seta para fora.
-    return shape.kind === 'object' && !shape.inline ? this.ctx.visit(v, shape) : undefined;
+    return shape.kind === 'object' && !shape.inline && !this.ctx.freedAt(v) ? this.ctx.visit(v, shape) : undefined;
   }
 
   /** "Cor.AZUL" se a variável guarda uma constante de um enum do arquivo. */
@@ -70,13 +109,21 @@ export class HeapCollector {
   /** Variáveis locais que apontam para objetos (ou para null). */
   async references(locals: DapVariable[]): Promise<Reference[]> {
     const refs: Reference[] = [];
-    for (const v of locals) {
-      const shape = this.ctx.adapter.shape(v);
+    const shapes = locals.map((v) => ({ v, shape: this.ctx.adapter.shape(v) }));
+    // O struct da variável vem antes do ponteiro: o primeiro campo mora no mesmo endereço que ele, e é ele que dá o nome ao lugar.
+    const ids = new Map<DapVariable, string | undefined>();
+    for (const inline of [true, false]) {
+      for (const { v, shape } of shapes) {
+        if (shape.kind !== 'object' || !!shape.inline !== inline) continue;
+        ids.set(v, await this.ctx.visit(v, inline ? { ...shape, id: (await this.ctx.addressOf(v)) ?? shape.id } : shape));
+      }
+    }
+    for (const { v, shape } of shapes) {
       if (shape.kind === 'null') {
         refs.push({ name: v.name, ref: null });
       } else if (shape.kind === 'object') {
-        const id = await this.ctx.visit(v, shape);
-        if (id !== undefined) refs.push({ name: v.name, ref: id });
+        const id = ids.get(v);
+        if (id !== undefined) refs.push({ name: v.name, ref: id, ...(shape.address !== undefined ? { holds: true as const } : shape.inline ? { alias: true as const } : {}) });
       }
     }
     return refs;
@@ -118,7 +165,10 @@ export async function linkSameArrays(
 
 class HeapContext {
   readonly objects = new Map<string, HeapObject>();
+  /** As classes de cima de cada objeto lido. */
+  private readonly bases = new Map<string, ReadonlySet<string>>();
   private evals = 0;
+  private addresses = 0;
   private sequenceFields = 0;
 
   constructor(
@@ -141,11 +191,37 @@ class HeapContext {
     return name ? `${shape.type}${this.adapter.enumSeparator ?? '.'}${name}` : undefined;
   }
 
+  /** O endereço que um ponteiro guarda, quando o que estava lá já foi liberado. */
+  freedAt(v: DapVariable): string | undefined {
+    const to = this.opts.isFreed && this.adapter.pointsTo?.(v);
+    const address = to && hexAddress(to.address);
+    return address && this.opts.isFreed?.(address) ? address : undefined;
+  }
+
+  async addressOf(v: DapVariable): Promise<string | undefined> {
+    return this.opts.addressOf && this.addresses++ < MAX_ADDRESSES ? this.opts.addressOf(v) : undefined;
+  }
+
   /** Lê o objeto (uma vez por id) e devolve o id, ou undefined se não é de uma classe do aluno. */
   async visit(v: DapVariable, shape: ObjectShape): Promise<string | undefined> {
     if (this.opts.userTypes && !this.opts.userTypes.has(shape.type)) return undefined;
-    const id = await this.identify(v, shape);
-    if (this.objects.has(id)) return id;
+    let id = await this.identify(v, shape);
+    let known = this.objects.get(id);
+    if (known?.type === shape.type || this.bases.get(id)?.has(shape.type)) return id;
+    const whole = await this.whole(v, shape);
+    if (whole) {
+      [v, shape] = [whole, { ...shape, type: whole.type }];
+      known = this.objects.get(id);
+    }
+    let read: { fields: DapVariable[]; bases: ReadonlySet<string> } | undefined;
+    if (known) {
+      // Um ponteiro para a classe de cima chegou antes: o objeto é o mesmo, e por este se vê ele inteiro. Um struct e o
+      // primeiro campo dele também moram no mesmo endereço, e esses são dois.
+      const other = `${id}:${shape.type}`;
+      if (this.objects.has(other)) return other;
+      read = await this.open(v);
+      if (!read.bases.has(known.type)) id = other;
+    }
     const obj: HeapObject = { id, type: shape.type, fields: [], ...((shape.address ?? v.evaluateName) ? { expr: shape.address ?? v.evaluateName } : {}) };
     this.objects.set(id, obj);
     if (this.objects.size > MAX_OBJECTS) {
@@ -153,26 +229,77 @@ class HeapContext {
       return id;
     }
 
-    let all = await variables(this.session, v.variablesReference);
-    const inner = this.adapter.pointee?.(all);
-    if (inner) all = await variables(this.session, inner.variablesReference);
-    const children = this.adapter.objectFields?.(all) ?? all;
-    for (const c of children) {
-      const field = await this.field(c);
+    read ??= await this.open(v);
+    this.bases.set(id, read.bases);
+    for (const c of read.fields) {
+      const field = await this.field(c, obj);
       if (field) obj.fields.push(field);
     }
     return id;
   }
 
-  private async field(c: DapVariable): Promise<ObjectField | undefined> {
+  /** O objeto inteiro, quando o ponteiro é para a classe de cima e o new foi de uma filha dela. */
+  private async whole(v: DapVariable, shape: ObjectShape): Promise<(DapVariable & { type: string }) | undefined> {
+    const real = this.adapter.realClass;
+    if (!real || shape.inline || !this.opts.parents?.has(shape.type)) return undefined;
+    const name = real.read((await this.ask(real.ask(exprOf(v))))?.value ?? '');
+    const type = name && className(name);
+    if (!type || type === shape.type || !this.opts.userTypes?.has(type)) return undefined;
+    const found = await this.ask(`(${name} *)${exprOf(v)}`);
+    return found && found.variablesReference > 0 ? { ...found, name: v.name, type } : undefined;
+  }
+
+  private async ask(expression: string): Promise<DapVariable | undefined> {
+    try {
+      const { result, ...rest } = (await this.session.customRequest('evaluate', { expression, frameId: this.opts.frameId, context: 'watch' })) as { result?: string; variablesReference?: number };
+      return result === undefined ? undefined : { ...rest, name: expression, evaluateName: `(${expression})`, value: result, variablesReference: rest.variablesReference ?? 0 };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** O texto de um campo de um struct que mora num array. O ponteiro fica pelo endereço: o que está lá não é lido. */
+  async textOf(c: DapVariable): Promise<string> {
+    const s = this.adapter.shape(c);
+    if (s.kind === 'object') return (await this.constant(c)) ?? (s.inline ? `${s.type} {…}` : (s.id ?? s.type));
+    if (s.kind === 'null') return this.opts.nullWord ?? c.value;
+    this.sequenceFields--;
+    return (await this.field(c))?.value ?? '…';
+  }
+
+  /** Os campos do objeto, com os que vêm das classes de cima ao lado dos dele, como no código. */
+  async open(v: DapVariable): Promise<{ fields: DapVariable[]; bases: ReadonlySet<string> }> {
+    const bases = new Set<string>();
+    const all = await variables(this.session, v.variablesReference);
+    const inner = this.adapter.pointee?.(all);
+    const own = async (list: DapVariable[]): Promise<DapVariable[]> => {
+      const fields: DapVariable[] = [];
+      for (const c of this.adapter.objectFields?.(list) ?? list) {
+        const base = this.adapter.baseClass?.(c);
+        if (base !== undefined) bases.add(base);
+        fields.push(...(base === undefined ? [c] : await own(await variables(this.session, c.variablesReference))));
+      }
+      return fields;
+    };
+    return { fields: await own(inner ? await variables(this.session, inner.variablesReference) : all), bases };
+  }
+
+  /** O endereço de um campo do struct of. */
+  private async homeOf(c: DapVariable, of: HeapObject | undefined): Promise<string | undefined> {
+    const outer = /^0x[0-9a-f]+/.exec(of?.id ?? '')?.[0];
+    return of && outer && (await this.opts.fieldAddress?.(of.type, outer, c));
+  }
+
+  private async field(c: DapVariable, of?: HeapObject): Promise<ObjectField | undefined> {
+    const freed = this.freedAt(c);
+    if (freed) return { name: c.name, value: freed };
     // Campo com um valor embrulhado: o T valor de um No<T> com Integer, o BigInteger, o StringBuilder.
     // O debugger mostra "Integer@41"; o valor de verdade está um nível abaixo.
     const text = this.adapter.fieldText?.(c);
     if (text !== undefined) return { name: c.name, value: text };
     const unbox = this.adapter.unbox?.(c);
     if (unbox) {
-      const inner = await variables(this.session, c.variablesReference);
-      const value = inner.find((f) => f.name === 'value') ?? (inner.length === 1 ? inner[0] : undefined);
+      const value = boxedField(await variables(this.session, c.variablesReference));
       if (value) return { name: c.name, value: unbox(value) };
     }
     const s = this.adapter.shape(c);
@@ -180,9 +307,10 @@ class HeapContext {
       case 'object': {
         const constant = await this.constant(c);
         if (constant !== undefined) return { name: c.name, value: constant };
-        const ref = await this.visit(c, s);
+        const home = s.inline ? await this.homeOf(c, of) : undefined;
+        const ref = await this.visit(c, home ? { ...s, id: home } : s);
         // O texto do debugger ("<__main__.No object at 0x...>", "No@13") não diz nada ao aluno: vale a classe.
-        return ref !== undefined ? { name: c.name, value: s.type, ref } : { name: c.name, value: s.type };
+        return { name: c.name, value: s.type, ...(ref !== undefined ? { ref, ...(home ? { holds: true as const } : {}) } : {}) };
       }
       case 'null':
         return { name: c.name, value: c.value, ref: null };
@@ -193,9 +321,16 @@ class HeapContext {
         return this.adapter.isNull?.(c) ? { name: c.name, value: c.value, ref: null } : { name: c.name, value: s.value };
       case 'sequence': {
         if (s.length === 0) return { name: c.name, value: '[]' };
-        if (this.adapter.fieldTextFromItems && c.variablesReference > 0) {
+        // Só o char[] se lê letra por letra: abrir o array de números aqui seria pedir os itens dele duas vezes.
+        if (this.adapter.fieldTextFromItems?.(c, []) !== undefined && c.variablesReference > 0) {
           const chars = this.adapter.fieldTextFromItems(c, await variables(this.session, c.variablesReference));
           if (chars !== undefined) return { name: c.name, value: chars };
+        }
+        const { fields, values, length, kind } = (of && this.sequenceFields < MAX_SEQUENCE_FIELDS && (await this.opts.structItems?.(c, s, await this.homeOf(c, of)).catch(() => undefined))) || {};
+        if (fields && values && length !== undefined) {
+          this.sequenceFields++;
+          const shown = values.slice(0, MAX_SHOWN_ITEMS);
+          return { name: c.name, value: `[${shown.join(', ')}${length > shown.length ? ', …' : ''}]`, items: { values, length, fields, ...(kind ? { kind } : {}) } };
         }
         const text = this.sequenceFields++ < MAX_SEQUENCE_FIELDS ? await this.opts.sequenceText?.(c, s).catch(() => undefined) : undefined;
         // Sem os itens, "[…]": o tamanho entre colchetes ("[3]") seria lido como um array com o 3 dentro.

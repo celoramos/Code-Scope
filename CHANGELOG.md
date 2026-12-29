@@ -9,6 +9,7 @@
 - **Ver rodando em PHP, Ruby, Rust, Dart e Lua:** o botão abre o arquivo já parado na primeira linha, sem breakpoint e sem `launch.json`, mesmo sem uma pasta aberta. **Próxima linha**, **Entrar na função** e **Rodar devagar** funcionam como em Python, a resposta digitada no painel chega ao programa, e o erro no meio dele para na linha certa, com a explicação. Em Rust, o painel compila antes, tanto o arquivo solto quanto o projeto do Cargo.
 - Nessas cinco linguagens, o erro de digitação aparece antes de rodar: a linha e o que falta, como o `;` no fim, a chave que não fechou ou o `then` do Lua. Quem escreve `else if` em Ruby ou em Lua vê a palavra certa (`elsif`, `elseif`), e o bloco sem `end` é apontado na linha que o abriu, do Ruby 3.3 ao 4.0.
 - Quando falta instalar a linguagem ou a parte dela que para o programa em cada linha (o Xdebug do PHP, a gem `debug` do Ruby, as ferramentas de C que o Rust usa), o painel diz o que é e onde baixar.
+- **Ponteiros em C e C++:** o painel diz para onde cada ponteiro aponta (`&x`, `&v[2]`, `&p->topo`) e o valor que está lá. Quando a linha escreve por ele, a frase conta qual variável mudou e por quê: "x mudou de 3 para 10, porque *p é x". Dentro de `troca(int *a, int *b)`, a troca aparece na linha em que acontece; antes, essas linhas ficavam com "Nada mudou neste passo". A referência do C++ (`int &r`) aparece como outro nome da mesma variável.
 
 ### Corrigido
 
@@ -43,6 +44,13 @@
 - Apertando F10 depressa, o painel não pede mais ao debugger as variáveis dos passos que já passaram.
 - Quando o debugger demora mais de dez segundos para responder, o painel avisa. Antes, ficava parado sem dizer nada.
 - Sessão salva com um passo estragado: o painel mostra a linha dele e avisa. Antes, ficava no passo de antes, sem explicar.
+- Java: a linha que criava ou mudava um `Integer`, `Double`, `Character` ou `Boolean` ficava com "Nada mudou neste passo". A entrada de um `Map`, o `Random` e o `BufferedReader` não apareciam, e o `Scanner` vinha com o texto interno inteiro ("java.util.Scanner[delimiters=…"). Agora aparecem, no IntelliJ também.
+- Variável que passa por `null` (`None`, `nil`, `nullptr`) ou que troca de tipo: no meio da função, o painel dizia que ela tinha saído de escopo ou que tinha sido criada de novo, e do campo que recebia um texto dizia "agora não aponta para nada". Agora diz o que havia ali e o que passou a haver: "inicio.dono mudou de null para "Ana"".
+- Condição com um campo ou uma posição no caminho (`alunos[i].nota > maior`): o painel mostra o valor que está no fim dele, `9.0 > 7.5`. Antes, aparecia `Aluno (Bia).nota > 7.5`.
+- C e C++: `struct` com nome dado por `typedef`, `struct` declarado num `.h`, classe com herança, `namespace` ou template: vários desses não eram desenhados. `Aluno a;` era contado como se `a` fosse um ponteiro. E, pelo ponteiro da classe mãe, o painel agora mostra a classe do objeto de verdade.
+- C e C++: `unsigned char` e `uint8_t` são números, e não letras.
+- C: o vetor de `malloc(n * sizeof(int))` mudava de tamanho no painel quando `n` mudava. Agora vale o tamanho pedido na hora.
+- C++: no fim de um bloco com objetos, o debugger passa pela `}` antes de terminar a linha, e o painel dizia que a função tinha acabado. No CodeLLDB, a segunda parada na `}` ainda mostrava lixo nas variáveis.
 - **IntelliJ:** às vezes, logo depois de abrir a IDE, o painel mostrava uma página de erro do navegador e não saía dela, nem com o programa parado. Agora ele se carrega de novo sozinho e recebe o que tinha perdido.
 
 ## 0.9.4

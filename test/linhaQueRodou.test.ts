@@ -84,6 +84,33 @@ describe('o que a linha que rodou fez', () => {
     for (const code of ['z = 0', 'k == 0', 'obj.k = 0']) assert.deepEqual(said(code, num({ k: '0' })), ['Nada mudou neste passo.'], code);
   });
 
+  it('guardar num campo o valor que já estava lá', () => {
+    const ana = { heap: [{ id: '@1', type: 'Aluno', fields: [{ name: 'nota', value: '7.5' }, { name: 'dono', value: 'Aluno', ref: '@1' }, { name: 'notas', value: '[1, 2]' }] }], refs: [{ name: 'ana', ref: '@1' }] };
+    const turma = { ...ana, arrays: [{ name: 'turma', values: ['Aluno (1)'], length: 1, refs: ['@1'] }], pointers: [{ name: 'i', value: 0 }] };
+    assert.deepEqual(said('ana.nota = le();', { file: 'A.java', ...ana }), ['ana.nota recebeu 7.5, o mesmo valor que já tinha.']);
+    assert.deepEqual(said('turma[i].nota = 7.5;', { file: 'A.java', ...turma }), ['turma[0].nota recebeu 7.5, o mesmo valor que já tinha.']);
+    assert.deepEqual(said('turma[i]->notas[i] = 1;', { file: 'a.cpp', ...turma }), ['turma[0]->notas[0] recebeu 1, o mesmo valor que já tinha.']);
+    assert.deepEqual(said('turma[i].idade = nota;', { file: 'A.java', ...turma, ...num({ idade: '3' }) }), ['Nada mudou neste passo.']);
+    assert.deepEqual(said('Aluno::total = 3;', { file: 'a.cpp', ...num({ total: '3' }) }), ['Nada mudou neste passo.']);
+    assert.deepEqual(said('ana->nota = 7.5;', { file: 'a.c', ...ana }), ['ana->nota recebeu 7.5, o mesmo valor que já tinha.']);
+    // O objeto que ele guarda não tem um valor para dizer.
+    assert.deepEqual(said('ana.dono = ana;', { file: 'A.java', ...ana }), ['Nada mudou neste passo.']);
+    // Na propriedade, quem decide é o set dela, que pode ter recusado o valor.
+    for (const file of ['A.cs', 'a.py', 'a.js', 'a.rb', 'a.dart']) {
+      assert.deepEqual(said('ana.nota = -3', { file, ...ana }), ['Nada mudou neste passo.'], file);
+      assert.deepEqual(said('ana.nota = 7.5', { file, ...ana }), ['ana.nota recebeu 7.5, o mesmo valor que já tinha.'], file);
+      assert.deepEqual(said('ana.nota = turma[0].nota', { file, ...turma }), ['ana.nota recebeu 7.5, o mesmo valor que já tinha.'], file);
+    }
+  });
+
+  it('do objeto que só aparece pela classe, não dá para dizer que é o mesmo', () => {
+    assert.deepEqual(said('timer = setTimeout(f, 10);', { ...js, ...num({ timer: 'Timeout' }) }), ['timer recebeu Timeout.']);
+    assert.deepEqual(said('sc = new Scanner(arquivo);', { file: 'A.java', ...num({ sc: 'Scanner {…}' }) }), ['sc recebeu Scanner {…}.']);
+    assert.deepEqual(said('r = random.Random()', num({ r: '<Random>' })), ['r recebeu <Random>.']);
+    // A constante do enum e os valores do código dizem tudo.
+    for (const value of ['Cor.AZUL', 'Cor::Azul', '"oi"', "'a'", '-2.5', 'true', 'None']) assert.deepEqual(said('x = y', num({ x: value })), [`x recebeu ${value}, o mesmo valor que já tinha.`]);
+  });
+
   it('troca que não aparece', () => {
     const v = (i: number, j: number) => ({ arrays: [{ name: 'v', values: ['4', '7', '7'], length: 3 }], pointers: [{ name: 'i', value: i }, { name: 'j', value: j }] });
     assert.deepEqual(said('v[i], v[j] = v[j], v[i]', v(1, 1)), ['Os dois lados são a mesma posição, v[1]: trocar uma posição com ela mesma não muda nada.']);

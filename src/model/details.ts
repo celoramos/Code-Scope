@@ -12,6 +12,7 @@ function detail(c: Change): string | undefined {
   const first = 'first' in c ? (c.first ?? 0) : 0;
   switch (c.kind) {
     case 'set':
+      if (c.fields) return c.fields.map((f) => `${c.array}[${c.index}].${f.name}: ${f.from} → ${f.to}`).join('; ');
       return `${c.array}[${c.index + first}]: ${c.from} → ${c.to}`;
     case 'swap':
       return `${c.array}[${c.a + first}] ↔ ${c.array}[${c.b + first}]`;
