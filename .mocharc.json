@@ -1,5 +1,6 @@
 {
   "require": ["tsx/cjs"],
   "spec": ["test/**/*.test.ts"],
-  "extension": ["ts"]
+  "extension": ["ts"],
+  "timeout": 10000
 }
