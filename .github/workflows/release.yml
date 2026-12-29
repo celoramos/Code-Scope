@@ -27,6 +27,15 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+      # Versão publicada nas lojas não volta atrás: a tag errada tem de parar aqui.
+      - name: Confere a tag com a versão dos dois pacotes
+        run: |
+          vscode="v$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json)"
+          jetbrains="v$(sed -n 's/^version = "\(.*\)"$/\1/p' jetbrains/build.gradle.kts)"
+          if [ "$GITHUB_REF_NAME" != "$vscode" ] || [ "$GITHUB_REF_NAME" != "$jetbrains" ]; then
+            echo "::error::A tag é $GITHUB_REF_NAME, o package.json diz $vscode e o plugin do IntelliJ diz $jetbrains."
+            exit 1
+          fi
       - uses: actions/setup-node@v7
         with:
           node-version: 24
