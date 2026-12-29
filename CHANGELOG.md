@@ -27,6 +27,7 @@
 - Numa execução com mais de 1000 passos, a conta de comparações e trocas parava de subir: 1225 comparações apareciam como 1000. Agora ela conta todas.
 - Programa que abre outro processo (`multiprocessing` no Python, `child_process` ou um worker no Node): os passos sumiam quando o outro processo começava, e o painel dizia que o programa tinha acabado quando ele terminava. Agora os passos ficam, e o painel só acaba com o programa.
 - Python: o que esse outro processo escrevia aparecia duas vezes na tela do programa.
+- F10 logo na primeira parada, com o painel ainda abrindo: aparecia que um passo tinha ficado de fora, sem ter ficado.
 - Apertando F10 depressa, o painel não pede mais ao debugger as variáveis dos passos que já passaram.
 - Quando o debugger demora mais de dez segundos para responder, o painel avisa. Antes, ficava parado sem dizer nada.
 - Sessão salva com um passo estragado: o painel mostra a linha dele e avisa. Antes, ficava no passo de antes, sem explicar.

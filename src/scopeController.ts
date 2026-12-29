@@ -229,6 +229,8 @@ export class ScopeController implements vscode.Disposable {
       this.lastRaw = collected.raw;
       this.runner.panel.beforeStep(collected.snapshot);
       this.history.push(collected.snapshot);
+      // O passo já está no histórico. Abrir o painel demora, e a parada que vem nesse meio não pode contar este como perdido.
+      this.stops.finish(gen);
       this.showCurrent();
       await this.revealOnFirstStop();
     } catch (err) {
