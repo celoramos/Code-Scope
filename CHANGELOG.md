@@ -28,6 +28,7 @@
 - Programa que abre outro processo (`multiprocessing` no Python, `child_process` ou um worker no Node): os passos sumiam quando o outro processo começava, e o painel dizia que o programa tinha acabado quando ele terminava. Agora os passos ficam, e o painel só acaba com o programa.
 - Python: o que esse outro processo escrevia aparecia duas vezes na tela do programa.
 - Apertando F10 depressa, o painel não pede mais ao debugger as variáveis dos passos que já passaram.
+- Quando o debugger demora mais de dez segundos para responder, o painel avisa. Antes, ficava parado sem dizer nada.
 - **IntelliJ:** às vezes, logo depois de abrir a IDE, o painel mostrava uma página de erro do navegador e não saía dela, nem com o programa parado. Agora ele se carrega de novo sozinho e recebe o que tinha perdido.
 
 ## 0.9.4

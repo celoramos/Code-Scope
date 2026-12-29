@@ -28,6 +28,9 @@ export function setControls(c) {
 /** O programa foi pedido e ainda não parou na primeira linha. */
 export const isStarting = () => !!controls?.starting;
 
+/** O debugger ainda não respondeu à última parada. */
+export const isSlow = () => !!controls?.slow;
+
 const isReviewing = () => !!current && current.step < current.total;
 /** Acabou e não há mais passo à frente: o botão principal passa a rodar de novo. */
 const runsAgain = () => !!controls && !controls.live && !isReviewing();

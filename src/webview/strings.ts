@@ -95,6 +95,7 @@ export interface PanelStrings {
     | 'lastLine'
     | 'step'
     | 'noArrays'
+    | 'slow'
     | 'executed'
     | 'nextLine'
     | 'stackLabel'
@@ -345,6 +346,7 @@ const pt: PanelStrings = {
     lastLine: 'Última',
     step: 'Passo {0} de {1}',
     noArrays: 'Nenhuma variável para desenhar neste ponto.',
+    slow: 'O debugger está demorando para responder. Se ele não voltar, pare o programa e rode de novo.',
     executed: 'Executou',
     nextLine: 'Próxima',
     stackLabel: 'Pilha {0}, do fundo para o topo',
@@ -594,6 +596,7 @@ const en: PanelStrings = {
     lastLine: 'Last',
     step: 'Step {0} of {1}',
     noArrays: 'Nothing to draw at this point.',
+    slow: 'The debugger is taking a while to answer. If it does not come back, stop the program and run it again.',
     executed: 'Ran',
     nextLine: 'Next',
     stackLabel: 'Stack {0}, from bottom to top',

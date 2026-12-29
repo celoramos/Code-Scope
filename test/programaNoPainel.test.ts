@@ -118,6 +118,26 @@ describe('botões do painel, em qualquer editor', () => {
     assert.equal(t.redraws(), 1);
   });
 
+  it('avisa quando o debugger demora a responder, e o aviso some quando a leitura acaba', async () => {
+    const t = setup();
+    t.start();
+    const slow = async (ends: () => void) => {
+      t.panel.stopped();
+      assert.equal(t.last('controls')?.slow, undefined);
+      await t.tick();
+      assert.equal(t.last('controls')?.slow, true);
+      ends();
+      assert.equal(t.last('controls')?.slow, undefined);
+    };
+    await slow(() => t.stop({ line: 1 }));
+    await slow(() => t.panel.readDone());
+    // Depois de uma leitura comum, o relógio dela não avisa mais nada.
+    t.stop({ line: 2 });
+    await t.tick();
+    assert.equal(t.last('controls')?.slow, undefined);
+    await slow(() => t.end(0));
+  });
+
   it('o play entra nas funções e para num erro', async () => {
     const t = setup();
     t.start();
