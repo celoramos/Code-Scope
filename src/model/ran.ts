@@ -5,7 +5,7 @@ import { MESSAGES, type Language, type Messages } from './messages';
 import { IDENT } from './names';
 import { shortOutput } from './output';
 import { isCut, partialNote } from './partial';
-import type { Snapshot } from './snapshot';
+import type { CallFrame, Snapshot } from './snapshot';
 import { PATH as PLACE, valueAt } from './valueAt';
 
 /*
@@ -71,9 +71,12 @@ export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefi
     (PRINT.test(code) || (ruby && RUBY_PRINT.test(code)) ? printed(next, m) : undefined) ??
     part ??
     back ??
-    called(code, m)
+    (/\.dart$/i.test(next.file) && isOwnHeader(code, prev.calls?.at(-1)) ? undefined : called(code, m))
   );
 }
+
+/** No Dart, o construtor sem corpo é escrito como uma chamada dele: Conta(this.dono); */
+const isOwnHeader = (code: string, running: CallFrame | undefined): boolean => running !== undefined && code.startsWith(`${running.name.startsWith('new ') ? running.name.slice(4) : `${running.owner}.${running.name}`}(`);
 
 /** Em prev, a função acabou de voltar para o meio da linha que a chamou? Parado na linha de baixo, quem roda agora é ela. */
 function returnedHere(older: Snapshot, prev: Snapshot): boolean {

@@ -321,7 +321,8 @@ export function polymorphismNote(c: CallChange, classes: Record<string, ClassInf
   const base = overriddenIn(classes, c.owner, c.name);
   if (base) return m.callPolymorphic(c.name, c.owner, base);
   const from = inheritedFrom(classes, c.owner, c.name);
-  return from ? m.callInherited(c.name, c.owner, from) : undefined;
+  // O construtor da classe de cima não é herdado: o new passa por ele antes do outro.
+  return from && from !== c.name ? m.callInherited(c.name, c.owner, from) : undefined;
 }
 
 const varsText = (vars: readonly Scalar[]) =>

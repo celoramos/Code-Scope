@@ -20,12 +20,12 @@ import { indexNames } from '../model/indexNames';
 import { isLoop, parseCondition, type Syntax } from '../model/condition';
 import { dropDefinitions, dropVariables, libraryModules, loopVariables, notYetAssigned, notYetDeclared, variableNames, type Before } from '../model/declared';
 import { detourTo } from '../model/detour';
-import { enclosingFunction } from '../model/enclosing';
+import { constructorHeader, constructorText, enclosingFunction } from '../model/enclosing';
 import { FAULT_LANGUAGES, faultOf } from '../model/fault';
 import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
 import { StructMemory } from '../debug/structCells';
 import { braceFunctions, filePauses, functionAt, unnamedAt } from '../model/functionAt';
-import { keepLoopNames, loopNames, notYetBound } from '../model/loopNames';
+import { keepLoopNames, keepNames, loopNames, notYetBound } from '../model/loopNames';
 import { IDENT, NAME_END, usesName } from '../model/names';
 import { usedNames } from '../model/outer';
 import type { Snapshot } from '../model/snapshot';
@@ -187,12 +187,12 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
     stepped: opts.stepped === true && !opts.missed,
     structs,
     // Dentro de uma função: os nomes que ela usa, para trazer as globais, os static e o closure.
-    outer: async (file, line, adapter) => {
+    outer: async ({ name, line }, file, adapter) => {
       const s = await sourceOf(file);
       if (!s) return undefined;
       const python = adapter.id === 'python';
       const text = adapter.braced?.(s.text) ?? s.text;
-      const fn = enclosingFunction(text, line, python);
+      const fn = enclosingFunction(text, line, python) ?? constructorText(text, name);
       if (!fn && adapter.looseGlobals) {
         const declared = adapter.outerNames?.(s.text) ?? [];
         // A que só aparece mais abaixo ainda não existe: perguntar por ela dá erro ou um vazio que não é dela.
@@ -299,6 +299,10 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   if (reason === 'breakpoint' && opts.previous) snap.jumped = true;
   if (opts.reason === 'step' && opts.stepped === false) snap.steppedOut = true;
   if (!opts.missed) keepLoopNames(snap, opts.previous, loopNames(snap.code, collected.adapter.id), block);
+  // O Dart esconde os parâmetros enquanto o construtor prepara os campos, e o corpo ainda vai usar todos.
+  const given = source && collected.adapter.id === 'dart' && reason === 'step' && !opts.missed ? constructorHeader(source.text, collected.raw.frame.name) : undefined;
+  const entered = given && lastHere([...(opts.past ?? []), snap]);
+  if (entered) keepNames(snap, entered, (name) => usesName(given, name));
   // O gdb para no for antes de o "int i = 0" rodar: ali o i também é lixo.
   if (source && collected.adapter.id === 'c' && (!opts.previous || (!opts.missed && loopArrival(opts.previous, snap, block, reason) === 'start'))) dropVariables(snap, loopVariables(source.text, snap.line));
   // O js-debug e o vsdbg param em cada comando da linha.

@@ -5,6 +5,7 @@ import { alignHeap } from '../model/heapIdentity';
 import { boxedField, isRangeGroup, type IndirectSequence, type LanguageAdapter, type VariableShape } from './adapters/adapter';
 import { fieldsOf, HeapCollector, linkSameArrays } from './heapCollector';
 import { nodeValue } from '../model/heap';
+import { constructorCall } from '../model/enclosing';
 import { isParameter, mayChange, parameterOrder, pauseIn, type FunctionPlace, type Pauses } from '../model/functionAt';
 import { heldBefore, pausedBefore, stackSize } from '../model/calls';
 import { mapText, nullWord } from '../model/held';
@@ -78,7 +79,7 @@ export interface CollectOptions {
    * de fora que ela usa (a lista global, o static int[] memo). undefined no topo do programa,
    * onde as locais já são as globais.
    */
-  outer?: (file: string, line: number, adapter: LanguageAdapter) => Promise<Outer | undefined>;
+  outer?: (frame: DapStackFrame, file: string, adapter: LanguageAdapter) => Promise<Outer | undefined>;
   /** Em que função do código está um quadro da pilha, pelo nome e pela linha. */
   functionAt?: (file: string, line: number, name: string, adapter: LanguageAdapter) => Promise<FunctionPlace | undefined>;
   /** O mesmo para a função sem nome, pelas variáveis que são dela. */
@@ -188,7 +189,7 @@ export async function collectSnapshot(
   }
   // A lista global que a função muda, o static memo, a variável do closure: entram como as locais.
   const taken = new Set([...allLocals, ...hidden].map((v) => v.name));
-  const outer = await opts.outer?.(file, frame.line, adapter).catch(() => undefined);
+  const outer = await opts.outer?.(frame, file, adapter).catch(() => undefined);
   const outerVars = await readOuter(session, adapter, scopes, frame.id, taken, outer);
   locals.push(...outerVars);
 
@@ -910,9 +911,18 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
     const lines = await ctx.sources?.(below.source?.path ?? '').catch(() => undefined);
     return !lines || usesName(lines[below.line - 1] ?? '', name);
   };
-  /** Identidade da função: o arquivo e a linha onde ela começa ou, sem o código, a assinatura que o debugger deu. */
-  const identity = (f: DapStackFrame, name: string, place: FunctionPlace | undefined) =>
-    place ? `${name}@${baseName(f.source?.path ?? '')}:${place.start}${place.column ? `:${place.column}` : ''}` : f.name.replace(/\s+\S+\s+\d+$/, '');
+  /**
+   * Identidade da função: o arquivo e a linha onde ela começa ou, sem o código, a assinatura que o debugger deu. O
+   * construtor para também nas linhas dos campos, que ficam fora dele: ali só a assinatura diz que a chamada é a mesma.
+   */
+  const identity = async (f: DapStackFrame, name: string, place: FunctionPlace | undefined): Promise<string> => {
+    const signature = f.name.replace(/\s+\S+\s+\d+$/, '');
+    const path = f.source?.path ?? '';
+    if (!constructorCall(signature)) return place ? `${name}@${baseName(path)}:${place.start}${place.column ? `:${place.column}` : ''}` : signature;
+    // No C#, o construtor static tem a mesma assinatura do outro, e roda no meio dele.
+    const line = adapter.id === 'csharp' ? (await ctx.sources?.(path).catch(() => undefined))?.[(place?.start ?? f.line) - 1] : undefined;
+    return `${/^[^=(]*\bstatic\b/.test(line ?? '') ? 'static ' : ''}${signature}@${baseName(path)}:0`;
+  };
   for (const [k, f] of user.entries()) {
     const named = functionName(f.name);
     const { name } = named;
@@ -952,7 +962,7 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
       if (shape?.kind === 'object') owner = shape.type;
     }
     const params = kind === 'anonymous' ? adapter.blockParams?.(ctx.lines, f.line) : undefined;
-    const fn = program ? baseName(f.source?.path ?? '') : kind === 'anonymous' && !place ? undefined : identity(f, name, place);
+    const fn = program ? baseName(f.source?.path ?? '') : kind === 'anonymous' && !place ? undefined : await identity(f, name, place);
     const aliases = adapter.id === 'php' || (adapter.id === 'c' && !/\.c$/i.test(f.source?.path ?? ''));
     const fixed = vars.filter((v) => (params ? params.includes(v.name) : place && isParameter(place, v.name) && !mayChange(place, v.name, aliases)) && isAtomic(adapter, listed.find((x) => x.name === v.name))).map((v) => v.name);
     const call: CallFrame = { name, line: f.line, ...(fn && fn !== name ? { fn } : {}), ...(program ? { program } : {}), ...(kind ? { kind } : {}), ...(fixed.length > 0 ? { fixed } : {}), vars };
@@ -997,7 +1007,7 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
     if (program && (name === '<module>' || k === rest.length - 1)) continue;
     below.functions++;
     if (program || kind) continue;
-    const key = identity(f, name, await placeOf(f, name));
+    const key = await identity(f, name, await placeOf(f, name));
     below.same[key] = (below.same[key] ?? 0) + 1;
   }
   return { calls: calls.reverse(), below };

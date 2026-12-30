@@ -1,6 +1,7 @@
 import { IDENT } from './names';
 import { openBrace, type Block } from './block';
 import { callChanges } from './calls';
+import { variableNames } from './declared';
 import type { HeapObject, Snapshot } from './snapshot';
 
 /*
@@ -42,19 +43,24 @@ export function notYetBound(code: string | undefined): Set<string> {
 export function keepLoopNames(snap: Snapshot, previous: Snapshot | undefined, names: readonly string[], block: Block | undefined): void {
   if (names.length === 0 || !previous || previous.file !== snap.file || !block) return;
   const inLoop = previous.line === snap.line || (previous.line >= block.from && previous.line <= block.to);
-  if (!inLoop || callChanges(previous, snap).length > 0) return;
-  const shown = new Set([...snap.arrays, ...snap.pointers, ...(snap.scalars ?? []), ...(snap.refs ?? []), ...(snap.maps ?? [])].map((v) => v.name));
-  const kept = <T extends { name: string }>(list: readonly T[] | undefined) => (list ?? []).filter((v) => names.includes(v.name) && !shown.has(v.name));
-  const [arrays, pointers, scalars, maps, refs] = [kept(previous.arrays), kept(previous.pointers), kept(previous.scalars), kept(previous.maps), kept(previous.refs)];
+  if (inLoop && callChanges(previous, snap).length === 0) keepNames(snap, previous, (name) => names.includes(name));
+}
+
+/** Traz de uma parada da mesma chamada as variáveis que o debugger deixou de mostrar e que continuam lá. */
+export function keepNames(snap: Snapshot, previous: Snapshot, alive: (name: string) => boolean): void {
+  const shown = new Set([...variableNames(snap), ...(snap.unread ?? []).map((v) => v.name)]);
+  const kept = <T extends { name: string }>(list: readonly T[] | undefined) => (list ?? []).filter((v) => alive(v.name) && !shown.has(v.name));
+  const [arrays, pointers, scalars, maps, refs, unread] = [kept(previous.arrays), kept(previous.pointers), kept(previous.scalars), kept(previous.maps), kept(previous.refs), kept(previous.unread)];
   snap.arrays.push(...arrays);
   snap.pointers.push(...pointers);
   if (scalars.length > 0) snap.scalars = [...(snap.scalars ?? []), ...scalars];
   if (maps.length > 0) snap.maps = [...(snap.maps ?? []), ...maps];
   if (refs.length > 0) snap.refs = [...(snap.refs ?? []), ...refs];
+  if (unread.length > 0) snap.unread = [...(snap.unread ?? []), ...unread];
   keepObjects(snap, previous, [...refs.map((r) => r.ref), ...arrays.flatMap((a) => a.refs ?? [])]);
 }
 
-/** Os objetos que só a variável do laço alcança também vêm. */
+/** Os objetos que só elas alcançam também vêm. */
 function keepObjects(snap: Snapshot, previous: Snapshot, roots: (string | null)[]): void {
   const before = new Map((previous.heap ?? []).map((o) => [o.id, o]));
   const have = new Set((snap.heap ?? []).map((o) => o.id));
