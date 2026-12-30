@@ -30,6 +30,7 @@ const RULES: [ErrorKind, RegExp][] = [
   ['key', /KeyError|Undefined array key ["']/],
   ['format', /NumberFormat|invalid literal for int|could not convert string|invalid value for (?:Integer|Float)|FormatException|ParseIntError|ParseFloatError/i],
   ['name', /NameError|ReferenceError|is not defined|Undefined variable/i],
+  ['arguments', /wrong number of arguments|missing (?:\d+ )?required (?:positional |keyword-only )?arguments?|takes (?:from \d+ to \d+|exactly \w+|at (?:most|least) \w+|no|\d+) (?:positional |keyword )?arguments?|expected (?:at (?:most|least) )?\d+ arguments?, got \d+|Too (?:few|many) arguments to function|ArgumentCountError/i],
   ['type', /ClassCast|TypeError|attempt to (?:compare|call|concatenate|perform arithmetic)/],
 ];
 
