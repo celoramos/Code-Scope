@@ -90,6 +90,15 @@ function codeRow(label, ref, modifier) {
   return [dt, dd];
 }
 
+// Com acento: "posição" é um nome só, não "posi" e "ção".
+const NAME = '[\\p{L}_$][\\p{L}\\p{N}_$]*';
+/** O valor entre aspas é do programa: a letra dentro de "a" não é a variável a. O apóstrofo de "doesn't" não abre nada. */
+const QUOTED = `"(?:[^"\\\\]|\\\\.)*"|(?<![\\p{L}\\p{N}])'(?:[^'\\\\]|\\\\.)*'(?![\\p{L}\\p{N}])`;
+/** A posição, com o que houver dentro: [2], ["Ana"], [Seg (1)]. */
+const INDEX = `\\[(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\][\\n]+)\\]`;
+/** O nome com o caminho todo: turma[1].nota, this.faltas["Ana"], *a, &x, (*v)[2], lista.add(...). O * de uma conta fica de fora. */
+const CODE = new RegExp(`${QUOTED}|(?:\\([*&]+(?<deep>${NAME})\\)|(?:(?<![\\p{L}\\p{N}_$)\\]*&])[*&]+)?(?<name>${NAME}))(?<path>(?:${INDEX}|(?:\\.|->)${NAME})*)(?<call>\\(\\.{3}\\))?`, 'gu');
+
 /**
  * Destaca "arr[2]" e nomes de variáveis conhecidos dentro da frase,
  * sem passar texto do debug por innerHTML.
@@ -109,11 +118,11 @@ export function highlightCode(text) {
   /** @type {(string | HTMLElement)[]} */
   const out = [];
   let last = 0;
-  // "turma[1].nota" e "inicio.proximo" viram um trecho de código só.
-  // Com acento: "posição" é um nome só, não "posi" e "ção".
-  for (const m of text.matchAll(/[\p{L}_$][\p{L}\p{N}_$]*((?:\[\d+\])+)?((?:\.[\p{L}_$][\p{L}\p{N}_$]*)+)?/gu)) {
-    const root = m[0].split(/[.[]/)[0];
-    if (!m[1] && !known.has(root)) continue;
+  for (const m of text.matchAll(CODE)) {
+    const { deep, name, path, call } = m.groups ?? {};
+    const root = deep ?? name;
+    // Com * ou & na frente, uma posição ou (...) atrás, é código mesmo que a variável seja de outra chamada.
+    if (root === undefined || !(known.has(root) || /^[*&(]/.test(m[0]) || path.includes('[') || call)) continue;
     if (m.index > last) out.push(...withTerms(text.slice(last, m.index)));
     const code = el('code', 'code');
     code.textContent = m[0];

@@ -1,4 +1,5 @@
-import { callDepth, copiesOf } from './calls';
+import { callChanges, callDepth, copiesOf, stackSize } from './calls';
+import { arrayText, mapText, nullValues } from './held';
 import type { Snapshot } from './snapshot';
 
 /**
@@ -22,47 +23,42 @@ export interface TraceRow {
   /** Função em que o passo parou; "fatorial #3" na terceira chamada empilhada dela. */
   call?: string;
   values: (string | undefined)[];
-  /** A célula mudou em relação à linha anterior. */
+  /** A célula mudou em relação à linha anterior da mesma chamada: na volta, o que quem chamou já tinha não mudou. */
   changed: boolean[];
 }
 
 /** Linhas guardadas na tabela; o painel rola, mas mil linhas pesam no navegador. */
 export const MAX_TRACE_ROWS = 200;
-/**
- * Arrays maiores que isto mostram só os primeiros itens e "…": a célula precisa caber.
- * O tamanho entre colchetes ("[9]") seria lido como um array com o 9 dentro.
- */
-const MAX_INLINE_ARRAY = 8;
+/** Entradas de um dicionário numa célula: cada uma tem a chave e o valor. */
 const MAX_INLINE_MAP = 4;
-
-/** "[1, 2, …]": os primeiros itens e reticências quando há mais. */
-const inline = (items: string[], total: number, max: number, open: string, close: string) =>
-  `${open}${items.slice(0, max).join(', ')}${total > Math.min(items.length, max) ? ', …' : ''}${close}`;
 
 /** Variáveis do passo como texto, na ordem em que o painel mostra. */
 export function traceValues(s: Snapshot): Map<string, string> {
   const out = new Map<string, string>();
   for (const p of s.pointers) out.set(p.name, String(p.value));
   for (const v of s.scalars ?? []) out.set(v.name, v.value);
-  for (const a of s.arrays) {
-    if (a.rows) continue;
-    if (a.kind === 'text') {
-      out.set(a.name, `"${a.values.map((v) => v.slice(1, -1)).join('')}"`);
-      continue;
-    }
-    out.set(a.name, inline(a.values, a.length, MAX_INLINE_ARRAY, '[', ']'));
-  }
-  for (const m of s.maps ?? []) {
-    out.set(m.name, inline(m.entries.map((e) => `${e.key}: ${e.value}`), m.length, MAX_INLINE_MAP, '{', '}'));
-  }
+  for (const a of s.arrays) if (!a.rows) out.set(a.name, arrayText(a));
+  for (const m of s.maps ?? []) out.set(m.name, mapText(m, MAX_INLINE_MAP));
   return out;
+}
+
+/**
+ * Os valores de cada passo. A que ora guarda um valor, ora null, diz null; a que só guarda objetos fica no desenho deles.
+ * A matriz também, do começo ao fim: antes de ter linhas, e depois de o free as levar, ela é um array de endereços.
+ */
+export function traceSteps(snapshots: readonly Snapshot[]): Map<string, string>[] {
+  const grids = new Set(snapshots.flatMap((s) => s.arrays.flatMap((a) => (a.rows ? [a.name] : []))));
+  const steps = snapshots.map((s) => traceValues(s.arrays.some((a) => grids.has(a.name)) ? { ...s, arrays: s.arrays.filter((a) => !grids.has(a.name)) } : s));
+  const names = new Set(steps.flatMap((values) => [...values.keys()]));
+  steps.forEach((values, i) => nullValues(snapshots[i]).forEach(([name, value]) => names.has(name) && values.set(name, value)));
+  return steps;
 }
 
 /** Tabela dos passos 1..snapshots.length; first é o número do primeiro snapshot. */
 export function traceTable(snapshots: readonly Snapshot[], first = 1, max = MAX_TRACE_ROWS): TraceTable {
   const columns: string[] = [];
   const seen = new Set<string>();
-  const perStep = snapshots.map(traceValues);
+  const perStep = traceSteps(snapshots);
   for (const values of perStep) {
     for (const name of values.keys()) {
       if (!seen.has(name)) {
@@ -72,10 +68,19 @@ export function traceTable(snapshots: readonly Snapshot[], first = 1, max = MAX_
     }
   }
 
-  // A coluna da chamada só aparece quando alguma vez houve duas funções do aluno em andamento.
-  const showCalls = snapshots.some((s) => callDepth(s) > 1);
+  // A coluna da chamada só aparece quando alguma vez houve duas funções do aluno em andamento, na mesma thread ou não.
+  const showCalls = snapshots.some((s) => callDepth(s) > 1 || s.thread !== snapshots[0].thread);
+  /** De cada thread, a última parada e os valores da última linha de cada chamada em andamento, de baixo para cima. */
+  const threads = new Map<number | undefined, { last: Snapshot; open: Map<string, string>[] }>();
   const rows: TraceRow[] = perStep.map((values, k) => {
-    const prev = perStep[k - 1];
+    const s = snapshots[k];
+    const own = threads.get(s.thread);
+    // Da chamada que saiu ou que acabou de entrar para cima, tudo é novo.
+    const open = own?.open.slice(0, Math.min(...callChanges(own.last, s).map((c) => c.depth), own.open.length)) ?? [];
+    const top = Math.max(0, stackSize(s) - 1);
+    const prev = own && (open[top] ?? new Map<string, string>());
+    open[top] = values;
+    threads.set(s.thread, { last: s, open });
     const call = showCalls ? callLabel(snapshots[k]) : undefined;
     return {
       step: first + k,

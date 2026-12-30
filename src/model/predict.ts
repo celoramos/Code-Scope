@@ -2,6 +2,7 @@ import { isLoop, runsBody, type ConditionInfo } from './condition';
 import { evalIndex } from './indexExpr';
 import { loopsAt } from './loops';
 import type { Snapshot } from './snapshot';
+import { nullValues } from './held';
 import { traceValues } from './trace';
 
 /*
@@ -70,7 +71,7 @@ export function predictionFor(s: Snapshot): Prediction | undefined {
  * variável e de cada posição de array, como texto.
  */
 export function answers(s: Snapshot): Record<string, string> {
-  const out: Record<string, string> = Object.fromEntries(traceValues(s));
+  const out: Record<string, string> = Object.fromEntries([...nullValues(s), ...traceValues(s)]);
   for (const a of s.arrays) {
     if (a.rows) continue;
     a.values.forEach((v, i) => (out[`${a.name}[${i + (a.first ?? 0)}]`] = v));

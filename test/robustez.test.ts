@@ -122,7 +122,7 @@ describe('C: struct em array', () => {
   it('a célula mostra os campos', async () => {
     const cell = (name: string, ref: number) => ({ name, value: '', type: 'struct no', variablesReference: ref });
     const snap = await collect({ 1: [{ name: 'v', value: '[2]', type: 'struct no [2]', variablesReference: 2 }], 2: [cell('[0]', 3), cell('[1]', 4)], 3: [{ name: 'v', value: '1', type: 'int', variablesReference: 0 }, { name: 'prox', value: '0x0', type: 'struct no *', variablesReference: 0 }], 4: [{ name: 'v', value: '2', type: 'int', variablesReference: 0 }] }, cAdapter);
-    assert.deepEqual(snap.arrays[0].values, ['{v: 1, prox: 0x0}', '{v: 2}']);
+    assert.deepEqual(snap.arrays[0].values, ['{v: 1, prox: null}', '{v: 2}']);
   });
 });
 
@@ -501,8 +501,8 @@ describe('Campo que guarda um array', () => {
     };
     const snap = (await collectSnapshot(session(vars), 1, javaAdapter, undefined, { userTypes: async () => new Set(['Pilha']) }))!.snapshot;
     assert.deepEqual(snap.heap?.[0].fields, [
-      { name: 'itens', value: '[1, 2]' },
-      { name: 'vazio', value: '[]' },
+      { name: 'itens', value: '[1, 2]', items: { values: ['1', '2'], length: 2 } },
+      { name: 'vazio', value: '[]', items: { values: [], length: 0 } },
     ]);
   });
 });
@@ -519,7 +519,7 @@ describe('Campo que guarda um array: casos de borda', () => {
     };
     const snap = (await collectSnapshot(session(vars), 1, pythonAdapter, undefined, { userTypes: async () => new Set(['No']) }))!.snapshot;
     const raiz = snap.heap?.find((o) => o.fields.some((f) => f.name === 'filhos' && f.value !== '[]'));
-    assert.deepEqual(raiz?.fields, [{ name: 'filhos', value: '[No]' }]);
+    assert.deepEqual(raiz?.fields, [{ name: 'filhos', value: '[No]', items: { values: ['No'], length: 1, kind: 'list' } }]);
   });
   it(`só os primeiros ${MAX_SEQUENCE_FIELDS} campos com array são lidos por passo; os outros mostram […]`, async () => {
     const n = MAX_SEQUENCE_FIELDS + 1;
@@ -543,7 +543,9 @@ describe('Campo que guarda um array: casos de borda', () => {
       3: cells,
     };
     const snap = (await collectSnapshot(session(vars), 1, csharpAdapter, undefined, { userTypes: async () => new Set(['Tabuleiro']) }))!.snapshot;
-    assert.deepEqual(snap.heap?.[0].fields, [{ name: 'casas', value: '[…]' }]);
+    const [casas] = snap.heap?.[0].fields ?? [];
+    assert.equal(casas.value, '[…]');
+    assert.deepEqual(casas.items?.rows?.map((r) => r.values), [['0', '1'], ['2', '3']]);
   });
 });
 describe('Texto curto de coleção nas chamadas de baixo', () => {
@@ -819,7 +821,7 @@ describe('Objeto de biblioteca com texto legível vira valor', () => {
   });
   const userTypes = async () => new Set(['Aluno']);
 
-  it('Java: o Optional pelo toString; Scanner sem toString continua de fora', async () => {
+  it('Java: o Optional pelo toString; o Scanner sem toString, pela classe', async () => {
     const snap = (await collectSnapshot(
       s(
         {
@@ -837,7 +839,7 @@ describe('Objeto de biblioteca com texto legível vira valor', () => {
       undefined,
       { userTypes },
     ))!.snapshot;
-    assert.deepEqual(snap.scalars, [{ name: 'melhor', value: 'Optional[Aluno[nome=Ana, nota=9.0]]' }]);
+    assert.deepEqual(snap.scalars, [{ name: 'melhor', value: 'Optional[Aluno[nome=Ana, nota=9.0]]' }, { name: 'sc', value: 'Scanner {…}' }]);
   });
 
   it('Python: Decimal e date pelo repr; range e bytes como valor; do repr padrão, o nome', async () => {

@@ -1,19 +1,22 @@
 import { checkExercise, type ExerciseView } from './annotations';
-import { callChanges, describeCalls, returnNote, type CallChange } from './calls';
-import { callerBefore } from './callerLine';
+import { callChanges, describeCalls, filterSwaps, returnNote, toldCalls, type CallChange } from './calls';
+import { callerBefore, lastHere } from './callerLine';
 import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
-import { diff, type Change } from './diff';
+import { mayGoBack } from './detour';
+import { changedCells, diff, type Change } from './diff';
 import { explain, missingNote, nothingShown, unreadNote } from './explain';
 import { explainCondition, storesNote } from './condition';
-import { explainError, explainHandled, type ErrorView } from './errors';
+import { explainError, explainFault, explainHandled, type ErrorView } from './errors';
 import { explainFlow } from './flow';
 import { ranNote } from './ran';
-import { algorithmStats, arrayFocus, rangeNote, type AlgorithmStats, type ArrayFocus } from './focus';
-import { arrayAliases, explainHeap, heapDelta, heapView, referenceNames, type HeapDelta, type HeapView } from './heap';
+import { algorithmStats, arrayFocus, countSteps, rangeNote, type AlgorithmStats, type ArrayFocus } from './focus';
+import { freedNote } from './freed';
+import { aliasNotes, arrayAliases, explainHeap, heapDelta, heapView, type HeapDelta, type HeapView } from './heap';
 import { MESSAGES, type Language } from './messages';
 import type { Step } from './history';
-import { arrowsFor, matrixAxesFor, VALUE_NAMES, type Arrow, type MatrixAxes } from './pointers';
+import { addressArrows, arrowsFor, matrixAxesFor, VALUE_NAMES, type Arrow, type MatrixAxes } from './pointers';
+import { sameThread } from './sameThread';
 import type { Comparison } from './session';
 import type { Snapshot } from './snapshot';
 import { graphNotes, graphViews, type GraphView } from './graph';
@@ -29,6 +32,7 @@ import { variableNames } from './declared';
 import { loopsAt, type LoopRounds } from './loops';
 import { answers, questionFor, type Question } from './predict';
 import { scopeNotes, shadowChanges, shadows } from './scope';
+import { isThrough } from './through';
 import { traceTable, type TraceTable } from './trace';
 
 /** Tudo que o painel precisa para desenhar um passo. */
@@ -106,8 +110,25 @@ export interface FrameOptions {
 
 export const DEFAULT_FRAME_OPTIONS: FrameOptions = { valueNames: VALUE_NAMES, beginnerMode: true, language: 'pt' };
 
+/**
+ * O quadro do passo. Se ele, ou um de antes, estiver estragado (uma sessão salva mexida à mão, um defeito do painel),
+ * vem só a linha, com o motivo em failure: a pessoa continua sabendo onde está e pode andar para os outros.
+ */
+export function frameOrLine(step: Step, options: FrameOptions): { frame: Frame; failure?: unknown } {
+  try {
+    return { frame: makeFrame(step, options) };
+  } catch (failure) {
+    const snapshot: Snapshot = { line: step.snapshot.line, file: step.snapshot.file, arrays: [], pointers: [] };
+    const frame = makeFrame({ snapshot, past: [snapshot], index: step.index, total: step.total }, options);
+    return { frame: { ...frame, explanation: options.beginnerMode ? [MESSAGES[options.language].firstStop(snapshot.line)] : [] }, failure };
+  }
+}
+
 export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTIONS): Frame {
   const { snapshot, prev, older } = step;
+  const own = sameThread(step.past);
+  // O debugger parou em outra thread: o passo anterior não é desta.
+  const elsewhere = own.length < step.past.length && step.past.at(-2)?.thread !== snapshot.thread;
   const arrows: Record<string, Arrow[]> = {};
   const axes: Record<string, MatrixAxes> = {};
   for (const arr of snapshot.arrays) {
@@ -118,38 +139,55 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
       // Pilha e fila não têm índice para o aluno: as pontas ganham etiquetas no painel.
       arrows[arr.name] = [];
     } else {
-      arrows[arr.name] = arrowsFor(arr, snapshot.pointers, options.valueNames, snapshot.indexNames);
+      arrows[arr.name] = [...arrowsFor(arr, snapshot.pointers, options.valueNames, snapshot.indexNames), ...addressArrows(arr, snapshot.scalars)];
     }
   }
-  const calls = callChanges(prev, snapshot);
+  const calls = toldCalls(callChanges(prev, snapshot));
   // Entrar ou sair de uma função troca todas as variáveis de uma vez: comparar as
   // de uma função com as de outra diria que tudo "saiu de escopo". O passo vira só
   // a chamada, e as variáveis da função nova aparecem como estão.
-  const switched = calls.length > 0;
+  const switched = calls.length > 0 || filterSwaps(prev, snapshot);
   const changes = switched ? [] : diff(prev, snapshot, older);
+  const { detour } = snapshot;
+  /** O programa não saiu do lugar: a condição e o resto da linha já foram contados. */
+  const still = detour !== undefined && detour.kind !== 'back';
   // F10 que cai num breakpoint na linha de baixo é só mais um passo.
   const jumped = Boolean(snapshot.jumped && prev && snapshot.line !== prev.line + 1);
   // Passos que o painel não leu: a linha anterior não é a que acabou de rodar.
   const skipped = prev ? (snapshot.skipped ?? 0) : 0;
-  const executed = prev && prev.file === snapshot.file && !jumped && skipped === 0 ? { line: prev.line, code: prev.code } : undefined;
-  const error = explainError(snapshot, options.language) ?? (switched ? undefined : explainHandled(prev, snapshot, options.language));
+  const executed = prev && prev.file === snapshot.file && !jumped && skipped === 0 && !detour ? { line: prev.line, code: prev.code } : undefined;
+  const { fault } = snapshot;
+  const error = explainError(snapshot, options.language) ?? (switched && !fault ? undefined : explainHandled(prev, snapshot, options.language));
+  const arrival = explainFault(prev, snapshot, error !== undefined, options.language);
+  /** A linha de antes não terminou. */
+  const broke = snapshot.exception !== undefined || (fault !== undefined && !fault.stays);
   // No gdb, a linha da chamada termina no mesmo passo em que a função.
-  const caller = switched ? callerBefore(step.past, snapshot, calls) : undefined;
+  const caller = switched && !broke ? callerBefore(own, snapshot, calls) : undefined;
   const lineChanges = caller ? diff(caller, snapshot) : changes;
   let explanation: string[] = [];
   if (options.beginnerMode && switched) {
     const line = caller && explainLine({ prev: caller, snapshot, changes: lineChanges, executed: { line: caller.line, code: caller.code }, notes: [], ran: () => '' }, options.language);
-    explanation = [...describeCalls(calls, snapshot.classes, options.language), ...(line ?? []).filter((text) => text !== '')];
+    explanation = [...describeCalls(calls, snapshot, options.language), ...arrival, ...(line ?? []).filter((text) => text !== '')];
   } else if (options.beginnerMode) {
-    const note = skipped > 0 ? [MESSAGES[options.language].skipped(skipped)] : jumped ? [MESSAGES[options.language].jumped(snapshot.line)] : [];
+    const note = [...(skipped > 0 ? [MESSAGES[options.language].skipped(skipped)] : jumped ? [MESSAGES[options.language].jumped(snapshot.line)] : []), ...arrival];
     const ran = () => {
-      if (!prev) return MESSAGES[options.language].firstStop(snapshot.line, variableNames(snapshot));
+      if (still || broke) return '';
+      if (detour) return MESSAGES[options.language].ranPart(snapshot.line);
+      if (prev?.detour?.kind === 'back' && !mayGoBack(prev, snapshot)) return MESSAGES[options.language].lineDone(prev.line);
+      if (prev?.detour) return nothingShown(snapshot, options.language);
+      if (!prev) return MESSAGES[options.language].firstStop(snapshot.line, variableNames(snapshot).filter((n) => !isThrough(n)));
       return (executed && ranNote(prev, snapshot, older, options.language)) ?? nothingShown(snapshot, options.language);
     };
-    explanation = explainLine({ prev, snapshot, changes, executed, error, notes: note, ran }, options.language);
+    const place = still ? { ...snapshot, code: undefined, condition: undefined, block: undefined } : snapshot;
+    explanation = explainLine({ prev, snapshot: place, changes, executed: broke ? undefined : executed, error, notes: note, ran }, options.language).filter((text) => text !== '');
   }
+  if (options.beginnerMode && still) explanation.push(detour.kind === 'end' ? MESSAGES[options.language].leaving : MESSAGES[options.language].detour(detour.at));
   // Na chamada e na primeira parada, a frase do passo não passa por explainLine com as notas.
-  if (options.beginnerMode && !error && (switched || !prev)) explanation.push(...[unreadNote(prev, snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
+  if (options.beginnerMode && !error && (switched ? !caller : !prev)) {
+    const here = lastHere(own);
+    explanation.push(...[here && freedNote(here, snapshot, options.language), ...aliasNotes(here, snapshot, options.language), unreadNote(here, snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
+  }
+  if (options.beginnerMode && elsewhere) explanation.unshift(MESSAGES[options.language].elsewhere);
   if (options.beginnerMode && snapshot.finished) explanation.push(MESSAGES[options.language].finished(snapshot.line));
   return {
     snapshot,
@@ -158,18 +196,18 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
     calls,
     heap: heapView(snapshot),
     focus: arrayFocus(snapshot),
-    callTree: buildCallTree(step.past),
-    prediction: questionFor(step.past),
-    loopsEnded: loopsAt(step.past).ended,
+    callTree: buildCallTree(own),
+    prediction: still ? undefined : questionFor(own),
+    loopsEnded: loopsAt(own).ended,
     conditionNotes: explainCondition(snapshot.condition, options.language),
-    answers: answers(snapshot),
+    answers: elsewhere || still ? {} : answers(snapshot),
     graphs: graphViews(snapshot),
     kinds: variableKinds(snapshot),
     output: outputView(step.past),
     enters: snapshot.finished ? undefined : snapshot.enters,
     ...(snapshot.finished ? { finished: true as const } : {}),
     shadows: shadows(snapshot),
-    stats: algorithmStats(step.past),
+    stats: algorithmStats(step.counts ?? countSteps(step.past)),
     heapDelta: switched ? { added: [], fields: {} } : heapDelta(prev, snapshot),
     arrows,
     axes,
@@ -200,12 +238,10 @@ interface Line {
 /** O que a linha que rodou mudou, o caminho que o programa tomou e o que a próxima vai testar. */
 function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: Line, language: Language): string[] {
   const heapNotes = prev
-    ? [...explainHeap(prev, snapshot, language), ...scopeNotes(prev, snapshot, language), ...numberNotes(prev, snapshot, language), ...mutationNotes(prev, snapshot, language), ...setNotes(prev, snapshot, language), ...graphNotes(prev, snapshot, language), ...priorityNotes(prev, snapshot, language)]
+    ? [freedNote(prev, snapshot, language), ...explainHeap(prev, snapshot, language, changedCells(changes)), ...scopeNotes(prev, snapshot, language), ...numberNotes(prev, snapshot, language), ...mutationNotes(prev, snapshot, language), ...setNotes(prev, snapshot, language), ...graphNotes(prev, snapshot, language), ...priorityNotes(prev, snapshot, language)].filter(isText)
     : [];
   // Dois nomes para o mesmo array: as mudanças aparecem nos dois, mas basta contar uma vez.
   const extraNames = new Set([...arrayAliases(snapshot).values()].flatMap((names) => names.slice(1)));
-  // raiz = None virando objeto (ou o contrário) é referência: quem explica é explainHeap.
-  const refNames = referenceNames(prev, snapshot);
   // A total de dentro começando (ou deixando) de existir não é a total mudando de valor.
   const shadowFlip = shadowChanges(prev, snapshot);
   // No heap, uma entrada mexe em várias posições: quem conta é priorityNotes.
@@ -214,7 +250,6 @@ function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: L
     (c) =>
       !('array' in c && extraNames.has(c.array)) &&
       !('array' in c && c.kind !== 'array-added' && heaps.has(c.array)) &&
-      !(c.kind === 'scalar' && refNames.has(c.name)) &&
       !((c.kind === 'scalar' || c.kind === 'pointer') && shadowFlip.has(c.name)),
   );
   // No erro, "nada mudou" só atrapalha: o cartão do erro é o que importa.

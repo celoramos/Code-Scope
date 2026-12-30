@@ -48,6 +48,15 @@ describe('árvore de recursão', () => {
     assert.deepEqual(tree.repeated, { 'fib(1)': 2 });
   });
 
+  it('recursão pelo forEach da biblioteca: ela não é um nó da árvore', () => {
+    const visita = (n: number): CallFrame => ({ name: 'visita', line: 5, vars: [{ name: 'n', value: String(n) }] });
+    const forEach: CallFrame = { name: 'forEach', line: 1596, library: true, vars: [] };
+    const past = [[], [visita(1)], [visita(1), visita(2)], [visita(1), forEach], [visita(1), visita(3)], [visita(1), forEach], [visita(1)], []].map((above) => step([main, ...above]));
+    const tree = buildCallTree(past);
+    assert.deepEqual(tree?.root.children.map((c) => [c.label, c.done, c.children.map((x) => x.label)]), [['visita(1)', true, ['visita(2)', 'visita(3)']]]);
+    assert.equal(tree?.root.active, true);
+  });
+
   it('recursão em linha (fatorial) não vira árvore: a pilha já basta', () => {
     const fat = (n: number): CallFrame => ({ name: 'fatorial', line: 3, vars: [{ name: 'n', value: String(n) }] });
     assert.equal(buildCallTree([step([main]), step([main, fat(3)]), step([main, fat(3), fat(2)])]), undefined);

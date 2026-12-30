@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { Declarations } from './core/collectStep';
 import { declaredClasses, declaredEnums } from './debug/adapters/adapter';
+import { typedefs } from './model/cTypes';
 
 /*
  * Classes e enums declarados nos outros arquivos do programa. Quem aprende orientação a objetos
@@ -82,6 +83,10 @@ export async function scanDeclarations(root: string, near: string, extensions: r
   }
   const classes = new Set<string>();
   const enums = new Set<string>();
+  const types = new Map<string, string>();
+  /** Numa pasta de exercícios, cada um tem o seu Lista: o nome com dois significados não diz nada. */
+  const unclear = new Set<string>();
+  const cSource = extensions.includes('.h');
   for (const file of new Set(files)) {
     try {
       const stat = await fs.stat(file);
@@ -89,11 +94,16 @@ export async function scanDeclarations(root: string, near: string, extensions: r
       const text = await fs.readFile(file, 'utf8');
       for (const c of declaredClasses(text)) classes.add(c);
       for (const e of declaredEnums(text)) enums.add(e);
+      for (const [name, type] of cSource ? typedefs(text) : []) {
+        if ((types.get(name) ?? type) !== type) unclear.add(name);
+        types.set(name, type);
+      }
     } catch {
       // Arquivo apagado no meio da busca, ou sem permissão: fica de fora.
     }
   }
-  return { classes, enums };
+  for (const name of unclear) types.delete(name);
+  return { classes, enums, ...(types.size > 0 ? { types } : {}) };
 }
 
 /** Uma busca por projeto e linguagem durante a sessão de debug; a próxima sessão busca de novo. */

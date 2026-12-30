@@ -7,8 +7,15 @@
 export type Language = 'pt' | 'en';
 
 import type { Structure } from './diff';
+import type { CallKind } from './snapshot';
 
 export type CollectionKind = 'list' | 'stack' | 'queue' | 'deque' | 'heap';
+
+/** Quem continua quando uma chamada termina, com o nome quando ele ajuda. undefined: ninguém continua de onde parou. */
+type Back = { to?: string } | undefined;
+
+/** A palavra que trata um erro em cada linguagem. */
+export type CatchWord = 'catch' | 'except' | 'rescue';
 
 export type ErrorKindName = 'index' | 'null' | 'zero' | 'key' | 'format' | 'recursion' | 'name' | 'type' | 'other';
 
@@ -17,6 +24,8 @@ export interface Messages {
   jumped(line: number): string;
   /** F10 mais rápido que a leitura: passos ficaram de fora do histórico. */
   skipped(steps: number): string;
+  /** O debugger parou em outra thread, goroutine, worker ou processo. */
+  elsewhere: string;
   /** Nível detalhado: a linha que rodou e a próxima. */
   detailLines(executed: number | undefined, next: number): string;
   /** Nível detalhado: chamadas em andamento. */
@@ -27,12 +36,16 @@ export interface Messages {
   /** Heap de prioridade: quem saiu e quem ficou na raiz (undefined se esvaziou). */
   priorityOut(array: string, value: string, root: string | undefined): string;
   /** Primeira parada: a linha que ainda vai rodar e as variáveis que já existem. */
-  firstStop(line: number, names: string[]): string;
+  /** Sem names, o painel não conseguiu ler o passo: não diz que o programa não tem variáveis. */
+  firstStop(line: number, names?: string[]): string;
   firstStep(description: string): string;
   nothingChanged: string;
   /** Variáveis que o painel não sabe desenhar. */
   unread(names: string[]): string;
   nothingChangedShown(names: string[]): string;
+  /** O painel só mostra os primeiros itens. Sem shown, não dá para dizer quantos: só uma parte. */
+  nothingChangedPart(name: string, shown?: number, of?: 'rows' | 'eachRow'): string;
+  nothingChangedObjects(shown: number): string;
   valueMissing(names: string[]): string;
   /* O que a linha fez, quando nenhuma variável mudou. */
   ranFunction(name: string): string;
@@ -45,7 +58,8 @@ export interface Messages {
   ranImportNames(names: string[], module: string): string;
   ranPass(code: string): string;
   ranTry: string;
-  ranReturn: string;
+  /** back: há quem chamou esperando por ela. */
+  ranReturn(back: boolean): string;
   ranYield: string;
   ranStrict: string;
   ranAnnotation(name: string, type: string): string;
@@ -65,7 +79,15 @@ export interface Messages {
   ranForEach(items: string | undefined, keys: boolean): string;
   /** A chamada da linha já tinha terminado num passo anterior. */
   ranRest(line: number): string;
+  /** C++: o debugger passou pelo } da função no meio de um comando. */
+  detour(line: number): string;
+  /** O comando que parou no meio terminou, e o que ele mudou já foi contado. */
+  lineDone(line: number): string;
+  /** C++: a função já acabou, e o que falta é destruir o que ela criou. */
+  leaving: string;
   ranSame(name: string, value: string): string;
+  /** Do valor só se sabe a classe: pode ser outro objeto igual. */
+  ranReceived(name: string, value: string): string;
   ranSwapSelf(place: string): string;
   ranSwapEqual(a: string, b: string, value: string): string;
 
@@ -108,6 +130,10 @@ export interface Messages {
   variableCreated(name: string, value: string | number): string;
   variableGone(name: string): string;
   variableChanged(name: string, from: string | number, to: string | number): string;
+  /** A linha escreveu por um ponteiro do C: a frase da mudança e a razão dela. */
+  throughPointer(change: string, pointer: string, place: string): string;
+  /** O free e o delete do C. still: estes ponteiros continuam com o endereço do que foi liberado. */
+  memoryFreed(pointers: string[], still: boolean): string;
   pointerForward(name: string, from: number, to: number): string;
   pointerBack(name: string, from: number, to: number): string;
   pointerRestarted(name: string): string;
@@ -147,24 +173,56 @@ export interface Messages {
   errorUndefinedFromIndex(array: string, index: number, language: string, empty: string): string;
   errorKind(kind: ErrorKindName, message: string): string;
   handledTitle(type: string): string;
-  handledJump(line: number, name: string, word: 'catch' | 'except' | 'rescue'): string;
+  /**
+   * name: a variável que guardou o erro. Um catch pode não dar nome a ele. Sem line, aqui e abaixo, o painel não viu a
+   * linha que falhou. O erro que veio de outra função traz as duas: fn, onde ele começou, e home, onde ficou.
+   */
+  handledJump(line: number | undefined, name: string | undefined, word: CatchWord, fn?: string, home?: string): string;
+  /** O erro na própria função. */
+  faultHere(line: number | undefined, inTry: boolean, fn?: string): string;
+  /** home, aqui e abaixo: a função a que o erro chegou, quando ele veio de outra. Vazio: ela não tem nome. */
+  faultCaught(word: CatchWord, home: string | undefined): string;
+  faultChecks(word: CatchWord, line: number, home: string | undefined): string;
+  /** O except da linha before não era para este erro. */
+  faultRefused(word: CatchWord, before: number): string;
+  faultChecksNext(line: number): string;
+  faultFinally(home: string | undefined): string;
+  faultWith(home: string | undefined): string;
 
   /** vars já vem como "n = 3, i = 0". */
   /** name undefined, aqui e abaixo: a função não tem nome (arrow, lambda). */
-  callEntered(name: string | undefined, vars: string): string;
+  /** who: quem espera por ela. scheduled: ninguém, porque ela tinha ficado marcada para rodar depois. */
+  callEntered(name: string | undefined, vars: string, who: 'caller' | 'nobody' | 'scheduled'): string;
   callRecursive(name: string, vars: string, copies: number): string;
   /** A recursão passou por outra função: by chamou name, que já estava na pilha. */
   callRecursiveVia(name: string, by: string, vars: string, copies: number): string;
-  callReturned(name: string | undefined, value: string | undefined, to: string | undefined): string;
+  callReturned(name: string | undefined, value: string | undefined, back: Back): string;
+  /** O painel não viu as linhas do meio: ela terminou ou só pausou. */
+  callUnsure(name: string | undefined, by: 'yield' | 'await', back: Back): string;
   /** A chamada acabou e a mesma função foi chamada de novo, no mesmo lugar (o callback do map). */
   callAgain(name: string | undefined, value: string | undefined, vars: string): string;
   /** A função pausou num yield ou num await, sem terminar. */
   callPaused(name: string | undefined, by: 'yield' | 'await'): string;
+  /** A thread dela ficou presa na linha, esperando uma tarefa acabar (.Result, .Wait()). */
+  callHeld(name: string | undefined, line: number): string;
   callSwitched(name: string | undefined, by: 'yield' | 'await', vars: string): string;
+  /** O programa passou para outra chamada da mesma função, que já tinha começado. */
+  callOther(name: string | undefined, vars: string): string;
+  /** As que esperavam, num await, pela que acabou de pausar. Muitas viram uma contagem. */
+  callsWaited(who: (string | undefined)[] | number): string;
   callResumed(name: string | undefined, vars: string): string;
   /** Muitas chamadas entraram ou saíram num passo só. */
   callsStarted(count: number, top: string | undefined, vars: string): string;
-  callsEnded(count: number): string;
+  callsEnded(count: number, back: boolean): string;
+  /** O erro tirou a chamada da pilha antes do fim dela. still: ele já tinha passado por outra. */
+  callBroken(part: string, line: number | undefined, still: boolean): string;
+  /** As que esperavam pela que o erro interrompeu. */
+  callsBrokenToo(names: (string | undefined)[]): string;
+  callsBroken(count: number, line: number | undefined, still: boolean): string;
+  /** O painel não sabe se elas terminaram antes do erro. */
+  callsMaybeBroken(who: (string | undefined)[] | number): string;
+  /** O que estava rodando, no meio de uma frase. */
+  callPart(name: string | undefined, what: CallKind | 'module' | undefined, owner: string | undefined): string;
   classBodyEntered(name: string): string;
   classBodyEnded(name: string): string;
   /** Os campos ou a parte static que a classe prepara sozinha. */
@@ -173,9 +231,16 @@ export interface Messages {
   itemsEntered: string;
   itemsEnded: string;
   moduleEntered(file: string): string;
-  moduleEnded(file: string): string;
-  /** A função parada chegou ao return e já sabe o que vai devolver. */
-  callReturning(name: string | undefined, value: string): string;
+  /** Um arquivo que ninguém importou agora: o que começou o programa, depois dos módulos dele. */
+  moduleRuns(file: string): string;
+  modulePaused(file: string): string;
+  moduleHeld(file: string, line: number): string;
+  moduleResumed(file: string): string;
+  moduleEnded(file: string, back: boolean): string;
+  /** A função parada chegou ao return e já sabe o que vai devolver. back: há quem chamou esperando por ela. */
+  callReturning(name: string | undefined, value: string, back: boolean): string;
+  /** Uma função que já tinha pausado num await chegou ao fim: o valor não volta por quem chamou. */
+  asyncEnding(name: string | undefined): string;
   /** A função acabou sem um return: o Ruby devolve o valor da última linha. */
   callEnding(name: string, value: string): string;
   /** Uma chamada inteira aconteceu dentro do passo (F10 por cima dela). */
@@ -190,8 +255,11 @@ export interface Messages {
   nodeLabel(value: string): string;
   newNodeLabel(value: string): string;
   objectCreated(type: string, name: string, value?: string): string;
+  objectHeld(type: string, name: string, value?: string): string;
   refPointsTo(name: string, label: string): string;
   refAlias(name: string, other: string): string;
+  /** A referência do C++ (Aluno &a = turma[0]): não aponta, é a mesma variável. */
+  refOtherName(name: string, other: string): string;
   refNull(name: string): string;
   fieldChanged(path: string, from: string, to: string): string;
   /** as: o valor, o objeto apontado, ou null quando nasce sem apontar para nada. */
@@ -265,6 +333,12 @@ function joinList(vs: string[], and: string, more: string): string {
   if (vs.length > 5) return `${vs.slice(0, 4).join(', ')} ${and} ${vs.length - 4} ${more}`;
   return vs.length < 2 ? vs.join('') : `${vs.slice(0, -1).join(', ')} ${and} ${vs[vs.length - 1]}`;
 }
+const ptBack = (back: Back) => (back ? ` ${back.to ? `A chamada de ${back.to}` : 'Quem chamou'} continua de onde parou.` : '');
+const enBack = (back: Back) => (back ? ` ${back.to ? `The call of ${back.to}` : 'The caller'} continues where it stopped.` : '');
+/** Aonde o erro chegou, com a palavra função: "chegou a guardar" e "o catch de tentar" parecem verbos. Vazio: a função não tem nome. */
+const ptTo = (home: string | undefined) => (home ? `à função ${home}` : 'a quem chamou');
+const ptOf = (home: string | undefined) => (home ? `da função ${home}` : 'de quem chamou');
+const enHome = (home: string | undefined) => (home ? `the function ${home}` : 'the caller');
 const ptSize = (rows: number, cols: number) => `${count(rows, 'linha', 'linhas')} e ${count(cols, 'coluna', 'colunas')}`;
 
 const ptOther: Record<Structure | 'map', string> = {
@@ -284,17 +358,24 @@ const pt: Messages = {
   jumped: (line) => `O programa correu até o breakpoint da linha ${line}. O que aparece abaixo é tudo que mudou desde a parada anterior, de uma vez.`,
   skipped: (steps) =>
     `O passo veio antes de o painel terminar de ler, e ${steps === 1 ? '1 passo ficou' : `${steps} passos ficaram`} de fora. O que aparece abaixo é tudo que mudou desde o último passo lido, de uma vez.`,
+  elsewhere: 'Este passo é de outra parte do programa, que roda ao mesmo tempo que a do passo anterior: outra thread ou outro processo.',
   detailLines: (executed, next) => (executed === undefined ? `linha ${next}` : `linha ${executed} → ${next}`),
   detailDepth: (depth) => `${depth} chamadas em andamento`,
   priorityIn: (arr, v, root) => `${v} entrou em ${arr}. Quem sai primeiro agora é ${root}, na raiz.`,
   priorityManyIn: (arr, vs, root) => `${ptList(vs)} entraram em ${arr}. Quem sai primeiro agora é ${root}, na raiz.`,
   priorityOut: (arr, v, root) => (root === undefined ? `${v} saiu de ${arr}, que ficou vazia.` : `${v} saiu de ${arr}. A nova raiz é ${root}.`),
   firstStop: (line, names) =>
-    `O programa parou antes da linha ${line}, que ainda não rodou. ${names.length === 0 ? 'Nenhuma variável foi criada até aqui.' : names.length === 1 ? `Até aqui existe a variável ${names[0]}.` : `Até aqui existem as variáveis ${ptList(names)}.`}`,
+    `O programa parou antes da linha ${line}, que ainda não rodou.${!names ? '' : names.length === 0 ? ' Nenhuma variável foi criada até aqui.' : names.length === 1 ? ` Até aqui existe a variável ${names[0]}.` : ` Até aqui existem as variáveis ${ptList(names)}.`}`,
   firstStep: (d) => `Primeiro passo: ${d}.`,
   nothingChanged: 'Nada mudou neste passo.',
   unread: (names) => `O painel ainda não sabe desenhar ${ptList(names)}. O valor está em Variáveis, no painel de execução do VS Code.`,
   nothingChangedShown: (names) => `Nada mudou no que o painel mostra. Ele ainda não sabe desenhar ${ptList(names)}.`,
+  nothingChangedPart: (name, shown, of) => {
+    const from = of === 'eachRow' ? `cada linha de ${name}` : name;
+    const [one, many] = of === 'rows' ? ['a primeira linha', `as ${shown} primeiras linhas`] : ['o primeiro item', `os ${shown} primeiros itens`];
+    return `Nada mudou no que o painel mostra: de ${from}, só ${shown === undefined ? 'aparece uma parte' : shown === 1 ? `aparece ${one}` : `aparecem ${many}`}.`;
+  },
+  nothingChangedObjects: (shown) => `Nada mudou no que o painel mostra: ele só abre os ${shown} primeiros objetos.`,
   valueMissing: (names) => `O debugger não informou o valor de ${ptList(names)} nesta linha.`,
   ranFunction: (name) => `A função ${name} foi criada. O código dela só roda quando alguém a chamar.`,
   ranClass: (name, creates) => `A classe ${name} foi criada.${creates ? ` Ela é o molde: um objeto só existe quando alguém usar ${creates}.` : ''}`,
@@ -307,7 +388,7 @@ const pt: Messages = {
   ranImportNames: (names, module) => (names.length === 1 ? `${names[0]} veio do módulo ${module} e já pode ser usado.` : `${ptList(names)} vieram do módulo ${module} e já podem ser usados.`),
   ranPass: (code) => `${code} não faz nada: ele só ocupa o lugar de um bloco que não pode ficar vazio.`,
   ranTry: 'O programa entrou no try: se uma linha dele der erro, ele pula para o except em vez de parar.',
-  ranReturn: 'O return encerra a função aqui: falta voltar para quem chamou.',
+  ranReturn: (back) => `O return encerra a função aqui${back ? ': falta voltar para quem chamou' : ''}.`,
   ranYield: 'O yield entregou um valor, e quem pediu já quis o próximo: a função continua de onde tinha pausado.',
   ranStrict: "'use strict' liga o modo estrito: o JavaScript passa a acusar erros que deixaria passar, como usar uma variável que não foi criada.",
   ranAnnotation: (name, type) => `${name}: ${type} só anota o tipo. Nenhum valor foi guardado.`,
@@ -322,7 +403,11 @@ const pt: Messages = {
   ranPart: (line) => `A linha ${line} ainda não terminou: o programa parou no meio dela.`,
   ranForEach: (items, keys) => `O laço vai pegar ${keys ? 'as chaves' : 'os itens'} ${items ? `de ${items}` : keys ? 'do objeto' : 'da lista'}, ${keys ? 'uma' : 'um'} por volta.`,
   ranRest: (line) => `A chamada já tinha voltado, e o resto da linha ${line} não mudou nada no painel.`,
+  detour: (line) => `O debugger mostra a linha ${line}, mas o programa não chegou ao fim da função: o C++ só está cuidando de valores temporários.`,
+  lineDone: (line) => `A linha ${line} terminou.`,
+  leaving: 'A função já fez tudo o que tinha para fazer: antes de sair, o C++ destrói as variáveis dela.',
   ranSame: (name, value) => `${name} recebeu ${value}, o mesmo valor que já tinha.`,
+  ranReceived: (name, value) => `${name} recebeu ${value}.`,
   ranSwapSelf: (place) => `Os dois lados são a mesma posição, ${place}: trocar uma posição com ela mesma não muda nada.`,
   ranSwapEqual: (a, b, value) => `${a} e ${b} guardam o mesmo valor, ${value}: a troca foi feita, mas não aparece.`,
 
@@ -365,6 +450,9 @@ const pt: Messages = {
   variableCreated: (name, v) => `${name} foi criada valendo ${v}.`,
   variableGone: (name) => `${name} saiu de escopo.`,
   variableChanged: (name, from, to) => `${name} mudou de ${from} para ${to}.`,
+  throughPointer: (change, pointer, place) => `${change.replace(/\.$/, '')}, porque ${pointer} é ${place}.`,
+  memoryFreed: (ps, still) =>
+    `A memória para onde ${ptList(ps)} ${ps.length > 1 ? 'apontavam' : 'apontava'} foi liberada${still ? `: ${ps.length > 1 ? 'eles ainda guardam' : `${ps[0]} ainda guarda`} o endereço, mas o que estava lá não vale mais` : ''}.`,
   pointerForward: (name, from, to) => `${name} avançou de ${from} para ${to}.`,
   pointerBack: (name, from, to) => `${name} recuou de ${from} para ${to}.`,
   pointerRestarted: (name) => `${name} voltou para 0 (o laço recomeçou).`,
@@ -418,28 +506,74 @@ const pt: Messages = {
     })[kind],
 
   handledTitle: (type) => `Erro tratado: ${type}`,
-  handledJump: (line, name, word) =>
-    `A linha ${line} deu erro, e o programa pulou direto para o ${word}: o resto do try não rodou. O erro ficou guardado em ${name}, e o programa continua.`,
-  callEntered: (name, vars) =>
-    `O programa entrou ${name ? `na função ${name}` : 'numa função sem nome'}${vars ? `, com ${vars}` : ''}. Quem chamou fica esperando ela terminar.`,
+  handledJump: (line, name, word, fn, home) =>
+    `${line === undefined ? 'Um erro fez o programa pular' : `A linha ${line}${fn ? `, na função ${fn},` : ''} deu erro, e o programa pulou`} direto para o ${word}${home ? ` ${ptOf(home)}` : ''}: o resto do try não rodou. ${name ? `O erro ficou guardado em ${name}, e o programa continua.` : 'O programa continua.'}`,
+  faultHere: (line, inTry, fn) => `${line === undefined ? 'Uma linha do try' : `A linha ${line}${fn ? `, na função ${fn},` : ''}`} deu erro${inTry ? ', e o resto do try não rodou' : ''}.`,
+  faultCaught: (word, home) => `O ${word}${home === undefined ? '' : ` ${ptOf(home)}`} vai tratar o erro: o programa continua por ele.`,
+  faultChecks: (word, line, home) =>
+    `${home === undefined ? 'Agora' : `O erro chegou ${ptTo(home)}, e agora`} o ${word} da linha ${line} confere se trata esse tipo de erro.`,
+  faultRefused: (word, before) => `O ${word} da linha ${before} não trata esse tipo de erro.`,
+  faultChecksNext: (line) => `Agora quem confere é o da linha ${line}.`,
+  faultFinally: (home) => (home === undefined ? 'O finally roda antes de o erro seguir adiante.' : `O erro chegou ${ptTo(home)}: o finally roda antes de ele seguir adiante.`),
+  faultWith: (home) =>
+    home === undefined ? 'O with fecha o que abriu antes de o erro seguir adiante.' : `O erro chegou ${ptTo(home)}: o with fecha o que abriu antes de ele seguir adiante.`,
+  callEntered: (name, vars, who) =>
+    `O programa entrou ${name ? `na função ${name}` : 'numa função sem nome'}${vars ? `, com ${vars}` : ''}.${
+      { caller: ' Quem chamou fica esperando ela terminar.', nobody: '', scheduled: ' Ela tinha ficado marcada para rodar depois, e a vez dela chegou agora.' }[who]
+    }`,
   callRecursive: (name, vars, copies) =>
     `${name} chamou ${name} de novo (recursão)${vars ? `, agora com ${vars}` : ''}. Há ${copies} chamadas de ${name} na pilha, cada uma com as próprias variáveis.`,
   callRecursiveVia: (name, by, vars, copies) =>
     `${by} chamou ${name}, que já estava na pilha (recursão)${vars ? `, agora com ${vars}` : ''}. Há ${copies} chamadas de ${name} na pilha, cada uma com as próprias variáveis.`,
-  callReturned: (name, value, to) =>
-    `${name ?? 'A função sem nome'} terminou${value !== undefined ? ` e devolveu ${value}` : ''}. ${to ? `A chamada de ${to}` : 'Quem chamou'} continua de onde parou.`,
+  callReturned: (name, value, back) => `${name ?? 'A função sem nome'} terminou${value !== undefined ? ` e devolveu ${value}` : ''}.${ptBack(back)}`,
+  callUnsure: (name, by, back) => `${name ?? 'A função sem nome'} terminou ou pausou num ${by}.${ptBack(back)}`,
   callAgain: (name, value, vars) =>
     `${name ?? 'A função sem nome'} terminou${value !== undefined ? ` e devolveu ${value}` : ''}. O programa entrou nela de novo${vars ? `, agora com ${vars}` : ''}.`,
   callPaused: (name, by) =>
     by === 'yield'
       ? `${name ?? 'A função sem nome'} entregou um valor com yield e pausou: ela continua dali quando pedirem o próximo.`
       : `${name ?? 'A função sem nome'} chegou a um await e pausou: ela continua dali quando a espera acabar, e enquanto isso o resto do programa anda.`,
+  callHeld: (name, line) => `${name ?? 'A função sem nome'} ficou esperando a tarefa terminar, parada na linha ${line}.`,
   callSwitched: (name, by, vars) =>
     `${name ?? 'A função sem nome'} ${by === 'yield' ? 'entregou um valor com yield' : 'chegou a um await'} e pausou. Agora anda outra chamada ${name ? `de ${name}` : 'dela'}${vars ? `, com ${vars}` : ''}.`,
+  callOther: (name, vars) => `Agora anda outra chamada ${name ? `de ${name}` : 'da função sem nome'}${vars ? `, com ${vars}` : ''}.`,
+  callsWaited: (who) => {
+    if (typeof who === 'number') return `${who} chamadas esperavam por ela num await e pausaram junto.`;
+    const names = who.map((n, k) => n ?? `${k === 0 ? 'A' : 'a'} função sem nome`);
+    return names.length === 1 ? `${names[0]} esperava por ela num await e pausou junto.` : `${ptList(names)} esperavam por ela num await e pausaram junto.`;
+  },
   callResumed: (name, vars) => `${name ?? 'A função sem nome'} voltou a rodar de onde tinha pausado${vars ? `, com ${vars}` : ''}.`,
   callsStarted: (count, top, vars) =>
     `${count} chamadas começaram desde a última parada. A que está rodando é ${top ?? 'uma função sem nome'}${vars ? `, com ${vars}` : ''}.`,
-  callsEnded: (count) => `${count} chamadas terminaram de uma vez. Quem chamou continua de onde parou.`,
+  callsEnded: (count, back) => `${count} chamadas terminaram de uma vez.${ptBack(back ? {} : undefined)}`,
+  callBroken: (part, line, still) =>
+    still
+      ? `O erro${line === undefined ? '' : ` da linha ${line}`} interrompeu também ${part}.`
+      : `${line === undefined ? 'Um erro' : `A linha ${line} deu erro e`} interrompeu ${part} antes do fim.`,
+  callsBrokenToo: (names) => {
+    const who = names.map((n, k) => n ?? `${k === 0 ? 'A' : 'a'} função sem nome`);
+    return who.length === 1 ? `${who[0]} esperava por ela e foi interrompida junto.` : `${ptList(who)} esperavam por ela e foram interrompidas junto.`;
+  },
+  callsBroken: (count, line, still) =>
+    still
+      ? `O erro${line === undefined ? '' : ` da linha ${line}`} interrompeu mais ${count} chamadas.`
+      : `${line === undefined ? 'Um erro' : `A linha ${line} deu erro e`} interrompeu ${count} chamadas antes do fim.`,
+  callsMaybeBroken: (who) => {
+    const names = typeof who === 'number' ? [count(who, 'chamada', 'chamadas')] : who.map((n, k) => n ?? `${k === 0 ? 'A' : 'a'} função sem nome`);
+    return (typeof who === 'number' ? who : names.length) === 1 ? `${names[0]} terminou ou foi interrompida pelo erro.` : `${ptList(names)} terminaram ou foram interrompidas pelo erro.`;
+  },
+  callPart: (name, what, owner) =>
+    what === 'module'
+      ? `o arquivo ${name}`
+      : what === 'class'
+        ? `a montagem da classe ${name}`
+        : what === 'fields'
+          ? `a criação dos campos ${owner ? `de ${owner}` : 'do objeto'}`
+          : what === 'statics'
+            ? `a preparação da parte static ${owner ? `de ${owner}` : 'da classe'}`
+            : what === 'items'
+              ? 'a geração dos itens'
+              : `a função ${name ?? 'sem nome'}`,
   classBodyEntered: (name) =>
     `O programa está montando a classe ${name}: as linhas soltas dela rodam agora, e o código de cada método só roda quando ele for chamado.`,
   classBodyEnded: (name) => `A classe ${name} ficou pronta.`,
@@ -452,8 +586,13 @@ const pt: Messages = {
   itemsEntered: 'O programa vai gerar os itens desta linha, um de cada vez.',
   itemsEnded: 'Acabou a geração dos itens. A linha continua de onde parou.',
   moduleEntered: (file) => `O programa começou a rodar o arquivo ${file}, que foi importado.`,
-  moduleEnded: (file) => `O arquivo ${file} terminou de rodar. Quem importou continua de onde parou.`,
-  callReturning: (name, value) => `${name ?? 'A função sem nome'} chegou ao return: vai devolver ${value} para quem chamou.`,
+  moduleRuns: (file) => `Agora roda o arquivo ${file}.`,
+  modulePaused: (file) => `O arquivo ${file} chegou a um await e pausou: ele continua dali quando a espera acabar, e enquanto isso o resto do programa anda.`,
+  moduleHeld: (file, line) => `O arquivo ${file} ficou esperando a tarefa terminar, parado na linha ${line}.`,
+  moduleResumed: (file) => `O arquivo ${file} voltou a rodar de onde tinha pausado.`,
+  moduleEnded: (file, back) => `O arquivo ${file} terminou de rodar.${back ? ' Quem importou continua de onde parou.' : ''}`,
+  callReturning: (name, value, back) => `${name ?? 'A função sem nome'} chegou ao return: vai devolver ${value}${back ? ' para quem chamou' : ''}.`,
+  asyncEnding: (name) => `${name ?? 'A função sem nome'} chegou ao fim. Quem estiver esperando por ela num await já pode continuar.`,
   callEnding: (name, value) => `${name} chegou ao fim. Sem um return, o Ruby devolve o valor da última linha que rodou: ${value}.`,
   callGaveBack: (name, value) => `A chamada de ${name} rodou inteira neste passo e devolveu ${value}.`,
   callPolymorphic: (method, owner, base) =>
@@ -467,9 +606,11 @@ const pt: Messages = {
   newNodeLabel: (value) => `um nó novo (${value})`,
   objectCreated: (type, name, value) =>
     `Um objeto ${type} novo foi criado${value !== undefined ? ` (${value})` : ''}, e ${name} aponta para ele.`,
+  objectHeld: (type, name, value) => `Um objeto ${type} novo foi criado${value !== undefined ? ` (${value})` : ''}, e mora na própria variável ${name}.`,
   refPointsTo: (name, label) => `${name} agora aponta para ${label}.`,
   refAlias: (name, other) =>
     `${name} aponta para o mesmo objeto que ${other}: não é uma cópia. Mudar o objeto por um muda para o outro.`,
+  refOtherName: (name, other) => `${name} é outro nome de ${other}: não é uma cópia. O que muda em um muda no outro.`,
   refNull: (name) => `${name} agora não aponta para nenhum objeto.`,
   fieldChanged: (path, from, to) => `${path} mudou de ${from} para ${to}.`,
   fieldCreated: (path, as) => `O campo ${path} foi criado ${as === null ? 'sem apontar para nada' : 'label' in as ? `e aponta para ${as.label}` : `valendo ${as.value}`}.`,
@@ -551,17 +692,24 @@ const en: Messages = {
   jumped: (line) => `The program ran until the breakpoint on line ${line}. What follows is everything that changed since the last stop, all at once.`,
   skipped: (steps) =>
     `The step came before the panel finished reading, so ${steps === 1 ? '1 step was' : `${steps} steps were`} left out. What follows is everything that changed since the last step it read, all at once.`,
+  elsewhere: 'This step belongs to another part of the program, which runs at the same time as the one in the previous step: another thread or another process.',
   detailLines: (executed, next) => (executed === undefined ? `line ${next}` : `line ${executed} → ${next}`),
   detailDepth: (depth) => `${depth} calls running`,
   priorityIn: (arr, v, root) => `${v} entered ${arr}. The next one out is now ${root}, at the root.`,
   priorityManyIn: (arr, vs, root) => `${enList(vs)} entered ${arr}. The next one out is now ${root}, at the root.`,
   priorityOut: (arr, v, root) => (root === undefined ? `${v} left ${arr}, which is now empty.` : `${v} left ${arr}. The new root is ${root}.`),
   firstStop: (line, names) =>
-    `The program stopped before line ${line}, which has not run yet. ${names.length === 0 ? 'No variable has been created so far.' : names.length === 1 ? `So far there is one variable: ${names[0]}.` : `So far these variables exist: ${enList(names)}.`}`,
+    `The program stopped before line ${line}, which has not run yet.${!names ? '' : names.length === 0 ? ' No variable has been created so far.' : names.length === 1 ? ` So far there is one variable: ${names[0]}.` : ` So far these variables exist: ${enList(names)}.`}`,
   firstStep: (d) => `First step: ${d}.`,
   nothingChanged: 'Nothing changed in this step.',
   unread: (names) => `The panel cannot draw ${enList(names)} yet. The value is under Variables, in the Run view of VS Code.`,
   nothingChangedShown: (names) => `Nothing changed in what the panel shows. It cannot draw ${enList(names)} yet.`,
+  nothingChangedPart: (name, shown, of) => {
+    const from = of === 'eachRow' ? `each row of ${name}` : name;
+    const [one, many] = of === 'rows' ? ['row', 'rows'] : ['item', 'items'];
+    return `Nothing changed in what the panel shows: only ${shown === undefined ? `part of ${from} appears` : shown === 1 ? `the first ${one} of ${from} appears` : `the first ${shown} ${many} of ${from} appear`}.`;
+  },
+  nothingChangedObjects: (shown) => `Nothing changed in what the panel shows: it only opens the first ${shown} objects.`,
   valueMissing: (names) => `The debugger did not give the value of ${enList(names)} on this line.`,
   ranFunction: (name) => `The function ${name} was created. Its code only runs when someone calls it.`,
   ranClass: (name, creates) => `The class ${name} was created.${creates ? ` It is the mold: an object only exists when someone uses ${creates}.` : ''}`,
@@ -574,7 +722,7 @@ const en: Messages = {
   ranImportNames: (names, module) => `${enList(names)} came from the module ${module} and can be used now.`,
   ranPass: (code) => `${code} does nothing: it only fills a block that cannot be empty.`,
   ranTry: 'The program entered the try: if one of its lines raises an error, it jumps to the except instead of stopping.',
-  ranReturn: 'The return ends the function here: next it goes back to the caller.',
+  ranReturn: (back) => `The return ends the function here${back ? ': next it goes back to the caller' : ''}.`,
   ranYield: 'The yield handed over a value, and the next one was already requested: the function continues from where it had paused.',
   ranStrict: "'use strict' turns on strict mode: JavaScript now reports errors it would let pass, such as using a variable that was never created.",
   ranAnnotation: (name, type) => `${name}: ${type} only notes the type. No value was stored.`,
@@ -589,7 +737,11 @@ const en: Messages = {
   ranPart: (line) => `Line ${line} is not finished yet: the program stopped in the middle of it.`,
   ranForEach: (items, keys) => `The loop will take the ${keys ? 'keys' : 'items'} of ${items ?? (keys ? 'the object' : 'the list')}, one per iteration.`,
   ranRest: (line) => `The call had already returned, and the rest of line ${line} changed nothing in the panel.`,
+  detour: (line) => `The debugger shows line ${line}, but the program has not reached the end of the function: C++ is only taking care of temporary values.`,
+  lineDone: (line) => `Line ${line} finished.`,
+  leaving: 'The function has done everything it had to do: before leaving, C++ destroys its variables.',
   ranSame: (name, value) => `${name} received ${value}, the same value it already had.`,
+  ranReceived: (name, value) => `${name} received ${value}.`,
   ranSwapSelf: (place) => `Both sides are the same position, ${place}: swapping a position with itself changes nothing.`,
   ranSwapEqual: (a, b, value) => `${a} and ${b} hold the same value, ${value}: the swap was made, but it does not show.`,
 
@@ -630,6 +782,9 @@ const en: Messages = {
   variableCreated: (name, v) => `${name} was created with the value ${v}.`,
   variableGone: (name) => `${name} went out of scope.`,
   variableChanged: (name, from, to) => `${name} changed from ${from} to ${to}.`,
+  throughPointer: (change, pointer, place) => `${change.replace(/\.$/, '')}, because ${pointer} is ${place}.`,
+  memoryFreed: (ps, still) =>
+    `The memory ${enList(ps)} pointed to was freed${still ? `: ${ps.length > 1 ? 'they still hold' : `${ps[0]} still holds`} the address, but what was there can't be used any more` : ''}.`,
   pointerForward: (name, from, to) => `${name} moved forward from ${from} to ${to}.`,
   pointerBack: (name, from, to) => `${name} moved back from ${from} to ${to}.`,
   pointerRestarted: (name) => `${name} went back to 0 (the loop started over).`,
@@ -682,28 +837,76 @@ const en: Messages = {
     })[kind],
 
   handledTitle: (type) => `Handled error: ${type}`,
-  handledJump: (line, name, word) =>
-    `Line ${line} raised an error, and the program jumped straight to the ${word}: the rest of the try did not run. The error is stored in ${name}, and the program goes on.`,
-  callEntered: (name, vars) =>
-    `The program entered ${name ? `the function ${name}` : 'an unnamed function'}${vars ? `, with ${vars}` : ''}. The caller waits for it to finish.`,
+  handledJump: (line, name, word, fn, home) =>
+    `${line === undefined ? 'An error made the program jump' : `Line ${line}${fn ? `, in the function ${fn},` : ''} raised an error, and the program jumped`} straight to the ${word}${home ? ` of ${enHome(home)}` : ''}: the rest of the try did not run. ${name ? `The error is stored in ${name}, and the program goes on.` : 'The program goes on.'}`,
+  faultHere: (line, inTry, fn) => `${line === undefined ? 'A line of the try' : `Line ${line}${fn ? `, in the function ${fn},` : ''}`} raised an error${inTry ? ', and the rest of the try did not run' : ''}.`,
+  faultCaught: (word, home) => `The ${word}${home === undefined ? '' : ` of ${enHome(home)}`} will handle the error: the program goes on from there.`,
+  faultChecks: (word, line, home) =>
+    `${home === undefined ? 'Now' : `The error reached ${enHome(home)}, and now`} the ${word} on line ${line} checks whether it handles this kind of error.`,
+  faultRefused: (word, before) => `The ${word} on line ${before} does not handle this kind of error.`,
+  faultChecksNext: (line) => `Now the one on line ${line} checks.`,
+  faultFinally: (home) => (home === undefined ? 'The finally runs before the error moves on.' : `The error reached ${enHome(home)}: the finally runs before it moves on.`),
+  faultWith: (home) =>
+    home === undefined ? 'The with closes what it opened before the error moves on.' : `The error reached ${enHome(home)}: the with closes what it opened before it moves on.`,
+  callEntered: (name, vars, who) =>
+    `The program entered ${name ? `the function ${name}` : 'an unnamed function'}${vars ? `, with ${vars}` : ''}.${
+      { caller: ' The caller waits for it to finish.', nobody: '', scheduled: ' It had been scheduled to run later, and its turn has come.' }[who]
+    }`,
   callRecursive: (name, vars, copies) =>
     `${name} called ${name} again (recursion)${vars ? `, now with ${vars}` : ''}. There are ${copies} calls of ${name} on the stack, each with its own variables.`,
   callRecursiveVia: (name, by, vars, copies) =>
     `${by} called ${name}, which was already on the stack (recursion)${vars ? `, now with ${vars}` : ''}. There are ${copies} calls of ${name} on the stack, each with its own variables.`,
-  callReturned: (name, value, to) =>
-    `${name ?? 'The unnamed function'} finished${value !== undefined ? ` and returned ${value}` : ''}. ${to ? `The call of ${to}` : 'The caller'} continues where it stopped.`,
+  callReturned: (name, value, back) => `${name ?? 'The unnamed function'} finished${value !== undefined ? ` and returned ${value}` : ''}.${enBack(back)}`,
+  callUnsure: (name, by, back) => `${name ?? 'The unnamed function'} finished or paused at ${by === 'yield' ? 'a' : 'an'} ${by}.${enBack(back)}`,
   callAgain: (name, value, vars) =>
     `${name ?? 'The unnamed function'} finished${value !== undefined ? ` and returned ${value}` : ''}. The program entered it again${vars ? `, now with ${vars}` : ''}.`,
   callPaused: (name, by) =>
     by === 'yield'
       ? `${name ?? 'The unnamed function'} handed over a value with yield and paused: it continues from there when the next one is requested.`
       : `${name ?? 'The unnamed function'} reached an await and paused: it continues from there when the wait is over, and meanwhile the rest of the program runs.`,
+  callHeld: (name, line) => `${name ?? 'The unnamed function'} is waiting for the task to finish, stopped at line ${line}.`,
   callSwitched: (name, by, vars) =>
     `${name ?? 'The unnamed function'} ${by === 'yield' ? 'handed over a value with yield' : 'reached an await'} and paused. Now another call of ${name ?? 'it'} is running${vars ? `, with ${vars}` : ''}.`,
+  callOther: (name, vars) => `Now another call of ${name ?? 'the unnamed function'} is running${vars ? `, with ${vars}` : ''}.`,
+  callsWaited: (who) => {
+    if (typeof who === 'number') return `${who} calls were waiting for it in an await and paused too.`;
+    const names = who.map((n, k) => n ?? `${k === 0 ? 'The' : 'the'} unnamed function`);
+    return `${enList(names)} ${names.length === 1 ? 'was' : 'were'} waiting for it in an await and paused too.`;
+  },
   callResumed: (name, vars) => `${name ?? 'The unnamed function'} is running again from where it had paused${vars ? `, with ${vars}` : ''}.`,
   callsStarted: (count, top, vars) =>
     `${count} calls started since the last stop. The one running is ${top ?? 'an unnamed function'}${vars ? `, with ${vars}` : ''}.`,
-  callsEnded: (count) => `${count} calls finished at once. The caller continues where it stopped.`,
+  callsEnded: (count, back) => `${count} calls finished at once.${enBack(back ? {} : undefined)}`,
+  callBroken: (part, line, still) =>
+    still
+      ? `The error${line === undefined ? '' : ` from line ${line}`} also interrupted ${part}.`
+      : `${line === undefined ? 'An error' : `Line ${line} raised an error and`} interrupted ${part} before its end.`,
+  callsBrokenToo: (names) => {
+    const who = names.map((n, k) => n ?? `${k === 0 ? 'The' : 'the'} unnamed function`);
+    return `${enList(who)} ${who.length === 1 ? 'was waiting for it and was' : 'were waiting for it and were'} interrupted too.`;
+  },
+  callsBroken: (count, line, still) =>
+    still
+      ? `The error${line === undefined ? '' : ` from line ${line}`} interrupted ${count} more calls.`
+      : `${line === undefined ? 'An error' : `Line ${line} raised an error and`} interrupted ${count} calls before their end.`,
+  callsMaybeBroken: (who) => {
+    const names = typeof who === 'number' ? [count(who, 'call', 'calls')] : who.map((n, k) => n ?? `${k === 0 ? 'The' : 'the'} unnamed function`);
+    return `${enList(names)} finished or ${(typeof who === 'number' ? who : names.length) === 1 ? 'was' : 'were'} interrupted by the error.`;
+  },
+  callPart: (name, what, owner) =>
+    what === 'module'
+      ? `the file ${name}`
+      : what === 'class'
+        ? `the building of the class ${name}`
+        : what === 'fields'
+          ? `the creation of the fields of ${owner ?? 'the object'}`
+          : what === 'statics'
+            ? `the preparation of the static part of ${owner ?? 'the class'}`
+            : what === 'items'
+              ? 'the generation of the items'
+              : name
+                ? `the function ${name}`
+                : 'the unnamed function',
   classBodyEntered: (name) =>
     `The program is building the class ${name}: its loose lines run now, and the code of each method only runs when it is called.`,
   classBodyEnded: (name) => `The class ${name} is ready.`,
@@ -715,8 +918,13 @@ const en: Messages = {
   itemsEntered: 'The program will generate the items of this line, one at a time.',
   itemsEnded: 'The items are all generated. The line continues where it stopped.',
   moduleEntered: (file) => `The program started running the file ${file}, which was imported.`,
-  moduleEnded: (file) => `The file ${file} finished running. Whoever imported it continues where it stopped.`,
-  callReturning: (name, value) => `${name ?? 'The unnamed function'} reached the return: it will give ${value} back to the caller.`,
+  moduleRuns: (file) => `Now the file ${file} runs.`,
+  modulePaused: (file) => `The file ${file} reached an await and paused: it continues from there when the wait is over, and meanwhile the rest of the program runs.`,
+  moduleHeld: (file, line) => `The file ${file} is waiting for the task to finish, stopped at line ${line}.`,
+  moduleResumed: (file) => `The file ${file} is running again from where it had paused.`,
+  moduleEnded: (file, back) => `The file ${file} finished running.${back ? ' Whoever imported it continues where it stopped.' : ''}`,
+  callReturning: (name, value, back) => `${name ?? 'The unnamed function'} reached the return: it will give ${value} back${back ? ' to the caller' : ''}.`,
+  asyncEnding: (name) => `${name ?? 'The unnamed function'} reached its end. Whoever is waiting for it in an await can now continue.`,
   callEnding: (name, value) => `${name} reached its end. Without a return, Ruby gives back the value of the last line that ran: ${value}.`,
   callGaveBack: (name, value) => `The call of ${name} ran entirely in this step and returned ${value}.`,
   callPolymorphic: (method, owner, base) =>
@@ -730,9 +938,11 @@ const en: Messages = {
   newNodeLabel: (value) => `a new node (${value})`,
   objectCreated: (type, name, value) =>
     `A new ${type} object was created${value !== undefined ? ` (${value})` : ''}, and ${name} points to it.`,
+  objectHeld: (type, name, value) => `A new ${type} object was created${value !== undefined ? ` (${value})` : ''}, and it lives in the variable ${name} itself.`,
   refPointsTo: (name, label) => `${name} now points to ${label}.`,
   refAlias: (name, other) =>
     `${name} points to the same object as ${other}: it is not a copy. Changing the object through one changes it for the other.`,
+  refOtherName: (name, other) => `${name} is another name for ${other}: it is not a copy. What changes in one changes in the other.`,
   refNull: (name) => `${name} no longer points to any object.`,
   fieldChanged: (path, from, to) => `${path} changed from ${from} to ${to}.`,
   fieldCreated: (path, as) => `The field ${path} was created ${as === null ? 'pointing to nothing' : 'label' in as ? `and points to ${as.label}` : `with the value ${as.value}`}.`,

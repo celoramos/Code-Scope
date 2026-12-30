@@ -126,7 +126,7 @@ describe('o caminho que o programa tomou', () => {
     const js = 'do {\n  i++;\n} while (i < 3);\nfim();\n';
     assert.deepEqual(await phrases('/a.js', js, [3, 2], () => 'true'), ['A condição do laço na linha 3 é verdadeira: o programa entra no corpo do laço.']);
     assert.deepEqual(await phrases('/a.js', js, [3, 4], () => 'false'), ['A condição do laço na linha 3 ficou falsa: o laço terminou.']);
-    assert.deepEqual(blockOf(lines('do\n{\n  i++;\n}\nwhile (i < 3);\n'), 5, 'c'), { from: 3, to: 4, tail: true });
+    assert.deepEqual(blockOf(lines('do\n{\n  i++;\n}\nwhile (i < 3);\n'), 5, 'c'), { from: 2, to: 4, tail: true });
     // Um while comum depois de um bloco não é o fim de um do.
     assert.equal(blockOf(lines('if (a) {\n  x();\n}\nwhile (i < 3) {\n  y();\n}\n'), 4, 'c')?.tail, undefined);
   });

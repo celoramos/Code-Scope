@@ -106,6 +106,92 @@ describe('condições', () => {
     assert.equal(substitute('j < grade[0].size()', grade), '0 < 3');
   });
 
+  describe('o caminho até um campo ou uma posição vira o valor que está no fim dele', () => {
+    const turma = (file: string): Snapshot => ({
+      file,
+      line: 1,
+      arrays: [
+        { name: 'alunos', values: ['Aluno (Ana)', 'Aluno (Bia)', 'null'], length: 3, refs: ['@1', '@2', null] },
+        { name: 'notas', values: ['100', '200', '300'], length: 3 },
+        {
+          name: 'grade',
+          values: ['[1, 2, 3]', '[4, 5]'],
+          length: 2,
+          rows: [
+            { name: 'grade[0]', values: ['1', '2', '3'], length: 3 },
+            { name: 'grade[1]', values: ['4', '5'], length: 2 },
+          ],
+        },
+      ],
+      pointers: [
+        { name: 'i', value: 1 },
+        { name: 'j', value: 0 },
+      ],
+      scalars: [
+        { name: 'maior', value: '7.5' },
+        { name: 'nome', value: '"Bia"' },
+      ],
+      heap: [
+        { id: '@1', type: 'Aluno', fields: [{ name: 'nome', value: '"Ana"' }, { name: 'nota', value: '7.5' }, { name: 'notas', value: '[1, 2, 3]' }] },
+        { id: '@2', type: 'Aluno', fields: [{ name: 'nome', value: '"Bia"' }, { name: 'nota', value: '9.0' }, { name: 'notas', value: '[4, 5, 6, …]' }, { name: 'dupla', value: 'Aluno', ref: '@1' }] },
+      ],
+      refs: [
+        { name: 'c', ref: '@1' },
+        { name: 'this', ref: '@2' },
+        { name: 'self', ref: '@2' },
+      ],
+    });
+    const values = (file: string, part: string) => substitute(part, turma(file));
+
+    it('o campo do objeto que está numa posição', () => {
+      assert.equal(values('A.java', 'alunos[i].nota > maior'), '9.0 > 7.5');
+      assert.equal(values('a.py', 'alunos[i].nota > alunos[i - 1].nota'), '9.0 > 7.5');
+      assert.equal(values('a.cpp', 'alunos[i]->nota > maior'), '9.0 > 7.5');
+      assert.equal(values('a.js', 'alunos[i]?.dupla.nome === nome'), '"Ana" === "Bia"');
+      assert.equal(values('A.cs', 'alunos[2] != null && alunos[2].nota > maior'), 'null != null && null.nota > 7.5');
+    });
+
+    it('o método chama pelo nome de quem está na posição, e o do texto, pelo texto', () => {
+      assert.equal(values('A.java', 'alunos[i].getNota() > maior'), 'Aluno (Bia).getNota() > 7.5');
+      assert.equal(values('A.java', 'alunos[i].nota() > maior'), 'Aluno (Bia).nota() > 7.5');
+      assert.equal(values('A.java', 'alunos[i].nome.equals("Bia")'), '"Bia".equals("Bia")');
+    });
+
+    it('a posição da matriz', () => {
+      assert.equal(values('A.java', 'grade[i][j] > maior'), '4 > 7.5');
+      assert.equal(values('a.py', 'grade[i][j] == grade[j][i]'), '4 == 2');
+    });
+
+    it('a posição do array que mora no objeto, mesmo com uma variável de mesmo nome', () => {
+      assert.equal(values('A.java', 'c.notas[i] > maior'), '2 > 7.5');
+      assert.equal(values('A.java', 'this.notas[j] > notas[j]'), '4 > 100');
+      assert.equal(values('a.rb', '@notas[j] > maior'), '4 > 7.5');
+      // O que o painel não leu fica como está escrito.
+      assert.equal(values('A.java', 'this.notas[i + 2] > maior'), 'this.notas[1 + 2] > 7.5');
+      assert.equal(values('A.java', 'outro.notas[i] > maior'), 'outro.notas[1] > 7.5');
+      assert.equal(values('A.java', 'i < outro.notas.length'), '1 < outro.notas.length');
+      assert.equal(values('A.java', 'i < c.notas.length'), '1 < 3');
+      assert.equal(values('A.java', 'i < this.notas.length'), '1 < [4, 5, 6, …].length');
+    });
+
+    it('a letra de um texto', () => {
+      assert.equal(values('a.py', "nome[i] == 'i'"), "'i' == 'i'");
+      assert.equal(values('a.c', "alunos[i].nome[3] == 0"), "'\\0' == 0");
+    });
+
+    it('o campo privado do JavaScript e a função com nome de variável', () => {
+      const s = turma('a.js');
+      s.heap?.[1].fields.push({ name: '#saldo', value: '30' });
+      s.scalars?.push({ name: 'saldo', value: '2.5' });
+      assert.equal(substitute('this.#saldo > saldo', s), '30 > 2.5');
+      assert.equal(substitute('saldo(j) > saldo', s), 'saldo(0) > 2.5');
+    });
+
+    it('o que está entre aspas não é código', () => {
+      assert.equal(values('A.java', 'nome.equals("notas[0]")'), '"Bia".equals("notas[0]")');
+    });
+  });
+
   it('nome dentro de texto entre aspas continua como está', () => {
     const s: Snapshot = { file: 'a.js', line: 1, arrays: [], pointers: [], scalars: [{ name: 'nome', value: '"ana"' }] };
     assert.equal(substitute('nome == "nome"', s), '"ana" == "nome"');

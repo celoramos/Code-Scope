@@ -18,6 +18,9 @@ import { ProgramPhase } from './programPhase';
 
 export type StepKind = 'over' | 'into';
 
+/** Uma leitura comum leva milésimos de segundo; uma coleção enorme numa máquina lenta, alguns segundos. */
+const SLOW_MS = 10_000;
+
 export interface ProgramHost {
   readonly history: History;
   /** Há uma sessão de debug aberta. */
@@ -49,6 +52,9 @@ export class ProgramPanel {
   private readonly input: InputWatch;
   /** A parada chegou, e as variáveis ainda estão sendo lidas. */
   private reading = false;
+  /** Está demorando: o painel avisa, em vez de parecer travado. */
+  private slow = false;
+  private cancelSlow?: () => void;
   /** O erro que não deixou o programa começar, para o painel reaberto. */
   private broken?: () => BrokenView;
   /** Os arquivos que podem perguntar alguma coisa, para saber se a pergunta aberta é um input. */
@@ -70,13 +76,13 @@ export class ProgramPanel {
     this.phase.reset();
     this.input.stopped();
     this.asks.clear();
-    this.reading = false;
+    this.setReading(false);
     this.sendControls();
   }
 
   sessionEnded() {
     this.starting = false;
-    this.reading = false;
+    this.setReading(false);
     this.input.stopped();
     const last = this.host.history.last();
     if (this.phase.finished && last && !last.exception && !last.finished) {
@@ -90,7 +96,7 @@ export class ProgramPanel {
 
   /** A parada chegou; as variáveis ainda vão ser lidas. */
   stopped() {
-    this.reading = true;
+    this.setReading(true);
     this.everStopped = true;
     if (this.input.asking && this.output.question) this.output.add('stdout', '\n');
     this.input.stopped();
@@ -99,15 +105,28 @@ export class ProgramPanel {
   /** O passo vai para o histórico: leva o que o programa escreveu até ele. */
   beforeStep(snapshot: Snapshot) {
     this.starting = false;
-    this.reading = false;
+    this.setReading(false);
     const printed = this.output.take();
     if (printed) snapshot.printed = printed;
   }
 
   /** A leitura terminou, com passo ou não. */
   readDone() {
-    this.reading = false;
+    this.setReading(false);
     this.flushOutput();
+  }
+
+  private setReading(on: boolean) {
+    this.reading = on;
+    this.cancelSlow?.();
+    this.cancelSlow = on ? this.host.wait(() => this.setSlow(true), SLOW_MS) : undefined;
+    this.setSlow(false);
+  }
+
+  private setSlow(slow: boolean) {
+    if (this.slow === slow) return;
+    this.slow = slow;
+    this.sendControls();
   }
 
   /** Um passo foi desenhado. */
@@ -190,6 +209,7 @@ export class ProgramPanel {
       playing: this.player.playing,
       page: true,
       ...(this.starting ? { starting: true } : {}),
+      ...(this.slow ? { slow: true } : {}),
     });
   }
 

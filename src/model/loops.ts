@@ -25,6 +25,8 @@ interface Active extends LoopRounds {
   from: number;
   to: number;
   depth: number;
+  /** Quantas dessas chamadas são de funções do aluno. */
+  own: number;
   /** O programa está no cabeçalho: entrar no corpo é uma volta nova. */
   waiting: boolean;
   /** O painel viu o laço começar; sem isso, a conta sairia menor. */
@@ -35,6 +37,9 @@ const LOOP = /^(?:\}\s*)?(?:async\s+)?(?:for|foreach|while|until)\b/;
 
 /** Cabeçalho de laço com o corpo nas linhas de baixo. */
 const isHeader = (s: Snapshot) => LOOP.test(s.code ?? '') && !!s.block && !s.block.inline && !s.block.tail;
+
+/** A função da biblioteca sai da pilha enquanto roda a do aluno que ela chamou, e o laço dela continua aberto. */
+const ownDepth = (s: Snapshot) => callDepth(s) - (s.calls ?? []).filter((c) => c.library).length;
 
 export function loopsAt(past: readonly Snapshot[]): LoopsAt {
   let active: Active[] = [];
@@ -47,7 +52,8 @@ export function loopsAt(past: readonly Snapshot[]): LoopsAt {
     const lost = k > 0 && Boolean(s.jumped || s.skipped);
     if (lost) active = [];
     const depth = callDepth(s);
-    const inside = (a: Active) => depth > a.depth || (depth === a.depth && s.file === a.file && (s.line === a.line || (s.line >= a.from && s.line <= a.to)));
+    const own = ownDepth(s);
+    const inside = (a: Active) => own > a.own || depth > a.depth || (depth === a.depth && s.file === a.file && (s.line === a.line || (s.line >= a.from && s.line <= a.to)));
     for (let a = active.at(-1); a && !inside(a); a = active.at(-1)) {
       if (a.whole) ended.push({ line: a.line, rounds: a.rounds });
       active.pop();
@@ -55,7 +61,7 @@ export function loopsAt(past: readonly Snapshot[]): LoopsAt {
     const top = active.at(-1);
     if (isHeader(s) && s.block && !(top?.line === s.line && top.depth === depth)) {
       enterBody(top, depth);
-      const loop = { line: s.line, rounds: 0, file: s.file, from: s.block.from, to: s.block.to, depth, waiting: true };
+      const loop = { line: s.line, rounds: 0, file: s.file, from: s.block.from, to: s.block.to, depth, own, waiting: true };
       const before = past[k - 1];
       const whole = !lost && !(before && callDepth(before) === depth && before.file === s.file && before.line >= s.line && before.line <= s.block.to);
       active.push({ ...loop, whole });

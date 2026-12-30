@@ -227,7 +227,7 @@ async function walkFile(run: DebugRun): Promise<Snapshot[]> {
 }
 
 /** Encerra todas as sessões (o JavaScript abre uma sessão filha) e espera terminarem. */
-async function stopAll() {
+export async function stopAll() {
   await vscode.debug.stopDebugging();
   await waitFor('o fim do debug', () => !vscode.debug.activeDebugSession || undefined, 30_000);
 }

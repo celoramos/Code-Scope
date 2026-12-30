@@ -1,8 +1,10 @@
+import { arrayNamed } from './diff';
 import { MESSAGES, type Language } from './messages';
+import { FIELD_PATH } from './names';
 import type { Snapshot } from './snapshot';
 
 /** "vistos.add(numero);" e "vistos.add(numero)": o conjunto e o que foi adicionado. */
-const ADD_CALL = /^([\p{L}\p{N}_$]+)\.add\((.+)\);?$/u;
+const ADD_CALL = new RegExp(`^(${FIELD_PATH})\\.(?:add|Add|insert)\\((.+)\\);?$`, 'u');
 
 /**
  * A linha que rodou adicionou ao conjunto um valor que ele já tinha: nada
@@ -14,11 +16,10 @@ export function setNotes(prev: Snapshot | undefined, next: Snapshot, language: L
   const call = code ? ADD_CALL.exec(code) : null;
   if (!prev || !call) return [];
   const [, name, arg] = call;
-  const before = prev.arrays.find((a) => a.name === name && a.kind === 'set');
-  const after = next.arrays.find((a) => a.name === name && a.kind === 'set');
-  if (!before || !after || before.values.length !== after.values.length) return [];
+  const [before, after] = [arrayNamed(prev, name), arrayNamed(next, name)];
+  if (before?.kind !== 'set' || after?.kind !== 'set' || before.values.length !== after.values.length) return [];
   if (!before.values.every((v) => after.values.includes(v))) return [];
-  return [MESSAGES[language].setAlreadyHad(name, valueOf(arg.trim(), prev))];
+  return [MESSAGES[language].setAlreadyHad(after.name, valueOf(arg.trim(), prev))];
 }
 
 /** O valor do argumento no passo anterior, quando é uma variável; senão, o próprio texto. */

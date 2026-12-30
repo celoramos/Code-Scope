@@ -23,6 +23,7 @@ import com.sun.jdi.StringReference
 import com.sun.jdi.Value
 import com.sun.jdi.event.ExceptionEvent
 import com.sun.jdi.event.StepEvent
+import com.sun.jdi.request.StepRequest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
@@ -61,6 +62,14 @@ class JavaDap(
             else -> "step"
         }
     }
+
+    /** Foi um F7 ou um F8, que param na linha seguinte. O Shift+F8 e o F9 podem ter passado por várias. */
+    fun stepped(): Boolean = jdi {
+        context.eventSet?.any { (it.request() as? StepRequest)?.depth() in setOf(StepRequest.STEP_INTO, StepRequest.STEP_OVER) } == true
+    }
+
+    /** A thread que parou: o painel só compara um passo com os da mesma. */
+    fun thread(): Long? = jdi { context.thread?.threadReference?.uniqueID() }
 
     private fun atBreakpoint(): Boolean = ReadAction.computeBlocking<Boolean, Throwable> {
         val position = session.currentPosition ?: return@computeBlocking false
@@ -149,19 +158,7 @@ class JavaDap(
             return range.mapIndexed { k, i -> variable("$i", values[k], null, node.expr?.let { "$it[$i]" }) }
         }
         mapEntries(obj)?.let { entries ->
-            return page(entries.size).map { i ->
-                val e = entries[i]
-                val type = e.node?.let { simpleName(it.referenceType().name()) } ?: "Map\$Entry"
-                val id = e.node?.uniqueID() ?: obj.uniqueID()
-                obj(
-                    "name" to "$i",
-                    "value" to "$type@$id ${shortText(e.key)}:${shortText(e.value)}",
-                    "type" to type,
-                    "variablesReference" to ref(EntryNode(e, null)),
-                    "indexedVariables" to 0,
-                    "namedVariables" to 2,
-                )
-            }
+            return page(entries.size).map { i -> entryVariable("$i", entries[i], obj, null) }
         }
         collectionItems(obj)?.let { items ->
             return page(items.size).map { i -> variable("$i", items[i], null, node.expr?.let { "$it.get($i)" }) }
@@ -171,8 +168,24 @@ class JavaDap(
         }
     }
 
+    /** 'HashMap$Node@44 "sol":"1"'. A entrada de um Map.of não tem objeto próprio, e fica com o número do dicionário. */
+    private fun entryVariable(name: String, e: Entry, owner: ObjectReference, expr: String?): JsonObject {
+        val type = e.node?.let { simpleName(it.referenceType().name()) } ?: "Map\$Entry"
+        return obj(
+            "name" to name,
+            "evaluateName" to expr,
+            "value" to "$type@${(e.node ?: owner).uniqueID()} ${shortText(e.key)}:${shortText(e.value)}",
+            "type" to type,
+            "variablesReference" to ref(EntryNode(e, null)),
+            "indexedVariables" to 0,
+            "namedVariables" to 2,
+        )
+    }
+
     /** Uma variável no formato do Java Debugger do VS Code. */
     private fun variable(name: String, value: Value?, declared: String?, expr: String?): JsonObject {
+        // O "e" do for (Map.Entry e : mapa.entrySet()): os campos internos do nó não são do programa.
+        (value as? ObjectReference)?.let { node -> mapEntry(node)?.let { return entryVariable(name, it, node, expr) } }
         val v = JsonObject()
         v.addProperty("name", name)
         expr?.let { v.addProperty("evaluateName", it) }
@@ -230,10 +243,8 @@ class JavaDap(
         }, null)
         val result = future.get(15, TimeUnit.SECONDS)
         val value = (result as? JavaValue)?.descriptor?.value
-        return jdi {
-            val v = variable("result", value, null, null)
-            obj("result" to v.get("value").asString, "variablesReference" to v.get("variablesReference").asInt)
-        }
+        // O tipo e o tamanho vão junto: sem eles, o painel não sabe ler o static String nem o static List.
+        return jdi { variable("", value, null, null).apply { add("result", remove("value")) } }
     }
 
     private fun exceptionEvent(): ExceptionEvent? =

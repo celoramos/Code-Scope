@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict';
 import { collectStep, toSource } from '../src/core/collectStep';
 import { cAdapter } from '../src/debug/adapters/c';
 import type { Session } from '../src/debug/dapCollector';
+import { walk, type Call, type Stop } from './gdbMemoria';
 
 /*
  * C e C++ pelo CodeLLDB, a extensão que muita gente usa no macOS. Formatos gravados do CodeLLDB 1.12.3 real:
@@ -15,6 +16,8 @@ interface Var {
   type?: string;
   value: string;
   mem?: string;
+  /** O nome para perguntar por ela, quando é outro. */
+  path?: string;
   kids?: Var[] | (() => Var[]);
 }
 
@@ -25,7 +28,7 @@ function session(line: number, locals: Var[], evaluate: Record<string, Var> = {}
   const open = new Map<number, Var>();
   const send = (v: Var) => {
     if (v.kids) open.set(100 + open.size, v);
-    return { name: v.name, type: v.type, value: v.value, evaluateName: v.name, ...(v.mem ? { memoryReference: v.mem } : {}), variablesReference: v.kids ? 99 + open.size : 0 };
+    return { name: v.name, type: v.type, value: v.value, evaluateName: v.path ?? v.name, ...(v.mem ? { memoryReference: v.mem } : {}), variablesReference: v.kids ? 99 + open.size : 0 };
   };
   return {
     async customRequest(command: string, args?: { variablesReference: number; expression: string }) {
@@ -73,6 +76,17 @@ describe('C e C++ pelo CodeLLDB', () => {
       '/nat dados,[4]': { name: '', type: 'int[4]', value: '{7, 3, 9, 1}', kids: items('int', '7', '3', '9', '1') },
     });
     assert.deepEqual(s.arrays.map((a) => [a.name, a.values]), [['dados', ['7', '3', '9', '1']]]);
+  });
+
+  it('int **m é uma matriz: cada linha é pedida com o nome m[0], e não com o /nat m,[2][0] que ele dá', async () => {
+    const c = 'int main() {\n  int **m = malloc(2 * sizeof(int *));\n  for (int i = 0; i < 2; i++) m[i] = malloc(3 * sizeof(int));\n  usa(m);\n}';
+    const row = (i: number, first: string): Var => ({ name: `[${i}]`, path: `/nat m,[2][${i}]`, type: 'int *', value: first, mem: `0x13CFF8427${5 + i}0`, kids: [{ name: `*[${i}]`, type: 'int', value: first }] });
+    const s = await read(c, 4, [{ name: 'm', type: 'int **', value: '{0x0000013cff842750}', mem: '0x13CFF8425A0', kids: [row(0, '1')] }], {
+      '/nat m,[2]': { name: '', type: 'int *[2]', value: '{0x0000013cff842750, 0x0000013cff842760}', kids: [row(0, '1'), row(1, '4')] },
+      '/nat m[0],[3]': { name: '', type: 'int[3]', value: '{1, 2, 3}', kids: items('int', '1', '2', '3') },
+      '/nat m[1],[3]': { name: '', type: 'int[3]', value: '{4, 5, 6}', kids: items('int', '4', '5', '6') },
+    });
+    assert.deepEqual(s.arrays.map((a) => [a.name, a.rows?.map((r) => r.values.join())]), [['m', ['1,2,3', '4,5,6']]]);
   });
 
   it('std::stack, std::queue, std::priority_queue, std::set, std::vector<bool> e std::string', async () => {
@@ -209,5 +223,26 @@ describe('C++: parâmetro por referência', () => {
     const s = await read('void troca(int &a, int &b) {\n  int t = a;\n}', 2, [{ name: 'a', type: 'int &', value: '7' }, { name: 'b', type: 'int &', value: '2' }, { name: 'media', type: 'const double &', value: '7.5' }], {}, [], 'cppdbg');
     assert.deepEqual(s.pointers, [{ name: 'a', value: 7 }, { name: 'b', value: 2 }]);
     assert.deepEqual(s.scalars, [{ name: 'media', value: '7.5' }]);
+  });
+});
+
+describe('a segunda parada no } do main', () => {
+  // Visto no CodeLLDB 1.12.3 no Windows: o F10 no } para nele de novo, já com o espaço das variáveis devolvido.
+  const c = 'int main(void) {\n  int n = 7;\n  int v[2] = {1, 2};\n  return 0;\n}\n';
+  const main = (line: number, n: string, v: string): Stop => [[{ fn: 'main', line, vars: { n: ['int', n, 0x5ffe00], v: ['int [2]', v, 0x5ffe10] } }]];
+
+  it('o que se lê ali é lixo, e não uma mudança', async () => {
+    const { frames, snapshots } = await walk(c, [main(4, '7', '1,2'), main(5, '7', '1,2'), main(5, '467203912', '0,32759')]);
+    assert.deepEqual(frames[2].explanation, ['Nada mudou neste passo.']);
+    assert.deepEqual(snapshots[2].pointers, [{ name: 'n', value: 7 }]);
+    assert.deepEqual(snapshots[2].arrays[0].values, ['1', '2']);
+  });
+
+  it('na chave que fecha outra chamada da mesma função, as variáveis são as dela', async () => {
+    const r = 'void f(int n) {\n  if (n > 0) f(n - 1);\n}\nint main(void) {\n  f(1);\n  return 0;\n}\n';
+    const f = (line: number, n: string): Call => ({ fn: 'f', line, vars: { n: ['int', n, 0x5ffe00 + Number(n) * 64] } });
+    const quem: Call = { fn: 'main', line: 5, vars: {} };
+    const { snapshots } = await walk(r, [[[f(3, '0'), f(2, '1'), quem]], [[f(3, '1'), quem]]]);
+    assert.deepEqual(snapshots[1].pointers, [{ name: 'n', value: 1 }]);
   });
 });

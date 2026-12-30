@@ -16,7 +16,7 @@ export type ToWebview =
   | { type: 'reset' }
   | { type: 'error'; text: string }
   /** O que os botões de rodar e andar podem fazer agora. run: o arquivo que começaria; page: dá para salvar a página. */
-  | { type: 'controls'; run?: string; live: boolean; playing: boolean; starting?: boolean; page?: boolean }
+  | { type: 'controls'; run?: string; live: boolean; playing: boolean; starting?: boolean; page?: boolean; slow?: boolean }
   /** O programa nem começou: um erro de digitação no código. */
   | { type: 'broken'; problem: BrokenView }
   /** O programa está parado esperando alguém digitar. */

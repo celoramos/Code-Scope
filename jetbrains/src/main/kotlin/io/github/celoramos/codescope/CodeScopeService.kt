@@ -39,7 +39,7 @@ class CodeScopeService(private val project: Project) : Disposable {
     private var panel: CodeScopePanel? = null
     /** O painel já foi montado nesta janela (o SelfTest usa no diagnóstico). */
     val hasPanel get() = panel != null
-    val panelState get() = panel?.let { "página carregada: ${it.loaded}; requisições do painel: ${it.requests.get()}" } ?: "sem painel"
+    val panelState get() = panel?.state ?: "sem painel"
     /** Erros que o painel mandou; o SelfTest põe no diagnóstico. */
     val panelErrors = java.util.concurrent.ConcurrentLinkedQueue<String>()
     /** O que acontece antes de o painel existir fica guardado para quando ele abrir. */
@@ -48,6 +48,8 @@ class CodeScopeService(private val project: Project) : Disposable {
     @Volatile private var active: SessionEvents? = null
     @Volatile internal var dap: JavaDap? = null
         private set
+    /** A thread da última parada. */
+    @Volatile private var thread: Long? = null
     private var revealed = false
     /** Os avisos do depurador saem um de cada vez, na ordem em que aconteceram. */
     val queue: ExecutorService = AppExecutorUtil.createBoundedApplicationPoolExecutor("Code Scope", 1)
@@ -108,6 +110,12 @@ class CodeScopeService(private val project: Project) : Disposable {
     /** Roda um script na página do painel (SelfTest). */
     fun runScript(js: String) = panel?.run(js)
 
+    /** Carrega o painel de novo, mas com uma página em branco no lugar da dele, uma vez só (SelfTest). */
+    fun reloadBlank() {
+        panel?.blankNext = true
+        reloadPanel()
+    }
+
     /** O idioma mudou. A página nova começa sem passos: com o programa parado, ela recebe a parada de agora. */
     fun reloadPanel() {
         ApplicationManager.getApplication().invokeLater {
@@ -120,7 +128,8 @@ class CodeScopeService(private val project: Project) : Disposable {
         }
     }
 
-    private fun stoppedEvent(reason: String) = obj("type" to "stopped", "threadId" to 1, "reason" to reason, "debugType" to "java")
+    private fun stoppedEvent(reason: String, stepped: Boolean? = null) =
+        obj("type" to "stopped", "threadId" to thread, "reason" to reason, "stepped" to stepped, "debugType" to "java")
 
     /** Configurações mudaram em Settings > Tools > Code Scope. */
     fun sendSettings() = send(settingsEvent())
@@ -148,8 +157,10 @@ class CodeScopeService(private val project: Project) : Disposable {
         dap = d
         queue.execute {
             val reason = runCatching { d.reason() }.getOrDefault("breakpoint")
+            val stepped = runCatching { d.stepped() }.getOrDefault(false)
+            thread = runCatching { d.thread() }.getOrNull()
             sendOutput(events)
-            send(stoppedEvent(reason))
+            send(stoppedEvent(reason, stepped))
         }
         revealOnFirstStop()
     }

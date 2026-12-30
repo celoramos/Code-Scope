@@ -3,5 +3,9 @@
     { "name": "Java", "path": "java" },
     { "name": "JavaScript", "path": "javascript" },
     { "name": "Python", "path": "python" }
-  ]
+  ],
+  "settings": {
+    "java.debug.settings.stepping.skipClasses": ["$JDK"],
+    "java.debug.settings.stepping.skipSynthetics": true
+  }
 }

@@ -92,9 +92,11 @@ export interface PanelStrings {
     | 'kindBoolean'
     | 'kindNone'
     | 'kindFunction'
+    | 'kindAddress'
     | 'lastLine'
     | 'step'
     | 'noArrays'
+    | 'slow'
     | 'executed'
     | 'nextLine'
     | 'stackLabel'
@@ -148,7 +150,10 @@ export interface PanelStrings {
     | 'missingLabel'
     | 'callsTitle'
     | 'callsCount'
+    | 'callsCount1'
     | 'callsRule'
+    | 'callsRuleBack'
+    | 'callsRuleBroken'
     | 'callLine'
     | 'programFrame'
     | 'returned'
@@ -157,6 +162,8 @@ export interface PanelStrings {
     | 'callsBelow'
     | 'callsBelowOne'
     | 'paused'
+    | 'leftStack'
+    | 'interrupted'
     | 'unnamedFunction'
     | 'itemsFrame'
     | 'classFrame'
@@ -342,9 +349,11 @@ const pt: PanelStrings = {
     kindBoolean: 'verdadeiro ou falso',
     kindNone: 'vazio',
     kindFunction: 'função',
+    kindAddress: 'endereço',
     lastLine: 'Última',
     step: 'Passo {0} de {1}',
     noArrays: 'Nenhuma variável para desenhar neste ponto.',
+    slow: 'O debugger está demorando para responder. Se ele não voltar, pare o programa e rode de novo.',
     executed: 'Executou',
     nextLine: 'Próxima',
     stackLabel: 'Pilha {0}, do fundo para o topo',
@@ -398,7 +407,10 @@ const pt: PanelStrings = {
     missingLabel: '{0}[{1}] não existe',
     callsTitle: 'Pilha de chamadas',
     callsCount: '{0} chamadas',
+    callsCount1: '1 chamada',
     callsRule: 'A chamada de cima é a que está rodando; as de baixo esperam ela terminar.',
+    callsRuleBack: 'Quem saiu da pilha devolveu a vez a quem chamou, que continua de onde parou.',
+    callsRuleBroken: 'Um erro tirou da pilha quem ainda não tinha chegado ao fim.',
     callLine: 'linha {0}',
     programFrame: 'código principal',
     returned: 'devolveu {0}',
@@ -407,6 +419,8 @@ const pt: PanelStrings = {
     callsBelow: 'mais {0} chamadas esperando embaixo',
     callsBelowOne: 'mais 1 chamada esperando embaixo',
     paused: 'pausou',
+    leftStack: 'saiu da pilha',
+    interrupted: 'foi interrompida',
     unnamedFunction: 'função sem nome',
     itemsFrame: 'itens da linha',
     classFrame: 'classe {0}',
@@ -591,9 +605,11 @@ const en: PanelStrings = {
     kindBoolean: 'true or false',
     kindNone: 'empty',
     kindFunction: 'function',
+    kindAddress: 'address',
     lastLine: 'Last',
     step: 'Step {0} of {1}',
     noArrays: 'Nothing to draw at this point.',
+    slow: 'The debugger is taking a while to answer. If it does not come back, stop the program and run it again.',
     executed: 'Ran',
     nextLine: 'Next',
     stackLabel: 'Stack {0}, from bottom to top',
@@ -647,7 +663,10 @@ const en: PanelStrings = {
     missingLabel: '{0}[{1}] does not exist',
     callsTitle: 'Call stack',
     callsCount: '{0} calls',
+    callsCount1: '1 call',
     callsRule: 'The top call is the one running; the ones below wait for it to finish.',
+    callsRuleBack: 'The call that left the stack gave the turn back to its caller, which goes on from where it stopped.',
+    callsRuleBroken: 'An error took off the stack the calls that had not reached their end.',
     callLine: 'line {0}',
     programFrame: 'main program',
     returned: 'returned {0}',
@@ -656,6 +675,8 @@ const en: PanelStrings = {
     callsBelow: '{0} more calls waiting below',
     callsBelowOne: '1 more call waiting below',
     paused: 'paused',
+    leftStack: 'left the stack',
+    interrupted: 'was interrupted',
     unnamedFunction: 'unnamed function',
     itemsFrame: 'items of the line',
     classFrame: 'class {0}',

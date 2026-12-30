@@ -10,10 +10,11 @@ import { heapView } from '../../src/model/heap';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as vscode from 'vscode';
 import { callChanges } from '../../src/model/calls';
 import { makeFrame } from '../../src/model/frame';
 import type { Snapshot } from '../../src/model/snapshot';
-import { allChanges, debugFile, samplesRoot } from './helpers';
+import { allChanges, api, debugFile, samplesRoot, stopAll, waitFor } from './helpers';
 
 /** Debuga samples/javascript/<nome>.js com o debugger de Node que vem no VS Code. */
 function debugScript(name: string, breakpointLine: number, steps: number, step?: 'stepOver' | 'stepInto'): Promise<Snapshot[]> {
@@ -86,6 +87,30 @@ describe('JavaScript (js-debug) real', () => {
     });
     // while (n >>= 1) a partir de 16 dá 4 voltas, e lê() devolve os 3 itens da fila.
     assert.deepEqual(end(snaps.at(-1) as Snapshot), ['4', '3'], JSON.stringify(snaps.map((s) => [s.line, s.condition?.result])));
+  });
+
+  it('F10 assim que a primeira parada aparece, com o painel ainda abrindo: nenhum passo é dado como perdido', async () => {
+    const cs = await api();
+    const program = path.join(samplesRoot, 'javascript', 'insertionSort.js');
+    // Com outra aba na barra lateral, o painel só abre na primeira parada.
+    await vscode.commands.executeCommand('workbench.view.explorer');
+    vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
+    vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(vscode.Uri.file(program), new vscode.Position(2, 0)))]);
+    const steps: { index: number; skipped?: number }[] = [];
+    const listening = cs.onPost((msg) => {
+      // Ao abrir, o painel desenha o primeiro de novo.
+      if (msg.type !== 'render' || msg.frame.step <= steps.length) return;
+      steps.push({ index: msg.frame.step, skipped: msg.frame.snapshot.skipped });
+      if (steps.length === 1) void vscode.commands.executeCommand('workbench.action.debug.stepOver');
+    });
+    try {
+      await vscode.debug.startDebugging(undefined, { type: 'node', request: 'launch', name: 'JS F10 na abertura', program, skipFiles: ['<node_internals>/**'] });
+      await waitFor('o segundo passo', () => steps.length > 1 || undefined, 30_000);
+    } finally {
+      listening.dispose();
+      await stopAll();
+    }
+    assert.deepEqual(steps.slice(0, 2), [{ index: 1, skipped: undefined }, { index: 2, skipped: undefined }]);
   });
 
   it('modulo.mjs: as variáveis do topo de um módulo ES aparecem', async () => {

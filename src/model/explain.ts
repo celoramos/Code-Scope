@@ -1,7 +1,8 @@
-import type { Change } from './diff';
+import type { Change, FieldChange } from './diff';
 import { MESSAGES, type Language, type Messages } from './messages';
 import { usesName } from './names';
 import type { Snapshot } from './snapshot';
+import { isThrough } from './through';
 
 /**
  * Modo iniciante: uma frase curta por mudança, na ordem em que o aluno deve
@@ -19,13 +20,27 @@ export function explain(changes: Change[], isFirstStep = false, notes: string[] 
 
   // O que mudou vem antes das notas (caminho do programa, peek): os dados são o assunto.
   const isVariable = (c: Change) => c.kind === 'pointer' || c.kind === 'scalar';
-  const arrays = changes.filter((c) => !isVariable(c)).map((c) => sentence(c, m));
+  const arrays = changes.filter((c) => !isVariable(c)).flatMap((c) => (c.kind === 'set' && c.fields ? fieldSentences(c, c.fields, m) : [sentence(c, m)]));
   const variables = changes.filter(isVariable).map((c) => sentence(c, m));
   const all = [...arrays, ...variables, ...notes];
   return all.length > 0 ? all : [ran?.() ?? m.nothingChanged];
 }
 
 function sentence(c: Change, m: Messages): string {
+  const text = whatChanged(c, m);
+  // Quem lê "*p = 10" precisa saber por que foi o x que mudou.
+  return 'via' in c && c.via ? m.throughPointer(text, c.via.pointer, c.via.place) : text;
+}
+
+/** turma[2].idade: o struct mora na posição, e o que o código escreve é o campo. */
+function fieldSentences(c: Extract<Change, { kind: 'set' }>, fields: FieldChange[], m: Messages): string[] {
+  return fields.map((f) => {
+    const text = m.variableChanged(`${c.array}[${c.index}].${f.name}`, f.from, f.to);
+    return c.via ? m.throughPointer(text, c.via.pointer, c.via.place) : text;
+  });
+}
+
+function whatChanged(c: Change, m: Messages): string {
   // A posição que o código do aluno usaria: no Lua, a primeira é a 1.
   const first = 'first' in c ? (c.first ?? 0) : 0;
   switch (c.kind) {
@@ -69,11 +84,11 @@ function sentence(c: Change, m: Messages): string {
     case 'set-remove':
       return m.setRemoved(c.array, c.value);
     case 'scalar':
-      if (c.from === undefined) return m.variableCreated(c.name, String(c.to));
+      if (c.from === undefined) return isThrough(c.name) ? m.ranReceived(c.name, String(c.to)) : m.variableCreated(c.name, String(c.to));
       if (c.to === undefined) return m.variableGone(c.name);
-      return m.variableChanged(c.name, c.from, c.to);
+      return c.unlinked ? m.refNull(c.name) : m.variableChanged(c.name, c.from, c.to);
     case 'pointer':
-      if (c.from === undefined) return m.variableCreated(c.name, String(c.to));
+      if (c.from === undefined) return isThrough(c.name) ? m.ranReceived(c.name, String(c.to)) : m.variableCreated(c.name, String(c.to));
       if (c.to === undefined) return m.variableGone(c.name);
       // Contadores de laço andam de um em um; o verbo diz a direção sem o aluno fazer a conta.
       if (c.restart) return m.pointerRestarted(c.name);
@@ -91,10 +106,10 @@ function sentence(c: Change, m: Messages): string {
   }
 }
 
-/** "ord (BTreeMap)", sem o caminho nem os parâmetros do tipo. */
+/** "ord (BTreeMap)", sem o caminho nem os parâmetros do tipo. No C#, "object {System.Random}" é o object que o código escreveu. */
 function unreadNames(list: NonNullable<Snapshot['unread']>): string[] {
-  return list.map(({ name, type }) => {
-    const short = type?.replace(/<.*$/s, '').split(/::|[.\\]/).pop()?.trim();
+  return list.filter((v) => !v.quiet).map(({ name, type }) => {
+    const short = type?.replace(/(?:<| \{).*$/s, '').split(/::|[.\\]/).pop()?.trim();
     return short ? `${name} (${short})` : name;
   });
 }

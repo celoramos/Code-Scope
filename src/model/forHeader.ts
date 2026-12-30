@@ -111,9 +111,10 @@ const topDepth = (s: Snapshot) => (s.callsBelow?.total ?? 0) + (s.calls?.length 
 /** Onde a função que está parada agora estava na parada anterior: rodando, ou esperando quem ela chamou. */
 const lineBefore = (prev: Snapshot, next: Snapshot, returned: boolean) => (returned ? prev.calls?.[topDepth(next) - (prev.callsBelow?.total ?? 0)]?.line : prev.line);
 
-/** A função esperava nesta mesma linha outra terminar: for (int i = 0; i < tamanho(v); i++). */
+/** A função esperava nesta mesma linha outra terminar: for (int i = 0; i < tamanho(v); i++). A que voltou a rodar também pode ter parado aqui. */
 export function waitedHere(prev: Snapshot | undefined, next: Snapshot): boolean {
-  return Boolean(prev && callChanges(prev, next).length > 0 && lineBefore(prev, next, true) === next.line);
+  const changes = callChanges(prev, next);
+  return Boolean(prev && changes.length > 0 && (lineBefore(prev, next, true) === next.line || changes.some((c) => c.kind === 'call' && c.resumed)));
 }
 
 /** O primeiro nome que o começo do for cria: "int i = 0" cria i; "i = 0" só muda um que já existe. */

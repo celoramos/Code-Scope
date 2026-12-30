@@ -5,7 +5,7 @@ import { panicAtEntry } from '../src/debug/exceptionFilters';
 import { debugTracker, type DebugListener } from '../src/debug/tracker';
 
 /** O que o painel ouve, na ordem em que ouviu. */
-function listen(type: string) {
+function listen(type: string, more: object = {}) {
   const heard: string[] = [];
   const asked: string[] = [];
   const listener: DebugListener = {
@@ -17,7 +17,7 @@ function listen(type: string) {
     output: (category, text) => heard.push(`saída ${category} ${text}`),
     terminal: (pid) => heard.push(`terminal ${pid}`),
   };
-  const session = { type, customRequest: (command: string, args?: { threadId: number }) => Promise.resolve(asked.push(args ? `${command} ${args.threadId}` : command)) };
+  const session = { type, ...more, customRequest: (command: string, args?: { threadId: number }) => Promise.resolve(asked.push(args ? `${command} ${args.threadId}` : command)) };
   return { heard, asked, tracker: debugTracker(session as unknown as vscode.DebugSession, listener) };
 }
 
@@ -35,6 +35,64 @@ describe('conversa entre o editor e o debugger', () => {
     tracker.onWillReceiveMessage?.({ type: 'request', command: 'stackTrace', arguments: { levels: 1 } });
     tracker.onWillReceiveMessage?.({ type: 'response', command: 'runInTerminal', body: { shellProcessId: 7 } });
     assert.deepEqual(heard, ['pedido stackTrace', 'renovou', 'terminal 7']);
+  });
+
+  it('no Python, o que o processo filho escreve já vem pela sessão do programa, e a dele não repete', () => {
+    const said = (type: string, more: object) => {
+      const { heard, tracker } = listen(type, more);
+      tracker.onDidSendMessage?.({ type: 'event', event: 'output', body: { category: 'stdout', output: '6' } });
+      return heard.filter((h) => h.startsWith('saída'));
+    };
+    const opened = { configuration: { request: 'launch' } };
+    const child = { configuration: { request: 'attach' }, parentSession: opened };
+    assert.deepEqual(said('debugpy', opened), ['saída stdout 6']);
+    assert.deepEqual(said('debugpy', child), []);
+    assert.deepEqual(said('debugpy', { configuration: { request: 'attach' }, parentSession: child }), [], 'o neto');
+    // Num programa que já estava aberto, cada processo só conta o que ele mesmo escreveu. No JavaScript, sempre.
+    assert.deepEqual(said('debugpy', { ...child, parentSession: { configuration: { request: 'attach' } } }), ['saída stdout 6']);
+    assert.deepEqual(said('pwa-node', { configuration: { request: 'launch' }, parentSession: opened }), ['saída stdout 6']);
+  });
+
+  describe('na tela do programa, só o que ele escreveu', () => {
+    const run = (type: string) => {
+      const { heard, tracker } = listen(type);
+      return {
+        tracker,
+        prints: (output: string, category = 'stdout') => tracker.onDidSendMessage?.({ type: 'event', event: 'output', body: { category, output } }),
+        said: () => heard.filter((h) => h.startsWith('saída')),
+      };
+    };
+    const terminal = { type: 'response', command: 'runInTerminal', body: { shellProcessId: 7 } };
+
+    it('em C, quem tem terminal escreve lá, e o que vem pela sessão é conversa do gdb', () => {
+      const { tracker, prints, said } = run('cppdbg');
+      tracker.onWillReceiveMessage?.(terminal);
+      for (const line of ['=thread-group-added,id="i1"\n', '\n', 'Thread 1 hit Breakpoint 1, main () at troca.c:10\n', '10\t    int x = 3;\n', '[Inferior 1 (process 46564) exited normally]\n']) prints(line);
+      assert.deepEqual(said(), []);
+    });
+
+    it('em C sem terminal, como no macOS, a sessão traz o que o programa escreveu', () => {
+      const { prints, said } = run('cppdbg');
+      prints('5 3\n');
+      assert.deepEqual(said(), ['saída stdout 5 3\n']);
+    });
+
+    it('em Python, o terminal e a sessão recebem a mesma saída', () => {
+      const { tracker, prints, said } = run('debugpy');
+      tracker.onWillReceiveMessage?.(terminal);
+      prints('6\n');
+      assert.deepEqual(said(), ['saída stdout 6\n']);
+    });
+
+    it('em Go, o que vem antes de o programa começar é do Delve', () => {
+      const { tracker, prints, said } = run('go');
+      prints('DAP server listening at: 127.0.0.1:55833\n');
+      prints('Building .\\main.go\n');
+      prints('.\\main.go:5:2: undefined: x\n', 'stderr');
+      tracker.onWillReceiveMessage?.({ type: 'request', command: 'configurationDone' });
+      prints('Building a house\n');
+      assert.deepEqual(said(), ['saída stderr .\\main.go:5:2: undefined: x\n', 'saída stdout Building a house\n']);
+    });
   });
 
   it('o debugger do Lua às vezes fecha sem avisar que o programa acabou', () => {

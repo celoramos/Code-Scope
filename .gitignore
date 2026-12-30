@@ -9,6 +9,8 @@ samples/csharp/bin/
 samples/csharp/obj/
 samples/c/build/
 samples/rust/build/
+# O Delve compila o programa aqui para debugar.
+__debug_bin*
 # Gerados por test/reais/preparar.mjs, só no CI.
 test/reais/plano.json
 test/reais/gerados.txt

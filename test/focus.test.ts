@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { algorithmStats, arrayFocus, growthTable, rangeNote } from '../src/model/focus';
+import { algorithmStats, arrayFocus, countSteps, growthTable, rangeNote } from '../src/model/focus';
 import type { Snapshot } from '../src/model/snapshot';
 
 const ordenado = { name: 'ordenado', values: ['3', '8', '12', '17', '21', '25', '30', '42'], length: 8 };
@@ -39,7 +39,7 @@ describe('comparação e intervalo', () => {
       pointers: [{ name: 'j', value: 0 }],
       ...(withCondition ? { condition: { keyword: 'if' as const, line: 8, text: 'numeros[j] > numeros[j + 1]', parts: [], ops: [] } } : {}),
     });
-    const stats = algorithmStats([swap(['5', '1'], true), swap(['1', '5'], false), swap(['1', '5'], true)]);
+    const stats = algorithmStats(countSteps([swap(['5', '1'], true), swap(['1', '5'], false), swap(['1', '5'], true)]));
     assert.equal(stats.comparisons, 2);
     assert.equal(stats.swaps, 1);
     assert.equal(stats.size, 2);
@@ -56,9 +56,9 @@ describe('comparação e intervalo', () => {
       condition: { keyword: 'for', line: 3, text, parts: [{ text }], ops: [], ahead: { phase: 'step', code: 'j--', vars: [{ name: 'j', value: '2' }], ...(again ? { again: true as const } : {}) } },
     });
     assert.deepEqual(arrayFocus(step(false)).v?.compare, [2, 1]);
-    assert.equal(algorithmStats([step(false)]).comparisons, 1);
+    assert.equal(algorithmStats(countSteps([step(false)])).comparisons, 1);
     // O js-debug para de novo no teste: é lá que a comparação acontece.
-    assert.equal(algorithmStats([step(true)]).comparisons, 0);
+    assert.equal(algorithmStats(countSteps([step(true)])).comparisons, 0);
   });
 
   it('valores das curvas para um n', () => {

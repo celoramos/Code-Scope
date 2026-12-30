@@ -5,7 +5,7 @@ import { renderCallTree, renderCalls } from './calls.js';
 import { renderCompare } from './compare.js';
 import { renderBroken } from './broken.js';
 import { highlightCode, renderCode, renderCondition, renderError } from './code.js';
-import { isStarting, renderControls, setControls } from './controls.js';
+import { isSlow, isStarting, renderControls, setControls } from './controls.js';
 import { renderTrail, setTrail } from './trail.js';
 import { renderStats } from './cost.js';
 import { arraysEl, backBtn, byId, basename, callsEl, codeEl, counter, el, empty, emptyTitle, endedBadge, explanationEl, fileEl, forwardBtn, heapEl, isString, liveBtn, mapsEl, status, t, timeline, toolbar, traceEl, varsEl, vscode } from './dom.js';
@@ -122,6 +122,7 @@ function updateChrome() {
 
   const parts = [];
   if (error) parts.push(error);
+  if (isSlow()) parts.push(t('slow'));
   // Só avisa quando não há nada para desenhar nem para explicar: sem arrays, sem variáveis e sem chamadas.
   const s = current?.snapshot;
   if (s && current?.explanation.length === 0 && s.arrays.length === 0 && s.pointers.length === 0 && !(s.scalars ?? []).length && callsEl.hidden && heapEl.hidden && mapsEl.hidden) parts.push(t('noArrays'));

@@ -1,7 +1,10 @@
 import { cFunctions } from './cDeclarations';
+import type { TypeNames } from './cTypes';
+import type { Stopped } from './detour';
 import { braceFunctions } from './functionAt';
 import { IDENT, NAME_START, usesName } from './names';
 import type { Snapshot } from './snapshot';
+import { isThrough } from './through';
 
 /*
  * Em C, o debugger mostra todas as variáveis da função desde a primeira
@@ -15,20 +18,29 @@ import type { Snapshot } from './snapshot';
 export interface Before {
   line?: number;
   names?: Iterable<string>;
+  /** O comando em que a chamada estava parada, quando o debugger para em cada um da linha. */
+  code?: string;
+  /** Um passo levou de lá até aqui: nada rodou no meio sem o painel ver. */
+  stepped?: boolean;
+  /** Ela espera outra chamada terminar: se a linha é a mesma, ainda não acabou. */
+  waiting?: boolean;
+  /** A parada anterior, quando foi nesta mesma chamada. */
+  stopped?: Stopped;
 }
 
 /**
  * Variáveis da função parada que ainda não têm valor: a declaração está na linha parada ou abaixo, ou não
  * põe valor nenhum ("int temp;") e a primeira linha que usa a variável ainda não rodou.
  */
-export function notYetDeclared(source: string, line: number, names: string[], before: Before = {}): Set<string> {
+export function notYetDeclared(source: string, line: number, names: string[], before: Before = {}, types?: TypeNames): Set<string> {
   // A função de dentro (lambda, método de classe local) vem com a linha mais perto.
-  const fn = cFunctions(source)
+  const fn = cFunctions(source, types)
     .filter((f) => f.start <= line && f.end >= line)
     .sort((a, b) => b.start - a.start)[0];
   const out = new Set<string>();
   if (!fn) return out;
   const had = new Set(before.names);
+  const ran = (at: number) => before.line !== undefined && (before.waiting ? before.line > at : before.line >= at);
   for (const name of new Set(names)) {
     const all = fn.declarations.filter((d) => d.name === name);
     const around = all.filter((d) => d.from <= line && d.to >= line);
@@ -37,7 +49,7 @@ export function notYetDeclared(source: string, line: number, names: string[], be
     if (!at) continue;
     // O for volta para a própria linha a cada volta: ali a variável dele já existe.
     if (at.line > line || (at.line === line && !at.inFor)) out.add(name);
-    else if (at.filledAt !== undefined && line <= at.filledAt && !had.has(name) && !(before.line !== undefined && before.line >= at.filledAt)) out.add(name);
+    else if (at.filledAt !== undefined && line <= at.filledAt && !had.has(name) && !ran(at.filledAt)) out.add(name);
   }
   return out;
 }
@@ -68,21 +80,22 @@ export function loopVariables(source: string, line: number): Set<string> {
 
 export const variableNames = (s: Snapshot): string[] => [...s.arrays, ...s.pointers, ...(s.scalars ?? []), ...(s.refs ?? []), ...(s.maps ?? [])].map((v) => v.name);
 
-/** Tira as variáveis do passo, e os objetos que só elas alcançavam. */
-export function dropVariables(s: Snapshot, names: ReadonlySet<string>): void {
-  if (names.size === 0) return;
+/** Tira as variáveis do passo, o que está no lugar para onde elas apontam (*p) e os objetos que só elas alcançavam. */
+export function dropVariables(s: Snapshot, dropped: ReadonlySet<string>): void {
+  if (dropped.size === 0) return;
+  const names = { has: (n: string) => dropped.has(isThrough(n) ? n.replace(/^\*+/, '') : n) };
   const top = s.calls?.at(-1);
   if (top) {
     top.vars = top.vars.filter((v) => !names.has(v.name));
     if (top.args) top.args = top.args.filter((n) => !names.has(n));
   }
-  const dropped = (s.refs ?? []).filter((r) => names.has(r.name));
+  const refs = (s.refs ?? []).filter((r) => names.has(r.name));
   s.arrays = s.arrays.filter((a) => !names.has(a.name));
   s.pointers = s.pointers.filter((p) => !names.has(p.name));
   if (s.scalars) s.scalars = s.scalars.filter((v) => !names.has(v.name));
   if (s.maps) s.maps = s.maps.filter((m) => !names.has(m.name));
   if (s.refs) s.refs = s.refs.filter((r) => !names.has(r.name));
-  if (!s.heap || dropped.length === 0) return;
+  if (!s.heap || refs.length === 0) return;
   const reach = (roots: (string | null | undefined)[]) => {
     const byId = new Map(s.heap?.map((o) => [o.id, o]));
     const seen = new Set<string>();
@@ -96,7 +109,7 @@ export function dropVariables(s: Snapshot, names: ReadonlySet<string>): void {
     return seen;
   };
   const kept = reach([...(s.refs ?? []).map((r) => r.ref), ...s.arrays.flatMap((a) => a.refs ?? [])]);
-  const lost = reach(dropped.map((r) => r.ref));
+  const lost = reach(refs.map((r) => r.ref));
   s.heap = s.heap.filter((o) => kept.has(o.id) || !lost.has(o.id));
 }
 
@@ -139,6 +152,9 @@ export function definedFunctions(source: string, python: boolean): Set<string> {
   return new Set([
     ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(?:function\\s*\\*?|class)\\s+(${IDENT})`, 'gu')),
     ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(${IDENT})\\s*(?::[^=;\\n]+)?=\\s*(?:async\\s*)?(?:function\\b|class\\b|(?:\\((?:[^()]|\\([^()]*\\))*\\)|${IDENT})\\s*(?::[^=;\\n]+)?=>|->|(?:lambda|proc|Proc\\.new)\\b|(?:move\\s+)?\\|)`, 'gu')),
+    // Go: dobro := func(n int) int { ... }
+    ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(${IDENT})\\s*:=\\s*func\\b`, 'gu')),
+    ...all(new RegExp(`\\bvar\\s+(${IDENT})[^=\\n]*=\\s*func\\b`, 'gu')),
     ...all(/(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?(?:require|import)\s*\(/g).flatMap(LISTED),
     ...all(/\bimport\s*(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\b/g).flatMap(LISTED),
   ]);

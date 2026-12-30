@@ -1,4 +1,4 @@
-import { NAME_END, NAME_START, usesName } from './names';
+import { dotted, literal, NAME_END, NAME_START, usesName } from './names';
 
 /*
  * A linha que rodou fez o nome apontar para outra lista, ou mexeu na que ele já tinha? Os debuggers do
@@ -11,15 +11,16 @@ const FOR_EACH = /\b(?:for|foreach)\b\s*(?:await\s*)?\(?\s*([^;]*?)\s*(?:\bof\b|
 /** Nestas, a = b copia os itens para dentro da lista que já existia. */
 const COPIES = /\.(?:c|cc|cpp|cxx|h|hpp|go)$/i;
 
-export function rebinds(code: string | undefined, name: string, file: string): boolean {
+export function rebinds(line: string | undefined, name: string, file: string): boolean {
+  const code = line && dotted(line, file);
   if (!code || !usesName(code, name)) return false;
   if ([...code.matchAll(FOR_EACH)].some((m) => usesName(m[1], name))) return true;
   if (COPIES.test(file)) return false;
   // "vs = g[u]", com ou sem tipo. "vs == x", "vs => x", "self.vs = x" e "f(vs=x)" não são isso.
-  const assignment = new RegExp(`(?<!\\.)${NAME_START}${name}${NAME_END}\\s*(?::\\s*[^=;(){}]+)?=(?![=>])\\s*([^;]*)`, 'gu');
+  const assignment = new RegExp(`(?<!\\.)${NAME_START}${literal(name)}${NAME_END}\\s*(?::\\s*[^=;(){}]+)?=(?![=>])\\s*([^;]*)`, 'gu');
   // "p = p.prox" e "n = n[c] ||= {}": o que está guardado num caminho dela é outra coisa. "v = v[1:]" e
   // "v = v.slice(1)" também criam outra lista, mas ali o que saiu da antiga é o que ajuda a entender.
-  const path = new RegExp(`^\\(?${name}(?:\\.[\\p{L}_$][\\p{L}\\p{N}_$]*|\\[[^\\]:]+\\])+\\s*(?:$|[)}]|\\|\\||\\?\\?)`, 'u');
+  const path = new RegExp(`^\\(?${literal(name)}(?:\\.[\\p{L}_$][\\p{L}\\p{N}_$]*|\\[[^\\]:]+\\])+\\s*(?:$|[)}]|\\|\\||\\?\\?)`, 'u');
   return [...code.matchAll(assignment)].some((m) => depth(code.slice(0, m.index)) === 0 && (!usesName(m[1], name) || path.test(m[1].trim())));
 }
 

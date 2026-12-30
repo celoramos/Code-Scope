@@ -1,6 +1,9 @@
-import { objectPaths } from './heapIdentity';
+import { fieldText } from './held';
+import { justFreed } from './freed';
+import { isSyntheticId, objectNames, positions } from './heapIdentity';
 import { MESSAGES, type Language } from './messages';
 import type { HeapObject, Snapshot } from './snapshot';
+import { isThrough, lineRun, toldThrough, viaOf, writtenThrough } from './through';
 
 /*
  * Como desenhar os objetos de um passo. Uma classe que aponta para ela mesma
@@ -67,14 +70,6 @@ export interface ObjectView {
   names: string[];
   fields: { name: string; value: string; ref?: string | null; target?: string }[];
   truncated?: boolean;
-}
-
-/** Como null aparece em cada linguagem. */
-const NULLS = new Set(['null', 'None', 'undefined', 'nil', 'NULL']);
-
-/** Variáveis que apontaram para objeto em algum dos dois passos: o que muda nelas é referência, não valor. */
-export function referenceNames(prev: Snapshot | undefined, next: Snapshot): Set<string> {
-  return new Set([...(prev?.refs ?? []), ...(next.refs ?? [])].map((r) => r.name));
 }
 
 /** Campos que guardam o valor de um nó, em ordem de preferência; @valor no Ruby e _valor no Dart são o mesmo campo. */
@@ -213,7 +208,8 @@ export function arrayAliases(s: Snapshot): Map<string, string[]> {
  * outra variável), campo que mudou. Também diz quando dois nomes são o mesmo
  * array.
  */
-export function explainHeap(prev: Snapshot | undefined, next: Snapshot, language: Language): string[] {
+/** told: as posições de array cuja mudança já foi contada. O objeto que mora numa delas é o mesmo struct, visto por um ponteiro. */
+export function explainHeap(prev: Snapshot | undefined, next: Snapshot, language: Language, told: ReadonlySet<string> = new Set()): string[] {
   const m = MESSAGES[language];
   const out: string[] = [];
   const before = new Map((prev?.heap ?? []).map((o) => [o.id, o]));
@@ -224,16 +220,25 @@ export function explainHeap(prev: Snapshot | undefined, next: Snapshot, language
 
   for (const r of next.refs ?? []) {
     const old = prevRefs.get(r.name);
-    if (prevRefs.has(r.name) && old === r.ref) continue;
-    if (r.ref === null) {
-      if (prevRefs.has(r.name)) out.push(m.refNull(r.name));
-      continue;
-    }
+    // A que passa a valer null é contada com as outras variáveis (diff).
+    if (r.ref === null || old === r.ref) continue;
+    // *lista só é notícia quando o que mudou foi o lugar, e não o ponteiro para ele.
+    if (isThrough(r.name) && !(prev && toldThrough(prev, next, r.name))) continue;
     const obj = after.get(r.ref);
     if (!obj) continue;
+    const holder = holderOf(next, r.ref);
+    if (holder && holder !== r.name) {
+      out.push(r.alias ? m.refOtherName(r.name, holder) : m.refPointsTo(r.name, holder));
+      continue;
+    }
+    if (holder && before.has(r.ref)) continue;
+    if (!holder && obj.place && !(prev?.refs ?? []).some((o) => o.ref === r.ref)) {
+      out.push(r.alias ? m.refOtherName(r.name, obj.place) : m.refPointsTo(r.name, label(r.ref)));
+      continue;
+    }
     if (!before.has(r.ref) && !announced.has(r.ref)) {
       announced.add(r.ref);
-      out.push(m.objectCreated(obj.type, r.name, isNode(obj, next) ? nodeValue(obj) : undefined));
+      out.push((holder ? m.objectHeld : m.objectCreated)(obj.type, r.name, isNode(obj, next) ? nodeValue(obj) : undefined));
       continue;
     }
     // Apontar para um objeto que outra variável já apontava: as duas são o mesmo objeto.
@@ -241,50 +246,59 @@ export function explainHeap(prev: Snapshot | undefined, next: Snapshot, language
     out.push(other ? m.refAlias(r.name, other.name) : m.refPointsTo(r.name, label(r.ref)));
   }
 
-  // Em JavaScript e Python, null/None numa variável não diz o tipo: ela vira valor simples.
-  const nextRefs = new Set((next.refs ?? []).map((r) => r.name));
-  for (const [name, ref] of prevRefs) {
-    if (ref !== null && !nextRefs.has(name) && (next.scalars ?? []).some((v) => v.name === name && NULLS.has(v.value))) out.push(m.refNull(name));
-  }
-
-  const paths = objectPaths(next);
-  const pathOf = (id: string) => [...(paths.get(id) ?? [])].sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+  const pathOf = objectNames(next);
+  const freed = justFreed(prev, next);
+  const written = prev ? writtenThrough(prev, lineRun(prev, next)) : [];
   for (const o of next.heap ?? []) {
     const p = before.get(o.id);
     const path = pathOf(o.id);
-    if (!p || !path) continue;
+    if (!p || !path || positions(o.place).some((at) => told.has(at))) continue;
+    const push = (where: string, text: string) => {
+      const via = viaOf(written, where);
+      out.push(via ? m.throughPointer(text, via.pointer, via.place) : text);
+    };
+    /** Só uma parte dele aparecia, pelo ponteiro para a classe de cima: os outros campos já existiam. */
+    const partial = p.truncated || p.type !== o.type;
     const old = new Map(p.fields.map((f) => [f.name, f]));
     for (const f of o.fields) {
       const was = old.get(f.name);
       const where = fieldPath(path, f.name);
       if (!was) {
         // Em JavaScript e Python o campo nasce na linha que o usa pela primeira vez, quase sempre no construtor.
-        if (!p.truncated) out.push(m.fieldCreated(where, f.ref ? { label: label(f.ref) } : f.ref === null && f.value !== 'undefined' ? null : { value: f.value }));
+        if (!partial) out.push(m.fieldCreated(where, f.ref ? { label: label(f.ref) } : f.ref === null && f.value !== 'undefined' ? null : { value: f.value }));
         if (f.ref) announced.add(f.ref);
         continue;
       }
-      if (f.ref !== undefined || was.ref !== undefined) {
+      // Quem conta o que mudou dentro de this.itens e de self.contatos é diff.
+      if ((f.items && (was.items || f.at)) || (f.entries && was.entries)) continue;
+      if (f.ref) {
         if (f.ref === was.ref) continue;
-        if (f.ref === null || f.ref === undefined) out.push(m.fieldNull(where));
-        else if (!before.has(f.ref) && !announced.has(f.ref)) {
+        if (!before.has(f.ref) && !announced.has(f.ref)) {
           announced.add(f.ref);
-          out.push(m.fieldPointsTo(where, describeObject(after.get(f.ref), false, m, next)));
-        } else out.push(m.fieldPointsTo(where, label(f.ref)));
-      } else if (f.value !== was.value) {
-        out.push(m.fieldChanged(where, was.value, f.value));
+          push(where, m.fieldPointsTo(where, describeObject(after.get(f.ref), false, m, next)));
+        } else push(where, m.fieldPointsTo(where, label(f.ref)));
+      } else if (freed.has(f.value)) continue;
+      else if (was.ref && f.ref === null) push(where, m.fieldNull(where));
+      else {
+        const [from, to] = [prev ? fieldText(was, prev) : was.value, fieldText(f, next)];
+        if (from !== to) push(where, m.fieldChanged(where, from, to));
       }
     }
     const kept = new Set(o.fields.map((f) => f.name));
-    if (!o.truncated) for (const f of p.fields) if (!kept.has(f.name)) out.push(m.fieldRemoved(fieldPath(path, f.name)));
+    if (!o.truncated && p.type === o.type) for (const f of p.fields) if (!kept.has(f.name)) out.push(m.fieldRemoved(fieldPath(path, f.name)));
   }
 
-  // Array com dois nomes: b = a não copia nada.
-  const prevAliases = prev ? arrayAliases(prev) : new Map<string, string[]>();
-  for (const [id, names] of arrayAliases(next)) {
-    const had = prevAliases.get(id) ?? [];
-    for (const name of names.slice(1)) if (!had.includes(name)) out.push(m.arrayAlias(names[0], name));
-  }
-  return out;
+  return [...out, ...aliasNotes(prev, next, language)];
+}
+
+/** Array com dois nomes, no passo em que eles viram o mesmo: b = a não copia nada, e passar o array para uma função também não. */
+export function aliasNotes(prev: Snapshot | undefined, next: Snapshot, language: Language): string[] {
+  const before = prev ? arrayAliases(prev) : new Map<string, string[]>();
+  return [...arrayAliases(next)].flatMap(([id, names]) => {
+    // O id que o painel inventa muda a cada parada: quem diz que o array é o mesmo são os nomes.
+    const had = isSyntheticId(id) ? [...before.values()].find((group) => group.includes(names[0])) : before.get(id);
+    return names.slice(1).filter((name) => !had?.includes(name)).map((name) => MESSAGES[language].arrayAlias(names[0], name));
+  });
 }
 
 /** O que o painel destaca: objetos que acabaram de aparecer e campos que mudaram. */
@@ -307,12 +321,15 @@ export function heapDelta(prev: Snapshot | undefined, next: Snapshot): HeapDelta
     const old = new Map(p.fields.map((f) => [f.name, f]));
     const changed = o.fields.filter((f) => {
       const was = old.get(f.name);
-      return was ? was.value !== f.value || was.ref !== f.ref : !p.truncated;
+      return was ? was.value !== f.value || was.ref !== f.ref || JSON.stringify([was.items, was.entries]) !== JSON.stringify([f.items, f.entries]) : !p.truncated && p.type === o.type;
     });
     if (changed.length > 0) delta.fields[o.id] = changed.map((f) => f.name);
   }
   return delta;
 }
+
+/** A variável em que o objeto mora, se é de uma. */
+const holderOf = (s: Snapshot, id: string): string | undefined => s.refs?.find((r) => r.holds && r.ref === id)?.name;
 
 function isNode(o: HeapObject, s: Snapshot): boolean {
   const types = new Map((s.heap ?? []).map((x) => [x.id, x.type]));
@@ -328,6 +345,7 @@ function describeObject(o: HeapObject | undefined, existed: boolean, m: (typeof 
   // Objeto guardado num array: o nome da posição diz mais que o tipo ("turma[2] (Caio)").
   const inArray = s.arrays.flatMap((a) => (a.refs ?? []).map((id, i) => (id === o.id ? `${a.name}[${i}]` : undefined))).find(Boolean);
   if (inArray) return `${inArray} (${value})`;
+  if (o.place) return o.place.endsWith(']') ? `${o.place} (${value})` : o.place;
   if (isNode(o, s)) return existed ? m.nodeLabel(value) : m.newNodeLabel(value);
   return existed ? m.objectLabel(o.type, value) : m.newObjectLabel(o.type, value);
 }

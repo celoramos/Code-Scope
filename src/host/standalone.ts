@@ -11,7 +11,7 @@ import { LessonTrail } from '../core/lessonTrail';
 import { ProgramPanel } from '../core/programPanel';
 import { declaredClasses, declaredEnums } from '../debug/adapters/adapter';
 import type { Session } from '../debug/dapCollector';
-import { makeFrame, type FrameOptions } from '../model/frame';
+import { frameOrLine, type FrameOptions } from '../model/frame';
 import { History } from '../model/history';
 import { explainJavac, explainNoStart, javacProblem } from '../model/javacErrors';
 import { parseSession, serializeSession, summarizeSession, type SessionSummary } from '../model/session';
@@ -24,6 +24,7 @@ import { FEEDBACK_URL, invalidSession, readError } from '../webview/strings';
 import { fillViewer } from '../webview/viewerSession';
 import { LANGUAGE_SETTINGS } from '../language';
 import { StopSequence } from '../core/stopSequence';
+import { Threads } from '../core/threads';
 import { request, type HostEvent, type RunAnswer } from './bridge';
 
 const language: Language = document.documentElement.lang.startsWith('pt') ? 'pt' : 'en';
@@ -35,6 +36,7 @@ const history = new History();
 let state: 'idle' | 'running' | 'ended' = 'idle';
 /** Cada parada ganha um número; uma coleta só publica se ainda for a mais recente. */
 const stops = new StopSequence();
+const threads = new Threads();
 /** Sessão salva ao lado da atual, depois de "Comparar". */
 let compared: SessionSummary | undefined;
 /** Classes dos outros arquivos do projeto (No.java ao lado do Main.java), lidas uma vez por sessão. */
@@ -189,11 +191,18 @@ const session: Session = {
 function showCurrent() {
   const step = history.current();
   if (!step) return;
-  const compare = compared && { current: summarizeSession(history.all()), saved: compared };
-  const frame = makeFrame(step, frameOptions);
+  const compare = compared && { current: history.summary(), saved: compared };
+  const { frame, failure } = frameOrLine(step, frameOptions);
   postToPanel({ type: 'render', frame: { ...frame, ...(compare ? { compare } : {}) } });
+  if (failure) failed(failure);
   panel.shown(frame);
   void trail.shown(frame).catch(logError);
+}
+
+/** O passo que não deu para ler ou desenhar avisa no painel. */
+function failed(err: unknown) {
+  logError(err);
+  postToPanel({ type: 'error', text: readError(language, err) });
 }
 
 function setState(s: typeof state) {
@@ -201,8 +210,9 @@ function setState(s: typeof state) {
   postToPanel({ type: 'session', state: s });
 }
 
-async function onStopped(threadId: number | undefined, reason: string | undefined, debugType: string) {
+async function onStopped({ threadId, reason, stepped, debugType }: Extract<HostEvent, { type: 'stopped' }>) {
   const gen = stops.start();
+  const thread = threads.of({ id: '', type: debugType }, threadId);
   panel.event('stopped');
   panel.stopped();
   try {
@@ -216,9 +226,12 @@ async function onStopped(threadId: number | undefined, reason: string | undefine
         return toSource(text);
       },
       projectDeclarations: (_file, extensions) => (declarations ??= readDeclarations(extensions).catch(() => ({ classes: new Set(), enums: new Set() }))),
-      previous: history.last(),
+      thread,
+      past: history.of(thread),
       missed: stops.missed,
       reason,
+      stepped,
+      dropped: () => !stops.isCurrent(gen),
     });
     if (!step || !stops.isCurrent(gen)) return;
     const lost = stops.takeLost();
@@ -228,9 +241,7 @@ async function onStopped(threadId: number | undefined, reason: string | undefine
     history.push(step.snapshot);
     showCurrent();
   } catch (err) {
-    if (!stops.isCurrent(gen)) return;
-    logError(err);
-    postToPanel({ type: 'error', text: readError(language, err) });
+    if (stops.isCurrent(gen)) failed(err);
   } finally {
     if (stops.isCurrent(gen)) panel.readDone();
     stops.finish(gen);
@@ -241,6 +252,7 @@ function receive(event: HostEvent) {
   switch (event.type) {
     case 'session-start':
       history.clear();
+      threads.clear();
       sources.clear();
       declarations = undefined;
       postToPanel({ type: 'reset' });
@@ -269,7 +281,7 @@ function receive(event: HostEvent) {
       else void trail.go('list').catch(logError);
       break;
     case 'stopped':
-      void onStopped(event.threadId, event.reason, event.debugType);
+      void onStopped(event);
       break;
     case 'present':
       document.documentElement.classList.toggle('is-present', event.on);

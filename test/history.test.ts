@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import { makeFrame } from '../src/model/frame';
 import { History, MAX_STEPS } from '../src/model/history';
 import type { Snapshot } from '../src/model/snapshot';
 
@@ -47,6 +48,38 @@ describe('History', () => {
     assert.equal(h.current()?.total, MAX_STEPS);
     while (h.back());
     assert.equal(h.current()?.snapshot.line, 6);
+  });
+
+  describe('contas do algoritmo depois do limite', () => {
+    const steps = MAX_STEPS + 225;
+    /** Cada parada compara duas posições, e a linha entre uma e outra troca as duas de lugar. */
+    const run = () => {
+      const h = new History();
+      for (let k = 0; k < steps; k++) {
+        h.push({
+          ...snap(8),
+          arrays: [{ name: 'v', values: k % 2 ? ['1', '5'] : ['5', '1'], length: 2 }],
+          pointers: [{ name: 'j', value: 0 }],
+          condition: { keyword: 'if', line: 8, text: 'v[j] > v[j + 1]', parts: [], ops: [] },
+        });
+      }
+      return h;
+    };
+
+    it('os passos que saíram do histórico continuam contados', () => {
+      const { stats } = makeFrame(run().current()!);
+      assert.deepEqual([stats.comparisons, stats.swaps], [steps, steps - 1]);
+    });
+
+    it('voltando, valem as contas daquele passo', () => {
+      const h = run();
+      h.back();
+      assert.equal(makeFrame(h.current()!).stats.comparisons, steps - 1);
+    });
+
+    it('o resumo para comparar com outra execução também conta todos', () => {
+      assert.deepEqual(run().summary(), { file: 'X.java', steps, comparisons: steps, swaps: steps - 1 });
+    });
   });
 
   it('goto pula para qualquer passo e para nas pontas', () => {

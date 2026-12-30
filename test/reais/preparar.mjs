@@ -7,6 +7,7 @@
 // em test/reais/gerados.txt, e a próxima rodada apaga esses arquivos antes de começar.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { baixar } from './baixar.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 if (!process.env.CI && !process.argv.includes('--forcar')) {
@@ -41,11 +42,9 @@ function escrever(file, texto) {
 // Os arquivos do TheAlgorithms/JavaScript usam import e export.
 escrever(path.join(pastas.javascript, 'package.json'), '{ "type": "module" }\n');
 
-async function baixar(lang, arquivo) {
+async function trazer(lang, arquivo) {
   const { url, commit } = repos[lang];
-  const resposta = await fetch(`${url}/${commit}/${arquivo}`);
-  if (!resposta.ok) throw new Error(`${lang} ${arquivo}: HTTP ${resposta.status}`);
-  let texto = await resposta.text();
+  let texto = await baixar(`${url}/${commit}/${arquivo}`);
   // Sem o package, a classe fica no pacote padrão, junto do driver.
   if (lang === 'java') texto = texto.replace(/^package [\w.]+;\s*$/m, '');
   escrever(path.join(pastas[lang], path.basename(arquivo)), texto);
@@ -54,7 +53,7 @@ async function baixar(lang, arquivo) {
 const camel = (id) => id.split('-').slice(1).map((p) => p[0].toUpperCase() + p.slice(1)).join('');
 const plano = [];
 for (const caso of casos) {
-  for (const arquivo of caso.arquivos) await baixar(caso.lang, arquivo);
+  for (const arquivo of caso.arquivos) await trazer(caso.lang, arquivo);
   if (caso.lang === 'java') {
     const classe = `Rodar${camel(caso.id)}`;
     const corpo = caso.linhas.map((l) => `        ${l}`).join('\n');

@@ -17,6 +17,21 @@ const BEFORE_OBJECT = /(?:[=(,:?[&|]|(?<![\p{L}\p{N}_$.])(?:return|yield|in|of|n
 /** "else", "do", "case 1:" e "default:" não são parte do comando que vem depois deles. */
 const PREFIX = /^\s*(?:(?:else|do|try|finally)(?![\p{L}\p{N}_$])\s*|(?:case\s[^:]*|default)\s*:\s*)/u;
 
+/** Depois destas palavras, a chave abre um bloco; depois de qualquer outra coisa, uma função. */
+const BLOCK_WORD = /^\s*(?:\}\s*)?(?:await\s+)?(?:if|else|for|foreach|while|do|switch|case|default|try|catch|finally|using|lock|fixed|checked|unchecked|unsafe)(?![\p{L}\p{N}_])/u;
+
+/**
+ * A chave em que o vsdbg parou. Ele para na que abre e na que fecha cada bloco, mesmo com outro comando na linha: em
+ * "} while (x);", o bloco acabou e o while ainda não testou nada; em "if (x) {", o teste já foi. opens: o começo da
+ * função, com o nome dela na linha.
+ */
+export function braceAt(line: string, column: number): (Command & { opens?: true }) | undefined {
+  const from = column - 1;
+  if (line[from] !== '{' && line[from] !== '}') return undefined;
+  const opens = line[from] === '{' && line.slice(0, from).trim() !== '' && !BLOCK_WORD.test(line);
+  return { from, code: line[from], ...(opens ? { opens } : {}) };
+}
+
 interface Open {
   char: string;
   /** Começo do comando de fora. */

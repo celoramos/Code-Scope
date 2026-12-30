@@ -165,6 +165,6 @@ describe('a variável que troca de tipo', () => {
 
   it('a que vira lista, ou deixa de ser uma, não sai de escopo', () => {
     assert.deepEqual(diff(five, list), [{ kind: 'array-added', array: 'x', length: 1, structure: 'list' }]);
-    assert.deepEqual(diff(list, five), [{ kind: 'pointer', name: 'x', from: undefined, to: 5 }]);
+    assert.deepEqual(diff(list, five), [{ kind: 'scalar', name: 'x', from: '[1]', to: '5' }]);
   });
 });

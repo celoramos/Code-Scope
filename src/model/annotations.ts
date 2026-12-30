@@ -79,7 +79,7 @@ export function parseAnnotations(source: string): Annotations {
 
 function isCode(text: string): boolean {
   const t = text.trim();
-  return t !== '' && !/^(\/\/|#|\/\*|\*)/.test(t);
+  return t !== '' && !/^(\/\/|#|\/\*|\*(?=[\s/]|$))/.test(t);
 }
 
 function addNotes(notes: Map<number, string[]>, line: number, added: string[]) {

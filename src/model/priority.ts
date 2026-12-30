@@ -1,3 +1,4 @@
+import { everyArray } from './diff';
 import { MESSAGES, type Language } from './messages';
 import type { Snapshot } from './snapshot';
 
@@ -26,8 +27,9 @@ const REPLACE = /\bheap(?:replace|pushpop)\s*\(/;
 function told(prev: Snapshot, next: Snapshot, language: Language): Map<string, string[]> {
   const m = MESSAGES[language];
   const out = new Map<string, string[]>();
-  for (const a of next.arrays) {
-    const p = prev.arrays.find((x) => x.name === a.name);
+  const before = new Map(everyArray(prev).map((a) => [a.name, a]));
+  for (const a of everyArray(next)) {
+    const p = before.get(a.name);
     if (a.kind !== 'heap' || !p) continue;
     const added = missing(a.values, p.values);
     const removed = missing(p.values, a.values);

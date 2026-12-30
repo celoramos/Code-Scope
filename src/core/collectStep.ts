@@ -1,25 +1,33 @@
 import { collectSnapshot, type Collected, type FramePlace, type Limits, type Session } from '../debug/dapCollector';
 import { applyCollectionRoles, applyEmptyMaps, pickAdapter } from '../debug/adapters';
-import { declaredClasses, declaredEnums } from '../debug/adapters/adapter';
+import { declaredClasses, declaredEnums, type LanguageAdapter } from '../debug/adapters/adapter';
 import { evaluateCondition, type HeaderRun } from '../debug/conditionEval';
 import { readErrorText, readExceptionInfo, type ExceptionInfoBody } from '../debug/exceptionFilters';
 import { parseAnnotations } from '../model/annotations';
+import { arrayParameters, walkersAt } from '../model/arrayParameters';
 import { blockOf, breaksOut, headerAt, inCatch, inSameLoop } from '../model/block';
+import { doneBefore, type Done } from '../model/blocks';
 import { ownCall } from '../model/callee';
-import { commandAt } from '../model/command';
-import { callChanges } from '../model/calls';
+import { braceAt, commandAt } from '../model/command';
+import { callChanges, otherCall, stackSize } from '../model/calls';
+import { lastHere } from '../model/callerLine';
 import { parseClasses } from '../model/classes';
+import { catchAround, notYetRun } from '../model/csharpDeclarations';
+import { cConstants } from '../model/constants';
+import { baseClasses, implementations, resolveType, typedefs, withIncluded, type TypeNames } from '../model/cTypes';
 import { walkedBy } from '../model/graph';
 import { indexNames } from '../model/indexNames';
 import { isLoop, parseCondition, type Syntax } from '../model/condition';
 import { dropDefinitions, dropVariables, libraryModules, loopVariables, notYetAssigned, notYetDeclared, variableNames, type Before } from '../model/declared';
-import { enclosingFunction } from '../model/enclosing';
+import { detourTo } from '../model/detour';
+import { constructorHeader, constructorText, enclosingFunction } from '../model/enclosing';
+import { FAULT_LANGUAGES, faultOf } from '../model/fault';
 import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
-import { braceFunctions, functionAt } from '../model/functionAt';
-import { keepLoopNames, loopNames, notYetBound } from '../model/loopNames';
+import { StructMemory } from '../debug/structCells';
+import { braceFunctions, filePauses, functionAt, unnamedAt } from '../model/functionAt';
+import { keepLoopNames, keepNames, loopNames, notYetBound } from '../model/loopNames';
 import { IDENT, NAME_END, usesName } from '../model/names';
 import { usedNames } from '../model/outer';
-import { pointerLengths } from '../model/pointerLengths';
 import type { Snapshot } from '../model/snapshot';
 import { notYetCreated } from '../model/tdz';
 import { applyTextRoles } from '../model/text';
@@ -39,6 +47,8 @@ export interface Source {
 export interface Declarations {
   classes: ReadonlySet<string>;
   enums: ReadonlySet<string>;
+  /** Os nomes que o C dá aos tipos (typedef). */
+  types?: TypeNames;
 }
 
 export interface StepOptions {
@@ -52,11 +62,16 @@ export interface StepOptions {
    * da linguagem do arquivo parado. Sem isto, só valem as classes do próprio arquivo.
    */
   projectDeclarations?: (file: string, extensions: readonly string[]) => Promise<Declarations> | undefined;
+  /** O número da thread que parou (Threads). */
+  thread?: number;
+  /** Os passos de antes dela, do mais antigo ao mais recente. */
+  past?: readonly Snapshot[];
+  /** O mais recente deles, para quem só tem ele. */
   previous?: Snapshot;
   reason?: string;
   /** O erro que parou o programa, como o debugger ou o próprio programa o escreveu. */
   errorText?: string;
-  /** Foi um passo pedido (F10 ou F11) que chegou aqui, e não o Continuar. */
+  /** Foi um passo pedido (F10 ou F11) que chegou aqui, e não o Continuar nem o sair da função (Shift+F11). */
   stepped?: boolean;
   /** Houve paradas que o painel não leu entre previous e esta. */
   missed?: boolean;
@@ -65,6 +80,8 @@ export interface StepOptions {
    * leitura, ela é refeita. Sem isto, as referências valem enquanto o programa estiver parado.
    */
   renewed?: () => number;
+  /** Outra parada já chegou: esta leitura vai ser descartada, e não pede mais nada ao debugger. */
+  dropped?: () => boolean;
 }
 
 export interface Step {
@@ -74,31 +91,51 @@ export interface Step {
 
 const MAX_REREADS = 3;
 
+/** Função do C# que entrega os itens um por um. */
+const ITERATES = /\byield\s+(?:return|break)\b/;
+
+/** O que a função já fez em cada linha: num laço, o programa volta às mesmas. Vale enquanto o texto dele for este. */
+const doneInLines = { program: '', lines: new Map<string, Done>() };
+
+function doneAt(file: string, source: string, line: number, program: string): Done {
+  if (doneInLines.program !== program) Object.assign(doneInLines, { program, lines: new Map() });
+  const key = `${file}:${line}`;
+  const done = doneInLines.lines.get(key) ?? doneBefore(source, line, program);
+  doneInLines.lines.set(key, done);
+  return done;
+}
+
 /** No Lua, a função local passa a existir na linha do end dela, e não na do nome. */
 const LOCAL_FUNCTION = new RegExp(`^\\s*local\\s+(?:function\\s+(${IDENT})|(${IDENT})\\s*=\\s*function\\b)`, 'u');
 
-export async function collectStep(session: Session, threadId: number | undefined, opts: StepOptions): Promise<Step | undefined> {
+export async function collectStep(session: Session, threadId: number | undefined, options: StepOptions): Promise<Step | undefined> {
+  const opts = { previous: options.past?.at(-1), ...options };
   for (let left = MAX_REREADS; ; left--) {
     // As referências que a leitura usa começam no primeiro pedido de escopos: antes dele não há o que perder.
     let before: number | undefined;
     const watched: Session = {
       customRequest(command, args) {
+        if (opts.dropped?.()) return Promise.reject(new Error('outra parada chegou'));
         if (command === 'scopes') before ??= opts.renewed?.();
         return session.customRequest(command, args);
       },
     };
     // A referência velha pode dar erro ou ser já a de outra variável: nos dois casos a leitura não vale.
     const stale = () => left > 0 && before !== undefined && opts.renewed?.() !== before;
+    const structs = StructMemory.of(session);
     try {
-      const step = await readStep(watched, threadId, opts);
-      if (!stale()) return step;
+      const step = await readStep(watched, threadId, opts, structs);
+      if (!stale()) {
+        structs.keep();
+        return step;
+      }
     } catch (err) {
       if (!stale()) throw err;
     }
   }
 }
 
-async function readStep(session: Session, threadId: number | undefined, opts: StepOptions): Promise<Step | undefined> {
+async function readStep(session: Session, threadId: number | undefined, opts: StepOptions, structs: StructMemory): Promise<Step | undefined> {
   const thread = threadId ?? (await firstThread(session));
   if (thread === undefined) return undefined;
   // O mesmo arquivo serve para achar as classes do aluno e o texto da linha.
@@ -109,28 +146,53 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   };
   // As classes de um objeto podem morar em outro arquivo do programa: as do projeto entram junto.
   const project = async (file: string) => (await opts.projectDeclarations?.(file, pickAdapter(opts.debugType, file).extensions)?.catch(() => undefined)) ?? undefined;
+  /** O arquivo com os .h que ele inclui: em C, o struct quase sempre mora num deles. */
+  const texts = new Map<string, Promise<Map<string, string>>>();
+  const included = (file: string): Promise<Map<string, string>> => {
+    const known = texts.get(file) ?? withIncluded(file, async (f) => (await sourceOf(f))?.text);
+    texts.set(file, known);
+    return known;
+  };
+  const textsOf = async (file: string): Promise<string[]> => [...(await included(file)).values()];
+  /** Os nomes que o arquivo de C dá aos tipos. O .h de outra pasta (gcc -I) só aparece entre os do projeto. */
+  const types = new Map<string, Promise<TypeNames>>();
+  const typesOf = (file: string): Promise<TypeNames> => {
+    const known = types.get(file) ?? Promise.all([textsOf(file), project(file)]).then(([own, others]) => new Map([...(others?.types ?? []), ...[...own].reverse().flatMap((text) => [...typedefs(text)])]));
+    types.set(file, known);
+    return known;
+  };
+  /** O arquivo com os outros em que podem estar as funções que ele chama. */
+  const programText = async (file: string): Promise<string> => {
+    const own = await included(file);
+    const others = await Promise.all([...own.keys()].flatMap(implementations).map(async (f) => (own.has(f) ? undefined : (await sourceOf(f))?.text)));
+    return [...own.values(), ...others.filter((text) => text !== undefined)].join('\n');
+  };
+  const declared = async (file: string, find: (source: string) => Set<string>, from: 'classes' | 'enums') => {
+    const own = await textsOf(file);
+    return own.length > 0 ? new Set([...own.flatMap((text) => [...find(text)]), ...((await project(file))?.[from] ?? [])]) : undefined;
+  };
   const collected = await collectSnapshot(session, thread, (file) => pickAdapter(opts.debugType, file), opts.limits, {
-    userTypes: async (file) => {
-      const s = await sourceOf(file);
-      if (!s) return undefined;
-      const others = await project(file);
-      return others ? new Set([...declaredClasses(s.text), ...others.classes]) : declaredClasses(s.text);
+    typeOf: async (file, adapter) => {
+      if (adapter.id !== 'c') return undefined;
+      const names = await typesOf(file);
+      return names.size > 0 ? (type) => resolveType(type, names) : undefined;
     },
-    enumTypes: async (file) => {
-      const s = await sourceOf(file);
-      if (!s) return undefined;
-      const others = await project(file);
-      return others ? new Set([...declaredEnums(s.text), ...others.enums]) : declaredEnums(s.text);
-    },
+    userTypes: (file) => declared(file, declaredClasses, 'classes'),
+    enumTypes: (file) => declared(file, declaredEnums, 'enums'),
+    parentTypes: async (file) => new Set((await textsOf(file)).flatMap(baseClasses)),
     lines: async (file) => (await sourceOf(file))?.lines,
     previous: opts.previous,
+    past: opts.past,
+    walked: opts.reason === 'step' && opts.stepped !== false,
+    stepped: opts.stepped === true && !opts.missed,
+    structs,
     // Dentro de uma função: os nomes que ela usa, para trazer as globais, os static e o closure.
-    outer: async (file, line, adapter) => {
+    outer: async ({ name, line }, file, adapter) => {
       const s = await sourceOf(file);
       if (!s) return undefined;
       const python = adapter.id === 'python';
       const text = adapter.braced?.(s.text) ?? s.text;
-      const fn = enclosingFunction(text, line, python);
+      const fn = enclosingFunction(text, line, python) ?? constructorText(text, name);
       if (!fn && adapter.looseGlobals) {
         const declared = adapter.outerNames?.(s.text) ?? [];
         // A que só aparece mais abaixo ainda não existe: perguntar por ela dá erro ou um vazio que não é dela.
@@ -143,22 +205,47 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
       const s = await sourceOf(file);
       return s ? functionAt(adapter.braced?.(s.text) ?? s.text, line, name, adapter.id === 'python') : undefined;
     },
-    pointerLengths: async (file, line) => {
-      const s = await sourceOf(file);
-      return s ? pointerLengths(s.text, line) : undefined;
+    unnamedAt: async (f, own, adapter) => {
+      const s = await sourceOf(f.source?.path ?? '');
+      return s ? unnamedAt(adapter.braced?.(s.text) ?? s.text, f, own, adapter.id) : undefined;
     },
-    // Em C, a variável declarada mais abaixo guarda lixo: só entra quando a declaração rodar.
+    filePauses: async (file, line) => {
+      const s = await sourceOf(file);
+      return s && filePauses(s.text, line);
+    },
+    pointerCode: async (file, line) => {
+      const s = await sourceOf(file);
+      if (!s) return undefined;
+      const [types, texts, program] = await Promise.all([typesOf(file), textsOf(file), programText(file)]);
+      return { parameters: arrayParameters(s.text, line, types, cConstants(texts.join('\n'))), walks: walkersAt(s.text, line), done: () => doneAt(file, s.text, line, program) };
+    },
+    programText,
+    // Em C, a variável declarada mais abaixo guarda lixo, e em C#, 0, null ou o valor da volta anterior: só entra
+    // quando a declaração rodar.
     notYetDeclared: async (at, vars, adapter) => {
       const unborn = adapter.unborn ?? adapter.unavailable;
-      if (adapter.id !== 'c' && unborn === undefined) return undefined;
+      if (!LISTS_EARLY.has(adapter.id) && unborn === undefined) return undefined;
       const s = await sourceOf(at.file);
       if (!s) return undefined;
+      if (adapter.id === 'csharp') return notYetRun(s.text, at.line, at.column, vars, { ...sameCallBefore(opts.previous, at), stepped: opts.stepped === true && !opts.missed });
       if (unborn !== undefined) return notYetAssigned(adapter.braced?.(s.text) ?? s.text, at.line, vars.filter((v) => v.value === unborn).map((v) => v.name));
-      return notYetDeclared(s.text, at.line, vars.map((v) => v.name), sameCallBefore(opts.previous, at));
+      const names = vars.map((v) => v.name);
+      const before = sameCallBefore(opts.previous, at);
+      const stopped = before.stopped ?? (before.line === undefined ? undefined : { line: before.line, code: s.lines[before.line - 1] });
+      if (stopped && opts.stepped === true && !opts.missed && detourTo(s.text, at.line, stopped) === 'command') {
+        const had = new Set(before.names);
+        return new Set(names.filter((n) => !had.has(n)));
+      }
+      return notYetDeclared(s.text, at.line, names, before, await typesOf(at.file));
     },
-    inCatch: async (file, line, name, adapter) => {
+    inCatch: async ({ file, line, column }, name, adapter) => {
       const s = await sourceOf(file);
+      if (s && adapter.id === 'csharp') return catchAround(s.text, line, column)?.name === name;
       return s ? inCatch(adapter.braced ? adapter.braced(s.text).split('\n') : s.lines, line, adapter.id === 'python', name) : undefined;
+    },
+    catchAt: async ({ file, line, column }) => {
+      const s = await sourceOf(file);
+      return s && catchAround(s.text, line, column);
     },
   });
   if (!collected) return undefined;
@@ -166,7 +253,10 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   const source = await sourceOf(snap.file);
   // Onde ficam os blocos e as funções: o próprio texto ou, no Ruby e no Lua, o equivalente com chaves.
   const shaped = source && collected.adapter.braced ? toSource(collected.adapter.braced(source.text)) : source;
-  snap.code = source?.lines[snap.line - 1]?.trim();
+  const column = collected.raw.frame.column;
+  const line = shaped?.lines[snap.line - 1];
+  const brace = collected.adapter.id === 'csharp' && line && column ? braceAt(line, column) : undefined;
+  snap.code = brace && !brace.opens ? brace.code : source?.lines[snap.line - 1]?.trim();
   if (source) applyEmptyMaps(snap, source.text, collected.adapter);
   if (source) applyCollectionRoles(snap, source.text, collected.adapter);
   if (source) applyTextRoles(snap, source.text);
@@ -187,6 +277,7 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   // Classes do arquivo: herança (polimorfismo) e se escrevem equals (identidade e igualdade).
   const classes = shaped ? parseClasses(shaped.text) : {};
   if (Object.keys(classes).length > 0) snap.classes = classes;
+  if (opts.thread !== undefined) snap.thread = opts.thread;
   // Exercício e notas do professor vêm de comentários no próprio arquivo.
   if (source) {
     const { notes, exercise } = parseAnnotations(source.text);
@@ -195,22 +286,28 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
     if (exercise) snap.exercise = exercise;
   }
   if (opts.reason === 'exception') snap.exception = await readException(session, thread, opts.errorText);
-  const enters = shaped && !snap.exception ? ownCall(shaped.lines[snap.line - 1]?.trim(), shaped.text, collected.adapter.id === 'python') : undefined;
+  const enters = shaped && !snap.exception && !brace ? ownCall(shaped.lines[snap.line - 1]?.trim(), shaped.text, collected.adapter.id === 'python') : undefined;
   if (enters) snap.enters = enters;
   const syntax = conditionSyntax(collected.adapter.id);
-  const column = collected.raw.frame.column;
-  const line = shaped?.lines[snap.line - 1];
-  const place = shaped ? headerAt(shaped.lines, snap.line, syntax, column) : undefined;
-  const block = shaped ? blockOf(shaped.lines, snap.line, syntax, column) : undefined;
+  // Na chave que fecha um bloco, o que vem depois dela na linha ainda não rodou, e pode nem rodar.
+  const headers = brace?.code === '}' ? undefined : shaped?.lines;
+  const place = headers && headerAt(headers, snap.line, syntax, column);
+  const block = headers && blockOf(headers, snap.line, syntax, column);
   if (block) snap.block = block;
-  const reason = opts.stepped && opts.previous && walkedTo(opts.previous, snap, shaped?.lines ?? [], syntax) ? 'step' : opts.reason;
+  if (source && collected.adapter.id === 'c' && opts.stepped === true && !opts.missed) followDetour(snap, source, opts);
+  const reason = opts.stepped && opts.previous && (snap.detour || walkedTo(opts.previous, snap, shaped?.lines ?? [], syntax)) ? 'step' : opts.reason;
   if (reason === 'breakpoint' && opts.previous) snap.jumped = true;
+  if (opts.reason === 'step' && opts.stepped === false) snap.steppedOut = true;
   if (!opts.missed) keepLoopNames(snap, opts.previous, loopNames(snap.code, collected.adapter.id), block);
+  // O Dart esconde os parâmetros enquanto o construtor prepara os campos, e o corpo ainda vai usar todos.
+  const given = source && collected.adapter.id === 'dart' && reason === 'step' && !opts.missed ? constructorHeader(source.text, collected.raw.frame.name) : undefined;
+  const entered = given && lastHere([...(opts.past ?? []), snap]);
+  if (entered) keepNames(snap, entered, (name) => usesName(given, name));
   // O gdb para no for antes de o "int i = 0" rodar: ali o i também é lixo.
   if (source && collected.adapter.id === 'c' && (!opts.previous || (!opts.missed && loopArrival(opts.previous, snap, block, reason) === 'start'))) dropVariables(snap, loopVariables(source.text, snap.line));
   // O js-debug e o vsdbg param em cada comando da linha.
-  const here = line && column && STOPS_AT_COMMANDS.has(collected.adapter.id) ? commandAt(line, column) : undefined;
-  if (here) snap.here = here;
+  const here = brace ?? (line && column && STOPS_AT_COMMANDS.has(collected.adapter.id) ? commandAt(line, column) : undefined);
+  if (here) snap.here = { from: here.from, code: here.code };
   const breaks = shaped && syntax !== 'python' ? breaksOut(shaped.lines, snap.line, column) : undefined;
   if (breaks) snap.breaks = breaks;
   if (shaped && syntax !== 'python' && line?.trim().startsWith('}')) {
@@ -220,10 +317,29 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
     if (name && snap.calls?.at(-1)?.name !== name) snap.makes = name;
     else if (closed) snap.ends = true;
   }
+  const language = FAULT_LANGUAGES.find((id) => id === collected.adapter.id);
+  if (source && language && opts.previous) {
+    const { debugTypes } = collected.adapter;
+    // No js-debug, o F10 que para num breakpoint pode ter perdido o passo: outras chamadas rodaram no meio.
+    const walked = !opts.missed && opts.stepped !== false && (reason === undefined || reason === 'step' || (opts.stepped === true && language !== 'javascript'));
+    const before = (await sourceOf(opts.previous.file))?.text ?? '';
+    const fault = faultOf({ prev: opts.previous, next: snap, past: opts.past ?? [opts.previous], language, walked, known: debugTypes.includes(opts.debugType), thrown: collected.thrown === true, source: source.text, before });
+    if (fault) snap.fault = fault;
+  }
+  if (collected.adapter.id === 'c' && opts.stepped !== false && !opts.missed && !snap.detour) keepAtEnd(snap, opts.previous);
+  if (snap.detour && snap.detour.kind !== 'back') return { snapshot: snap, collected };
   // O debugpy também conta o que a biblioteca chamou por dentro (o decorating_function do lru_cache): só
   // interessa a função que o código do aluno escreve, na linha que rodou ou num def.
   const gave = snap.returned?.function;
-  if (gave && source && !usesName(opts.previous?.code ?? '', gave) && !new RegExp(`^\\s*(?:async\\s+)?(?:def|class)\\s+${gave}${NAME_END}`, 'mu').test(source.text)) delete snap.returned;
+  const left = opts.previous?.calls?.at(-1);
+  // No Java e no C#, vale também o que acabou de sair da pilha.
+  const ended = /^(?:java|csharp)$/.test(collected.adapter.id) && left?.name === gave;
+  if (gave && source && !ended && !usesName(opts.previous?.code ?? '', gave) && !new RegExp(`^\\s*(?:async\\s+)?(?:def|class)\\s+${gave}${NAME_END}`, 'mu').test(source.text)) delete snap.returned;
+  if (collected.adapter.id === 'csharp' && snap.returned && opts.previous && left) {
+    // De um iterador, o vsdbg conta o true ou o false com que ele diz se ainda há itens.
+    const text = gave === left.name ? (await sourceOf(opts.previous.file))?.text : undefined;
+    if (gave ? text && ITERATES.test(functionAt(text, opts.previous.line, gave, false)?.text ?? '') : left.kind !== 'anonymous') delete snap.returned;
+  }
   // A linha parada testa uma condição? Cada parte vira verdadeiro ou falso antes de rodar. Parado no corpo,
   // na mesma linha, a condição já foi testada: perguntar de novo diria "vai entrar no if" a quem já entrou.
   // Com for (...) for (...) na mesma linha, vale o laço em que o programa está.
@@ -261,8 +377,12 @@ function sameCallBefore(previous: Snapshot | undefined, at: FramePlace): Before 
   const k = at.height - (previous?.callsBelow?.total ?? 0);
   const call = previous?.calls?.[k];
   if (!previous || !call || call.name !== at.name) return {};
-  return { line: call.line, names: k === (previous.calls?.length ?? 0) - 1 ? variableNames(previous) : call.vars.map((v) => v.name) };
+  const top = k === (previous.calls?.length ?? 0) - 1;
+  return { line: call.line, waiting: at.waiting, names: top ? variableNames(previous) : call.vars.map((v) => v.name), ...(top ? { code: previous.here?.code, stopped: previous } : {}) };
 }
+
+/** Listam a variável antes de a linha dela rodar, sem dizer que ela ainda não tem valor. */
+const LISTS_EARLY = new Set<LanguageAdapter['id']>(['c', 'csharp']);
 
 const STOPS_AT_COMMANDS = new Set(['javascript', 'csharp']);
 
@@ -314,6 +434,45 @@ function startsLoop(snap: Snapshot, opts: StepOptions, run: HeaderRun | undefine
 function conditionSyntax(adapter: string): Syntax {
   // O if e o while do Rust também não têm parênteses.
   return adapter === 'rust' ? 'go' : adapter === 'python' || adapter === 'go' ? adapter : 'c';
+}
+
+const PLACE = ['line', 'code', 'block', 'condition', 'here', 'breaks', 'ends', 'notes'] as const;
+const VARIABLES = ['arrays', 'maps', 'pointers', 'scalars', 'refs', 'heap', 'unread', 'missing', 'freed', 'blocks', 'stale', 'indexNames'] as const;
+
+/** O que a parada anterior tinha, no lugar do que se leu nesta. */
+function keep(snap: Snapshot, before: Snapshot, fields: readonly (keyof Snapshot)[]): void {
+  for (const k of fields) if (before[k] === undefined) delete snap[k];
+  Object.assign(snap, Object.fromEntries(fields.flatMap((k) => (before[k] === undefined ? [] : [[k, before[k]]]))));
+}
+
+/**
+ * C++: o debugger passou por outra linha no meio de um comando, ou no fim da função. O passo continua na linha em que o
+ * programa está e, no fim, com as variáveis de antes: o que se lê ali já foi destruído.
+ */
+function followDetour(snap: Snapshot, source: Source, opts: StepOptions): void {
+  const past = opts.past ?? (opts.previous ? [opts.previous] : []);
+  const before = lastHere([...past, snap]);
+  const [a, b] = [before?.calls?.at(-1), snap.calls?.at(-1)];
+  if (!before || !a || !b || before.file !== snap.file || otherCall(a, b)) return;
+  const deeper = before !== past.at(-1);
+  const at = snap.line;
+  const kind = detourTo(source.text, at, before, deeper ? undefined : lastHere(past)?.line);
+  if (!kind) return;
+  if (kind !== 'back') {
+    keep(snap, before, kind === 'end' ? [...PLACE, ...VARIABLES] : PLACE);
+    b.line = before.line;
+  }
+  snap.detour = { kind, at };
+}
+
+/** O CodeLLDB para de novo no } com o espaço das variáveis já devolvido: o que se lê ali é lixo, e pode faltar quem chamou. */
+function keepAtEnd(snap: Snapshot, before: Snapshot | undefined): void {
+  if (!before || !snap.ends || before.file !== snap.file || !(before.ends ? before.line === snap.line : before.detour?.kind === 'end')) return;
+  const height = stackSize(snap);
+  // O fim de uma chamada recursiva cai no } de quem a chamou.
+  const caller = height < stackSize(before) ? before.calls?.[height - 1 - (before.callsBelow?.total ?? 0)] : undefined;
+  if (caller?.name === snap.calls?.at(-1)?.name && caller) return;
+  keep(snap, before, [...PLACE, ...VARIABLES, 'calls', 'callsBelow', 'detour']);
 }
 
 /**

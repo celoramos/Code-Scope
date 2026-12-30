@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import { typedefs } from '../src/model/cTypes';
 import { notYetDeclared } from '../src/model/declared';
 
 /*
@@ -48,6 +49,26 @@ describe('C e C++: variável que ainda guarda lixo', () => {
     assert.deepEqual(hidden(c, 8, ['n', 't']), []);
   });
 
+  it('new int[3]{...} e int z[3]{...} não são o começo de uma lambda', () => {
+    const cpp = 'int main() {\n  int *w = new int[3]{1, 2, 3};\n  int z[3]{4, 5, 6};\n  int soma = 0;\n  int fim = 1;\n  return 0;\n}\n';
+    assert.deepEqual(hidden(cpp, 2, ['w', 'z', 'soma', 'fim']), ['fim', 'soma', 'w', 'z']);
+    assert.deepEqual(hidden(cpp, 3, ['w', 'z', 'soma', 'fim']), ['fim', 'soma', 'z']);
+    assert.deepEqual(hidden(cpp, 4, ['w', 'z', 'soma', 'fim']), ['fim', 'soma']);
+  });
+
+  it('a lambda que o return devolve e a que recebe os números continuam sendo funções de dentro', () => {
+    const cpp = 'auto conta(int n) {\n  return [=]() mutable {\n    int k = n;\n    return k;\n  };\n}\nint main() {\n  auto f = [](int a) {\n    int b = a;\n    return b;\n  };\n  return f(1);\n}\n';
+    assert.deepEqual(hidden(cpp, 3, ['k']), ['k']);
+    assert.deepEqual(hidden(cpp, 4, ['k']), []);
+    assert.deepEqual(hidden(cpp, 9, ['b', 'f']), ['b']);
+  });
+
+  it('ponteiro para um método da classe', () => {
+    const cpp = 'struct Pilha { void empilha(int x); };\nint main() {\n  void (Pilha::*metodo)(int) = &Pilha::empilha;\n  int n = 1;\n  return n;\n}\n';
+    assert.deepEqual(hidden(cpp, 3, ['metodo', 'n']), ['metodo', 'n']);
+    assert.deepEqual(hidden(cpp, 4, ['metodo', 'n']), ['n']);
+  });
+
   it('no laço, a declarada no corpo some até a linha dela rodar de novo', () => {
     const c = 'void f(int n) {\n  while (n > 0) {\n    int d = n % 10;\n    n /= 10;\n  }\n}\n';
     assert.deepEqual(hidden(c, 3, ['n', 'd']), ['d']);
@@ -79,6 +100,22 @@ describe('C e C++: variável que ainda guarda lixo', () => {
     assert.deepEqual(hidden(c, 6, names), ['atual', 'n', 'p', 'v']);
     assert.deepEqual(hidden(c, 8, names), ['atual', 'p']);
     assert.deepEqual(hidden(c, 10, names), []);
+  });
+
+  it('declarada sem valor com um tipo do typedef: ponteiro, número, texto e o struct que veio do .h', () => {
+    const c = '#include "fila.h"\ntypedef struct no { int v; struct no *prox; } No, *Lista;\ntypedef int Elemento;\ntypedef char Nome[20];\nint main(void) {\n  Lista l;\n  Elemento e;\n  Nome nome;\n  Fila f;\n  l = NULL;\n  e = 1;\n  nome[0] = 0;\n  f.n = 2;\n  return 0;\n}\n';
+    const names = ['l', 'e', 'nome', 'f'];
+    const types = new Map([...typedefs('typedef struct { int n; } Fila;\n'), ...typedefs(c)]);
+    assert.deepEqual([...notYetDeclared(c, 10, names, {}, types)].sort(), ['e', 'f', 'l', 'nome']);
+    assert.deepEqual([...notYetDeclared(c, 12, names, {}, types)].sort(), ['f', 'nome']);
+    assert.deepEqual([...notYetDeclared(c, 14, names, {}, types)], []);
+    // Sem ler o .h, o struct dele pode ser uma classe com construtor.
+    assert.deepEqual(hidden(c, 10, names), ['e', 'l', 'nome']);
+  });
+
+  it('typedef de uma classe da biblioteca continua nascendo pronto', () => {
+    const cpp = 'typedef std::vector<int> Vetor;\nusing Texto = std::string;\nint main() {\n  Vetor v;\n  Texto t;\n  v.push_back(1);\n  t = "a";\n}\n';
+    assert.deepEqual(hidden(cpp, 6, ['v', 't']), []);
   });
 
   it('objeto do C++ sem valor escrito já nasce pronto: o construtor roda na declaração', () => {

@@ -17,7 +17,8 @@ import { notYetDeclared } from '../src/model/declared';
 import { evalIndex, indexAccesses } from '../src/model/indexExpr';
 import { indexNames } from '../src/model/indexNames';
 import { mutationNotes } from '../src/model/mutation';
-import { pointerLengths } from '../src/model/pointerLengths';
+import { doneBefore } from '../src/model/blocks';
+import { arrayParameters } from '../src/model/arrayParameters';
 import { matrixAxesFor } from '../src/model/pointers';
 import { samenessNotes } from '../src/model/sameness';
 import type { ArrayVar, Snapshot } from '../src/model/snapshot';
@@ -124,12 +125,12 @@ describe('nomes com acento', () => {
 
   it('C: tamanho de índices = malloc(...)', () => {
     const src = 'int main(void) {\n  int *índices = malloc(n * sizeof(int));\n  return 0;\n}\n';
-    assert.equal(pointerLengths(src, 3).get('índices'), 'n');
+    assert.deepEqual(doneBefore(src, 3).asked, [{ target: 'índices', count: 'n' }]);
   });
 
   it('C: parâmetro int médias[] com o tamanho em int quantidade_é', () => {
     const src = 'void ordena(int médias[], int quantidade_é) {\n  int i = 0;\n}\n';
-    assert.deepEqual([...pointerLengths(src, 2)], [['médias', 'quantidade_é']]);
+    assert.deepEqual([...arrayParameters(src, 2)], [['médias', { size: 'quantidade_é' }]]);
   });
 
   it('Go: ônibus = ônibus[1:] é fila', () => {

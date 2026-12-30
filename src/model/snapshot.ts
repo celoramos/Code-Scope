@@ -3,6 +3,8 @@ import type { Block } from './block';
 import type { Command } from './command';
 import type { ClassInfo } from './classes';
 import type { ConditionInfo } from './condition';
+import type { Detour } from './detour';
+import type { Pause } from './functionAt';
 
 /**
  * Modelo neutro de linguagem. Nada aqui conhece o Debug Adapter Protocol:
@@ -34,8 +36,16 @@ export interface ArrayVar {
   rows?: ArrayVar[];
   /** Posições que guardam objetos: o id do objeto em heap (null nas outras). */
   refs?: (string | null)[];
+  /** Posições em que mora um struct do C: todos os campos dele, que em values não cabem. null na que ainda não foi lida. */
+  fields?: (CellField[] | null)[];
   /** Identidade do objeto na memória: duas variáveis com o mesmo id são o mesmo array. */
   id?: string;
+}
+
+/** "nome" e, no struct que mora dentro do outro, "nascimento.ano". */
+export interface CellField {
+  name: string;
+  value: string;
 }
 
 /**
@@ -55,6 +65,8 @@ export interface HeapObject {
    * identidade (JavaScript).
    */
   expr?: string;
+  /** C e C++: a posição ou a variável em que ele mora, quando não veio do malloc nem do new: "turma[1]", "cx (main)". */
+  place?: string;
 }
 
 export interface ObjectField {
@@ -63,12 +75,24 @@ export interface ObjectField {
   value: string;
   /** id do objeto apontado; null quando o campo é null/None/undefined de propósito. */
   ref?: string | null;
+  /** O objeto mora no próprio campo (um struct dentro do outro), e não em outro lugar. */
+  holds?: true;
+  /** O campo guarda um array ou uma lista: o que há em cada posição. value só mostra as primeiras. */
+  items?: Pick<ArrayVar, 'values' | 'length' | 'first' | 'kind' | 'rows' | 'fields'>;
+  /** O campo guarda um dicionário. value só mostra as primeiras chaves. */
+  entries?: Pick<MapVar, 'entries' | 'length'>;
+  /** Num ponteiro do C que leva a um array, o endereço que ele guarda. */
+  at?: string;
 }
 
 /** Variável local que guarda um objeto (ou null). */
 export interface Reference {
   name: string;
   ref: string | null;
+  /** O objeto mora na própria variável (struct do C e do Go): ela não aponta para ele, e um ponteiro pode apontar. */
+  holds?: true;
+  /** É outro nome de uma variável (Caixa &r do C++). */
+  alias?: true;
 }
 
 /** Dicionário: chave e valor como o aluno escreveria. */
@@ -94,6 +118,14 @@ export interface Scalar {
   value: string;
   /** Uma função ou uma classe guardada na variável. */
   callable?: true;
+  /** O endereço, quando o nome do lugar passa por outro ponteiro (&atual->valor): ele muda sem este mudar. */
+  at?: string;
+}
+
+/** Onde fica a pilha de uma goroutine: o primeiro endereço e o primeiro depois dela, em decimal. */
+export interface StackRange {
+  lo: string;
+  hi: string;
 }
 
 export interface Snapshot {
@@ -117,10 +149,24 @@ export interface Snapshot {
   shadowed?: Scalar[];
   /** Dicionários: HashMap, dict, objeto literal, Map. */
   maps?: MapVar[];
-  /** Variáveis que o programa tem e que o painel não sabe desenhar, com o tipo que o debugger dá. */
-  unread?: { name: string; type?: string }[];
+  /**
+   * Variáveis que o programa tem e que o painel não sabe desenhar, com o tipo que o debugger dá. quiet: existe, e não há
+   * o que dizer dela (a lambda do Java).
+   */
+  unread?: { name: string; type?: string; quiet?: true }[];
   /** Variáveis que já foram criadas e que o debugger listou sem o valor nesta parada. */
   missing?: string[];
+  /** C e C++: endereços da memória que o programa já devolveu (free, delete). Um ponteiro ainda pode guardar um deles. */
+  freed?: string[];
+  /**
+   * Quem ainda guarda um endereço que foi liberado e que o programa já deu a outra variável: depois de free(v), o malloc de w
+   * pode devolver o mesmo lugar, e v continua sem valer. A chave é o nome da variável ou "id do objeto.campo".
+   */
+  stale?: Record<string, string>;
+  /** C e C++: quantos itens cabem na memória que o programa pediu (malloc, new[]), pelo endereço. */
+  blocks?: Record<string, number>;
+  /** Go: os lugares por onde a pilha desta goroutine passou, o de agora por último. */
+  stacks?: readonly StackRange[];
   /** Objetos das classes do aluno que as variáveis alcançam. */
   heap?: HeapObject[];
   /** Variáveis locais que apontam para objetos. */
@@ -140,14 +186,18 @@ export interface Snapshot {
   here?: Command;
   /** O programa parou na chave que fecha a função: dali ele só pode voltar para quem chamou. */
   ends?: true;
+  /** C++: o debugger mostra outra linha, mas o programa continua nesta (detour.ts). */
+  detour?: Detour;
   /** O Lua para no end de uma local function para criar a função: o nome dela. */
   makes?: string;
   /** De onde sai o break em que o programa parou. */
   breaks?: 'switch' | 'loop';
   /** O que há na pilha embaixo de calls, quando ela não coube. */
   callsBelow?: CallsBelow;
-  /** Erro que um catch capturou e guardou numa variável (o "e"). */
-  caught?: { name: string; type: string; message?: string };
+  /** Erro que um catch capturou, com a variável em que ele o guardou (o "e"), se há uma. */
+  caught?: { name?: string; type: string; message?: string };
+  /** O erro que trouxe o programa até aqui, quando dá para ter certeza dele (fault.ts). */
+  fault?: Fault;
   /** Classes do arquivo: de quem herdam e que métodos escrevem. */
   classes?: Record<string, ClassInfo>;
   /** O programa parou por um erro que ninguém tratou. */
@@ -160,8 +210,12 @@ export interface Snapshot {
   enters?: string;
   /** O programa parou num breakpoint: pode ter rodado muitas linhas desde o passo anterior. */
   jumped?: boolean;
+  /** A pessoa pediu para sair da função (Shift+F11): o painel não viu as linhas que faltavam nela. */
+  steppedOut?: true;
   /** Paradas que o painel não leu: o F10 veio antes de a leitura terminar. */
   skipped?: number;
+  /** De que thread, worker ou processo é a parada, no programa que faz mais de uma coisa ao mesmo tempo. A primeira fica sem número. */
+  thread?: number;
   /** Notas do professor na linha parada (comentários @note). */
   notes?: string[];
   /** Exercício declarado no arquivo (comentários @exercise e @expect). */
@@ -186,8 +240,24 @@ export interface CallFrame {
   kind?: CallKind;
   /** Nomes de vars que são desta chamada, na ordem dos parâmetros: sem as variáveis de fora e, no começo dela, sem as que ainda não existem. */
   args?: string[];
+  /** Parâmetros simples que o código da função nunca muda: com outro valor, a chamada é outra. */
+  fixed?: string[];
   /** A função já tinha rodado um pedaço e pausado (yield, await) antes desta parada. */
   resumed?: true;
+  /** Da linha dela em diante há um yield ou um await: fora da pilha, ela pode só ter pausado. */
+  pauses?: Pause;
+  /** O yield ou o await da linha dela. false: a palavra está lá e não é isso (num texto, numa função de dentro, no Ruby). */
+  pausing?: Pause | false;
+  /** A linha dela prende a thread até uma tarefa acabar (.Result, .Wait()): fora da pilha, ela continua ali. */
+  holds?: true;
+  /** A thread dela estava presa assim, e soltou agora. */
+  held?: true;
+  /** Nenhuma função espera por ela: tinha ficado marcada para rodar depois (setTimeout, then, Future). */
+  later?: true;
+  /** Função de uma biblioteca: só entra na pilha quando o programa para dentro dela. */
+  library?: true;
+  /** Quem a chamou foi uma biblioteca (o forEach, o sort), e não a função que está embaixo dela aqui. */
+  callback?: true;
   /** Variáveis simples da chamada, já como texto. */
   vars: Scalar[];
 }
@@ -197,6 +267,27 @@ export interface CallFrame {
  * a parte static que a linguagem prepara sozinha; items: a conta (x for x in v) do Python.
  */
 export type CallKind = 'anonymous' | 'class' | 'fields' | 'statics' | 'items';
+
+/** Um erro no meio do caminho: a linha que falhou, aonde ele chegou e as chamadas que ele tirou da pilha neste passo. */
+export interface Fault {
+  /** A linha que deu erro. Sem ela, o painel não viu o programa parado lá. */
+  line?: number;
+  /** A função em que essa linha está, quando não é a que está rodando agora. */
+  fn?: string;
+  /**
+   * Aonde ele chegou. check: num except que ainda vai ver se trata esse tipo de erro. with: na linha do with, que
+   * fecha o que abriu antes de o erro seguir.
+   */
+  at?: 'catch' | 'check' | 'finally' | 'with';
+  /** As chamadas que ele interrompeu, pela posição na pilha. */
+  broke?: number[];
+  /** As que podem ter terminado antes dele: quem falhou pode ter sido a biblioteca que as chamou. */
+  maybe?: number[];
+  /** Ele já estava no ar na parada anterior. */
+  still?: true;
+  /** O programa já estava neste finally, e o erro continua esperando ele acabar. */
+  stays?: true;
+}
 
 /** Chamadas que esperam embaixo das que o painel leu: a recursão funda tem centenas. */
 export interface CallsBelow {

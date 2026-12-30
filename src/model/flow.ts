@@ -102,7 +102,8 @@ function wentIn(executed: LineRef & { code: string }, next: LineRef, result: boo
     if (!loop) return result;
     return EARLY_EXIT.test(executed.code) ? undefined : false;
   }
-  if (next.line >= block.from && next.line <= block.to) return true;
+  // A chave que abre o corpo, no fim da linha da condição, já é ele.
+  if ((next.line >= block.from && next.line <= block.to) || (next.line === executed.line && next.block?.inside)) return true;
   // Ainda na condição, que ocupa várias linhas.
   if (next.line >= executed.line && next.line < block.from) return undefined;
   return !loop && result === true;

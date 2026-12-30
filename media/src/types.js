@@ -20,7 +20,7 @@
  * @typedef {{ goal: string, checks: { name: string, value: string, actual?: string, ok: boolean }[], doneAt?: number }} ExerciseViewT
  * @typedef {{ file: string, steps: number, comparisons: number, swaps: number }} SessionSummaryT
  * @typedef {{ name: string, line: number, program?: boolean, owner?: string, fn?: string, kind?: string, vars: Scalar[] }} CallFrame
- * @typedef {{ kind: 'call' | 'return', name: string, depth: number, value?: string, what?: string, paused?: string }} CallChange
+ * @typedef {{ kind: 'call' | 'return', name: string, depth: number, value?: string, what?: string, paused?: string, unsure?: boolean, broken?: true | 'maybe', alone?: boolean }} CallChange
  * @typedef {{ id: string, value: string, names: string[] }} NodeViewT
  * @typedef {NodeViewT & { children: (TreeNodeViewT | null)[] }} TreeNodeViewT
  * @typedef {{ type: string, link: string, nodes: NodeViewT[], cycle: boolean }} ListViewT

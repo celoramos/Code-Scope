@@ -110,6 +110,22 @@ describe('página da execução', function () {
     assert.equal(line(), '1');
   });
 
+  it('um passo estragado no arquivo avisa quando chega nele, e os de antes continuam abrindo', async () => {
+    const broken = serializeSession([steps[0], { ...steps[1], calls: 7 as unknown as Snapshot['calls'] }, steps[2]]);
+    const { doc, errors, click } = await openViewer(page({ session: broken }));
+    const status = () => doc.getElementById('status')?.textContent ?? '';
+    assert.equal(status(), '');
+    click('next');
+    assert.equal(doc.getElementById('counter')?.textContent, 'Passo 2 de 3');
+    assert.match(status(), /^Não consegui ler as variáveis deste passo/);
+    // Não ler é diferente de não existir: o painel não diz que o programa não tem variáveis.
+    assert.equal(doc.getElementById('explanation')?.textContent, 'O programa parou antes da linha 2, que ainda não rodou.');
+    click('back');
+    assert.equal(doc.getElementById('counter')?.textContent, 'Passo 1 de 3');
+    assert.equal(status(), '');
+    assert.deepEqual(errors, []);
+  });
+
   it('o que só faz sentido no editor fica de fora', async () => {
     const { doc } = await openViewer(page());
     for (const id of ['save-page', 'empty', 'into']) assert.equal(visible(doc, id), false, id);

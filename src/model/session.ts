@@ -1,6 +1,6 @@
-import { algorithmStats } from './focus';
+import { countSteps, type Counts } from './focus';
 import type { Snapshot } from './snapshot';
-import { traceValues } from './trace';
+import { traceSteps } from './trace';
 
 /*
  * Sessão salva: os snapshots de uma execução, para rever sem debugger ou
@@ -46,7 +46,10 @@ export function parseSession(text: string): Snapshot[] | undefined {
     if (data.format !== FORMAT || typeof data.version !== 'number' || data.version > VERSION) return undefined;
     const snapshots = data.snapshots;
     if (!Array.isArray(snapshots) || snapshots.length === 0) return undefined;
-    return snapshots.every((s: Partial<Snapshot>) => typeof s.line === 'number' && Array.isArray(s.arrays) && Array.isArray(s.pointers)) ? (snapshots as Snapshot[]) : undefined;
+    if (!snapshots.every((s: Partial<Snapshot>) => typeof s.line === 'number' && Array.isArray(s.arrays) && Array.isArray(s.pointers))) return undefined;
+    // Conta agora: um arquivo que nem isso aguenta também quebraria ao entrar no histórico.
+    countSteps(snapshots as Snapshot[]);
+    return snapshots as Snapshot[];
   } catch {
     return undefined;
   }
@@ -64,9 +67,8 @@ export interface Comparison {
   saved: SessionSummary;
 }
 
-export function summarizeSession(snapshots: readonly Snapshot[]): SessionSummary {
-  const stats = algorithmStats(snapshots);
-  return { file: baseName(snapshots.at(-1)?.file ?? ''), steps: snapshots.length, comparisons: stats.comparisons, swaps: stats.swaps };
+export function summarizeSession(snapshots: readonly Snapshot[], { steps, comparisons, swaps }: Counts = countSteps(snapshots)): SessionSummary {
+  return { file: baseName(snapshots.at(-1)?.file ?? ''), steps, comparisons, swaps };
 }
 
 /**
@@ -77,11 +79,12 @@ export function summarizeSession(snapshots: readonly Snapshot[]): SessionSummary
 export function findStep(snapshots: readonly Snapshot[], from: number, query: string, dir: 1 | -1): number | undefined {
   const q = query.trim();
   if (q === '') return undefined;
-  const values = snapshots.map(traceValues);
+  const values = traceSteps(snapshots);
   const isVariable = values.some((v) => v.has(q));
   const needle = q.toLowerCase();
-  const matches = (i: number) =>
-    isVariable ? values[i].has(q) && (i === 0 || values[i].get(q) !== values[i - 1].get(q)) : (snapshots[i].code ?? '').toLowerCase().includes(needle);
+  /** O valor que a variável tinha no passo de antes, na mesma thread. */
+  const before = (i: number) => values.filter((_, k) => k < i && snapshots[k].thread === snapshots[i].thread).at(-1)?.get(q);
+  const matches = (i: number) => (isVariable ? values[i].has(q) && values[i].get(q) !== before(i) : (snapshots[i].code ?? '').toLowerCase().includes(needle));
   for (let i = from + dir; i >= 0 && i < snapshots.length; i += dir) {
     if (matches(i)) return i;
   }

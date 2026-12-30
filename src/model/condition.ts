@@ -4,6 +4,7 @@ import { evalIndex } from './indexExpr';
 import { MESSAGES, type Language } from './messages';
 import { IDENT, NAME_END, NAME_START } from './names';
 import type { Snapshot } from './snapshot';
+import { PATH, valueAt } from './valueAt';
 
 /*
  * A condição da linha onde o programa parou, antes de ela rodar: o if, o
@@ -178,7 +179,6 @@ export function isSafe(part: string, pure?: RegExp): boolean {
 }
 
 // Nomes com acento (números, posição): o \w e o \b só conhecem letras sem acento.
-const INDEXED = new RegExp(`(${IDENT})\\s*\\[([^[\\]]+)\\]`, 'gu');
 const ROW_LENGTH = new RegExp(
   `(?:${NAME_START}(?:len|count)\\s*\\(\\s*)(${IDENT})\\s*\\[([^[\\]]+)\\]\\s*\\)|(${IDENT})\\s*\\[([^[\\]]+)\\]\\s*\\.\\s*(?:(?:length|size)${NAME_END}(?!\\s*\\()|(?:size|len)\\s*\\(\\s*\\))`,
   'gu',
@@ -187,27 +187,15 @@ const ROW_LENGTH = new RegExp(
 const LENGTH = new RegExp(`(?:${NAME_START}(?:len|count)\\s*\\(\\s*)(${IDENT})\\s*\\)|(?<![\\w.$])#(${IDENT})(?!\\s*[[.(])|(${IDENT})\\s*\\.\\s*(?:(?:length|size)${NAME_END}(?!\\s*\\()|(?:size|len)\\s*\\(\\s*\\))`, 'gu');
 /** v.is_empty() do Rust. */
 const EMPTY = new RegExp(`(${IDENT})\\s*\\.\\s*is_empty\\s*\\(\\s*\\)`, 'gu');
-/** Um texto entre aspas, um nome ou o caminho até um campo: c.saldo, $this->saldo, @saldo. */
-const TEXT_OR_NAME = new RegExp(`(["'\`])(?:\\\\.|(?!\\1).)*\\1|@?${IDENT}(?:(?:\\.|->)${IDENT})*`, 'gu');
+/** *p, (*p) e **pp do C: o que está no lugar para onde o ponteiro aponta. Depois de um valor, o * multiplica. */
+const DEREFERENCE = new RegExp(`(?<![\\p{L}\\p{N}_$)\\]]\\s*)(?:\\(\\s*(\\*+)\\s*(${IDENT})\\s*\\)|(\\*+)\\s*(${IDENT}))(?!\\s*(?:->|[.[(]))`, 'gu');
+/** &x e &v[i]: o lugar de uma variável. */
+const ADDRESS = new RegExp(`(?<![\\p{L}\\p{N}_$)\\]&]\\s*)&(?!&)\\s*(${IDENT})(?:\\s*\\[([^[\\]]+)\\])?(?!\\s*(?:->|[.[(]))`, 'gu');
+const HAS_POINTERS = /\.(?:c|h|cc|cpp|cxx|hh|hpp|go)$/i;
+const TEXT = /(["'`])(?:\\.|(?!\1).)*\1/gu;
+const PATHS = new RegExp(PATH, 'gu');
 /** O nome é de outra coisa: o campo em f(x).saldo, o membro em Cor::Azul. O 1..n do Ruby e o ...v do JavaScript são outra coisa. */
 const MEMBER = /(?:(?<!\.)\.|->|::|@)\s*$/;
-
-/** O valor de um campo simples, seguindo as setas: "self.dona.idade". undefined quando o caminho não acaba num valor. */
-function fieldValue(path: string, called: boolean, s: Snapshot): string | undefined {
-  const [root, ...names] = path.startsWith('@') ? ['self', ...path.split(/\.|->/)] : path.split(/\.|->/);
-  let id = s.refs?.find((r) => r.name === root)?.ref;
-  for (const [k, name] of names.entries()) {
-    const field = id ? s.heap?.find((o) => o.id === id)?.fields.find((f) => f.name === name) : undefined;
-    if (!field) return undefined;
-    id = field.ref;
-    if (id) continue;
-    const rest = names.slice(k + 1);
-    // "c.saldo()" chama um método: o campo de mesmo nome não é o resultado dele.
-    if ((rest.length === 0 && called) || !field.value || field.value === '?') return undefined;
-    return [field.value, ...rest].join('.');
-  }
-  return undefined;
-}
 
 /** O texto da parte com os valores conhecidos no lugar dos nomes: "numeros[j] > numeros[j + 1]" vira "5 > 1". */
 export function substitute(part: string, s: Snapshot): string | undefined {
@@ -218,47 +206,56 @@ export function substitute(part: string, s: Snapshot): string | undefined {
   const lengths = new Map(s.arrays.map((a) => [a.name, a.length]));
   const arrays = new Map(s.arrays.map((a) => [a.name, a]));
   let changed = false;
-  // O tamanho de uma linha da matriz vira o número: "j < grade[i].length" é "0 < 3", não "0 < [1, 2, 3].length".
-  let out = part.replace(ROW_LENGTH, (whole, a?: string, ai?: string, b?: string, bi?: string) => {
-    const arr = arrays.get((a ?? b) as string);
-    const i = arr?.rows ? evalIndex((ai ?? bi) as string, s) : undefined;
-    const row = i === undefined ? undefined : arr?.rows?.[i];
-    if (!row) return whole;
-    changed = true;
-    return String(row.length);
-  });
-  out = out.replace(INDEXED, (whole, name: string, expr: string) => {
-    const arr = arrays.get(name);
-    const at = arr ? evalIndex(expr, s) : undefined;
-    // A posição 1 de uma lista do Lua é a primeira.
-    const i = at === undefined ? undefined : at - (arr?.first ?? 0);
-    if (!arr || i === undefined || i < 0 || i >= arr.values.length) return whole;
-    changed = true;
-    return arr.values[i];
-  });
-  out = out.replace(LENGTH, (whole, a?: string, b?: string, c?: string) => {
-    const n = lengths.get((a ?? b ?? c) as string);
-    if (n === undefined) return whole;
+  /** O que já está pronto: um caractere que nenhum código usa segura o lugar até o fim. */
+  const done: string[] = [];
+  const keep = (text: string) => String.fromCharCode(0xe000 + done.push(text) - 1);
+  /** O tamanho do array de mesmo nome não é o do campo: em this.notas.length, notas é de outra coisa. */
+  const known = (n: number | undefined, whole: string, before: string): string => {
+    if (n === undefined || MEMBER.test(before)) return whole;
     changed = true;
     return String(n);
+  };
+  let out = part.replace(TEXT, keep);
+  if (HAS_POINTERS.test(s.file)) {
+    out = out.replace(DEREFERENCE, (whole, a?: string, an?: string, b?: string, bn?: string) => {
+      const [stars, name] = [(a ?? b) as string, (an ?? bn) as string];
+      const text = stars === '*' ? values.get(name) : undefined;
+      const value = values.get(stars + name) ?? (stars === '*' ? arrays.get(name)?.values[0] : undefined) ?? (text?.startsWith('"') ? firstLetter(text) : undefined);
+      if (value !== undefined) changed = true;
+      return keep(value ?? whole);
+    });
+    out = out.replace(ADDRESS, (whole, name: string, expr?: string) => {
+      const i = expr === undefined ? undefined : evalIndex(expr, s);
+      return keep(i === undefined ? whole : `&${name}[${i}]`);
+    });
+  }
+  // O tamanho de uma linha da matriz vira o número: "j < grade[i].length" é "0 < 3", não "0 < [1, 2, 3].length".
+  out = out.replace(ROW_LENGTH, (whole, a: string | undefined, ai: string, b: string, bi: string, offset: number, all: string) => {
+    const i = evalIndex(ai ?? bi, s);
+    return known(i === undefined ? undefined : arrays.get(a ?? b)?.rows?.[i]?.length, whole, all.slice(0, offset));
   });
-  out = out.replace(EMPTY, (whole, name: string) => {
+  out = out.replace(LENGTH, (whole, a: string | undefined, b: string | undefined, c: string, offset: number, all: string) => known(lengths.get(a ?? b ?? c), whole, all.slice(0, offset)));
+  out = out.replace(EMPTY, (whole, name: string, offset: number, all: string) => {
     const n = lengths.get(name);
-    if (n === undefined) return whole;
+    if (n === undefined || MEMBER.test(all.slice(0, offset))) return whole;
     changed = true;
-    return String(n === 0);
+    return keep(String(n === 0));
   });
-  out = out.replace(TEXT_OR_NAME, (token, _quote: string | undefined, offset: number, all: string) => {
-    if (/^["'`]/.test(token) || MEMBER.test(all.slice(0, offset))) return token;
-    const field = /[.@]|->/.test(token) ? fieldValue(token, /^\s*[([]/.test(all.slice(offset + token.length)), s) : undefined;
-    const root = /^[^.@-]+/.exec(token)?.[0] ?? token;
-    const value = field ?? values.get(root);
-    if (value === undefined) return token;
-    changed = true;
-    return field ?? value + token.slice(root.length);
-  });
+  const named = (text: string): string =>
+    text.replace(PATHS, (path, offset: number, all: string) => {
+      const inside = () => path.replace(/\[[^[\]]+\]/g, (index) => `[${named(index.slice(1, -1))}]`);
+      if (MEMBER.test(all.slice(0, offset))) return inside();
+      const at = valueAt(path, s, /^\s*[([]/.test(all.slice(offset + path.length)));
+      if (!at) return inside();
+      changed = true;
+      return keep(at.value) + named(at.rest);
+    });
+  out = named(out).replace(/[\ue000-\uefff]/g, (c) => done[c.charCodeAt(0) - 0xe000] ?? c);
   return changed && out !== part ? out : undefined;
 }
+
+/** A letra em que um char * está: "Ana" => 'A'. No fim do texto do C há um '\0'. */
+const firstLetter = (text: string): string => `'${/^"(\\.|[^"\\])/su.exec(text)?.[1] ?? '\\0'}'`;
 
 /**
  * Junta os valores das partes como a linguagem faz, da esquerda para a

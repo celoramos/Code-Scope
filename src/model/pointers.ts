@@ -1,5 +1,6 @@
-import { NAME_CHAR, NAME_START } from './names';
-import type { ArrayVar, Pointer } from './snapshot';
+import { literal, NAME_CHAR, NAME_START } from './names';
+import type { ArrayVar, Pointer, Scalar } from './snapshot';
+import { isThrough } from './through';
 
 /**
  * Nomes que costumam guardar um valor, não uma posição. Sem esta lista,
@@ -30,7 +31,7 @@ export interface MatrixAxes {
  * de variáveis inteiras que caibam na matriz desenhada.
  */
 export function matrixAxesFor(matrix: ArrayVar, pointers: Pointer[], codes: (string | undefined)[]): MatrixAxes {
-  const name = matrix.name.replace(/[$]/g, '\\$&');
+  const name = literal(matrix.name);
   const both = new RegExp(`${NAME_START}${name}\\s*\\[\\s*(${NAME_CHAR}+)\\s*\\]\\s*\\[\\s*(${NAME_CHAR}+)\\s*\\]`, 'u');
   const rowOnly = new RegExp(`${NAME_START}${name}\\s*\\[\\s*(${NAME_CHAR}+)\\s*\\]`, 'u');
   const value = new Map(pointers.map((p) => [p.name, p.value]));
@@ -69,4 +70,13 @@ export function arrowsFor(array: ArrayVar, pointers: Pointer[], valueNames: Read
     .filter((p) => !indexNames || indexNames.includes(p.name))
     .filter((p) => Number.isInteger(p.value) && p.value >= first && p.value - first < array.values.length)
     .map((p) => ({ name: p.name, index: p.value - first }));
+}
+
+/** Ponteiros do C que apontam para uma posição desenhada deste array: int *p = &v[1]. */
+export function addressArrows(array: ArrayVar, scalars: readonly Scalar[] = []): Arrow[] {
+  if (array.rows || (array.kind && array.kind !== 'array')) return [];
+  return scalars.flatMap((v) => {
+    const [, name, index] = /^&(.+)\[(\d+)\]$/.exec(v.value) ?? [];
+    return name === array.name && !isThrough(v.name) && Number(index) < array.values.length ? [{ name: v.name, index: Number(index) }] : [];
+  });
 }

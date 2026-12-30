@@ -46,6 +46,7 @@ const pt: Term[] = [
   { id: 'letter', kindOnly: true, words: ['letra'], text: 'um caractere só. Em Java e em C ele vai entre aspas simples: \'a\'.' },
   { id: 'boolean', words: ['verdadeiro ou falso'], text: 'um valor que só pode ser um dos dois. É o que uma comparação como 5 > 3 devolve.' },
   { id: 'none', kindOnly: true, words: ['vazio'], text: 'a variável existe, mas ainda não tem valor.' },
+  { id: 'address', kindOnly: true, words: ['endereço'], text: 'o lugar da memória onde um valor está. &x é o lugar do x, e *p é o que está no lugar que p guarda.' },
 ];
 
 const en: Term[] = [
@@ -80,6 +81,7 @@ const en: Term[] = [
   { id: 'letter', kindOnly: true, words: ['letter'], text: 'a single character. In Java and C it goes in single quotes: \'a\'.' },
   { id: 'boolean', words: ['true or false'], text: 'a value that can only be one of the two. It is what a comparison like 5 > 3 gives.' },
   { id: 'none', kindOnly: true, words: ['empty'], text: 'the variable exists, but has no value yet.' },
+  { id: 'address', kindOnly: true, words: ['address'], text: 'the place in memory where a value is. &x is the place of x, and *p is what is in the place that p holds.' },
 ];
 
 export const GLOSSARY: Record<Language, Term[]> = { pt, en };

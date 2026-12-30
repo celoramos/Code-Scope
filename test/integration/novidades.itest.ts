@@ -206,5 +206,23 @@ describe('Novidades Go real', () => {
     assert.deepEqual(end?.maps?.[0].entries.find((e) => e.key === '"sol"')?.value, '2');
     assert.ok(end && heapView(end).lists.length > 0, `heap: ${JSON.stringify(end?.heap)}`);
     assert.ok(snaps.some((s) => s.condition?.parts.some((p) => p.value === true)), 'nenhuma condição avaliada');
+    assert.doesNotMatch(snaps.map((s) => s.printed ?? '').join(''), /DAP server|Building/, 'conversa do Delve na tela do programa');
+  });
+
+  it('erro, tipo com nome, canal e ponteiros, antes e depois de a pilha mudar de lugar', async () => {
+    const file = path.resolve(__dirname, '..', 'test', 'fixtures', 'ponteirosGo', 'main.go');
+    const snaps = await debugFile({
+      file,
+      breakpointLine: 21,
+      steps: 13,
+      until: (s) => s.line === 33,
+      config: { type: 'go', request: 'launch', name: 'Go ponteiros', mode: 'debug', program: file },
+      dump: 'go-ponteiros',
+    });
+    const end = snaps.at(-1);
+    const told = Object.fromEntries((end?.scalars ?? []).map((v) => [v.name, v.value]));
+    assert.deepEqual(told, { hoje: 'Seg (1)', err: 'error: strconv.Atoi: parsing "12x": invalid syntax', p: '&n', '*p': '41', fila: '[7]' });
+    // q continua no mesmo objeto que ana: um só, com o que a última linha escreveu.
+    assert.deepEqual(end?.heap?.map((o) => [o.type, ...o.fields.map((f) => f.value)]), [['Pessoa', '"Ana"', '22']], JSON.stringify(end?.refs));
   });
 });

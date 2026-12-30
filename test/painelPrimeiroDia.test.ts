@@ -31,6 +31,16 @@ describe('painel: botões de rodar e andar', () => {
     assert.equal(visible(doc, 'run-first'), false);
   });
 
+  it('com o debugger calado, a linha de status diz o que está acontecendo, e volta ao normal depois', () => {
+    const { doc, post, stop } = openPanel();
+    post(live);
+    stop(snap({}));
+    post({ ...live, slow: true });
+    assert.equal(text(doc, 'status'), 'O debugger está demorando para responder. Se ele não voltar, pare o programa e rode de novo.');
+    post(live);
+    assert.equal(text(doc, 'status'), '');
+  });
+
   it('sem um editor que saiba andar (a página salva), os botões não aparecem', () => {
     const { doc, stop } = openPanel();
     stop(snap({ enters: 'soma' }));

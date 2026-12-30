@@ -71,6 +71,31 @@ describe('objetos e referências', () => {
     const s2 = snap([], [], [arr('a'), arr('b')]);
     assert.deepEqual(explainHeap(s1, s2, 'pt'), ['b não é uma cópia: a e b são o mesmo array. Mudar um muda o outro.']);
   });
+
+  it('b = a é contado uma vez só, também onde o painel inventa um id para o array a cada parada', () => {
+    const arr = (name: string, id?: string) => ({ name, values: ['1', '2'], length: 2, ...(id ? { id } : {}) });
+    const stops = [
+      snap([], [], [arr('a'), arr('c')]),
+      snap([], [], [arr('a', '~1'), arr('b', '~1'), arr('c')]),
+      snap([], [], [arr('a', '~2'), arr('b', '~2'), arr('c')]),
+      // c = b
+      snap([], [], [arr('a', '~3'), arr('b', '~3'), arr('c', '~3')]),
+      // a = outro array
+      snap([], [], [arr('a'), arr('b', '~4'), arr('c', '~4')]),
+      // c = a
+      snap([], [], [arr('a', '~5'), arr('b'), arr('c', '~5')]),
+    ];
+    assert.deepEqual(
+      stops.slice(1).map((s, k) => explainHeap(stops[k], s, 'pt')),
+      [
+        ['b não é uma cópia: a e b são o mesmo array. Mudar um muda o outro.'],
+        [],
+        ['c não é uma cópia: a e c são o mesmo array. Mudar um muda o outro.'],
+        [],
+        ['c não é uma cópia: a e c são o mesmo array. Mudar um muda o outro.'],
+      ],
+    );
+  });
 });
 
 describe('listas ligadas e árvores', () => {

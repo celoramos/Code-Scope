@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import * as esbuild from 'esbuild';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import type { HostEvent, HostRequest } from '../src/host/bridge';
-import { parseRun } from '../src/model/session';
+import { parseRun, serializeSession } from '../src/model/session';
 import type { Language } from '../src/model/messages';
 import { jetbrainsPage } from '../src/webview/jetbrainsPage';
 import { viewerShell } from '../src/webview/viewerPage';
@@ -44,7 +44,7 @@ async function openIde(over: Answers = {}, language: Language = 'pt') {
   const dom = new JSDOM(jetbrainsPage({ language, css: '', js: '' }), { runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole });
   const win = dom.window as unknown as Window & Record<string, unknown> & { eval(code: string): unknown };
   win.CSS = { escape: (s: string) => s };
-  Object.assign(win, { TextEncoder, TextDecoder });
+  Object.assign(win, { TextEncoder, TextDecoder, structuredClone });
   dom.window.Element.prototype.scrollIntoView = () => {};
 
   const asked: HostRequest[] = [];
@@ -92,9 +92,9 @@ async function openIde(over: Answers = {}, language: Language = 'pt') {
     },
     text: (id: string) => doc.getElementById(id)?.textContent?.trim() ?? '',
     /** O depurador parou nesta linha, com estas variáveis. */
-    stop: async (at: number, vars: Record<string, string> = {}) => {
+    stop: async (at: number, vars: Record<string, string> = {}, threadId = 1) => {
       [line, locals] = [at, vars];
-      send({ type: 'stopped', threadId: 1, reason: 'step', debugType: 'java' });
+      send({ type: 'stopped', threadId, reason: 'step', debugType: 'java' });
       await settle(30);
     },
   };
@@ -330,6 +330,70 @@ describe('plugin JetBrains: primeiros passos', function () {
   });
 });
 
+describe('plugin JetBrains: mais de uma thread', function () {
+  this.timeout(20_000);
+
+  it('o passo de cada thread se compara com os dela', async () => {
+    const ide = await running();
+    await ide.stop(5, { idade: '18' });
+    await ide.stop(7, { n: '2' }, 31);
+    assert.match(ide.text('explanation'), /^Este passo é de outra parte do programa.*O programa parou antes da linha 7/);
+    await ide.stop(6, { idade: '19' });
+    assert.match(ide.text('explanation'), /^Este passo é de outra parte do programa.*idade avançou de 18 para 19\.$/);
+    assert.deepEqual(ide.errors, []);
+  });
+});
+
+describe('plugin JetBrains: a tecla do passo', function () {
+  this.timeout(20_000);
+
+  it('Shift+F8 sai da função no meio dela, e isso não é um erro', async () => {
+    const source = `public class Ola {
+    static void mostrar(int n) {
+        int dobro = n * 2;
+        System.out.println(dobro);
+        System.out.println("fim");
+    }
+
+    public static void main(String[] args) {
+        try {
+            mostrar(3);
+        } catch (IllegalArgumentException e) {
+            System.out.println("erro");
+        }
+        System.out.println("depois");
+    }
+}
+`;
+    /** O que o painel diz depois de entrar em mostrar e parar na chave do fim do try, onde a volta normal de um void para. */
+    const said = async (stepped: boolean) => {
+      let on: [name: string, line: number][] = [['Ola.main(String[])', 10]];
+      const ide = await running({
+        source: () => source,
+        dap: ({ command }) => {
+          if (command === 'threads') return { threads: [{ id: 1, name: 'main' }] };
+          if (command === 'stackTrace') return { stackFrames: on.map(([name, line], k) => ({ id: k + 1, name, line, column: 1, source: { name: 'Ola.java', path: FILE } })), totalFrames: on.length };
+          if (command === 'scopes') return { scopes: [{ name: 'Local', variablesReference: 1, expensive: false }] };
+          return { variables: [] };
+        },
+      });
+      const stop = async (frames: typeof on, step: boolean) => {
+        on = frames;
+        ide.send({ type: 'stopped', threadId: 1, reason: 'step', debugType: 'java', stepped: step });
+        await settle(30);
+      };
+      await stop([['Ola.mostrar(int)', 3], ['Ola.main(String[])', 10]], true);
+      await stop([['Ola.mostrar(int)', 4], ['Ola.main(String[])', 10]], true);
+      await stop([['Ola.main(String[])', 13]], stepped);
+      assert.deepEqual(ide.errors, []);
+      return ide.text('explanation');
+    };
+    assert.equal(await said(false), 'mostrar terminou. A chamada de main continua de onde parou.');
+    // Com o F8, a parada seguinte seria a linha 5: só um erro leva direto da 4 para fora.
+    assert.match(await said(true), /^A linha 4 deu erro e interrompeu a função mostrar antes do fim\./);
+  });
+});
+
 describe('plugin JetBrains: salvar página e textos', function () {
   this.timeout(20_000);
 
@@ -346,6 +410,20 @@ describe('plugin JetBrains: salvar página e textos', function () {
     assert.equal(parseRun(session)?.snapshots.length, 2);
     assert.equal(parseRun(session)?.sources['Ola.java'], SOURCE);
     assert.match(html, /<title>Ola\.java, passo a passo<\/title>/);
+  });
+
+  it('um passo estragado na sessão aberta avisa quando chega nele, e os de antes continuam abrindo', async () => {
+    const steps = [4, 5, 6].map((line) => ({ line, file: FILE, arrays: [], pointers: [], ...(line === 5 ? { calls: 7 as never } : {}) }));
+    const ide = await openIde({ 'open-file': () => serializeSession(steps) });
+    await ide.click('open-session');
+    assert.equal(ide.text('counter'), 'Passo 1 de 3');
+    await ide.click('forward');
+    assert.equal(ide.text('counter'), 'Passo 2 de 3');
+    assert.match(ide.text('status'), /^Não consegui ler as variáveis deste passo/);
+    await ide.click('back');
+    assert.equal(ide.text('counter'), 'Passo 1 de 3');
+    assert.equal(ide.text('status'), '');
+    assert.deepEqual(ide.errors, []);
   });
 
   it('as teclas citadas são as da IDE', async () => {

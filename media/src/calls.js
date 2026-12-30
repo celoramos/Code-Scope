@@ -150,21 +150,26 @@ export function renderCalls(calls, changes, below) {
     return;
   }
   callsTitleEl.textContent = t('callsTitle');
-  callsCountEl.textContent = t('callsCount', visible);
-  callsRuleEl.textContent = t('callsRule');
+  // Quem terminou ainda aparece, saindo; na pilha ficou só quem chamou, ou o código de fora das funções.
+  callsCountEl.textContent = visible > 1 ? t('callsCount', visible) : visible === 1 ? t('callsCount1') : '';
+  const left = changes.filter((c) => c.kind === 'return');
+  // Sem saber quem continua, ou se a que saiu chegou ao fim, a pilha não diz nada.
+  const back = left.some((c) => !c.alone && !c.unsure && !c.broken);
+  callsRuleEl.textContent = visible > 1 ? t('callsRule') : left.some((c) => c.broken === true) ? t('callsRuleBroken') : back ? t('callsRuleBack') : '';
+  callsRuleEl.hidden = !callsRuleEl.textContent;
 
   const entered = new Set(changes.filter((c) => c.kind === 'call').map((c) => c.depth));
   /** @type {HTMLElement[]} */
   const items = [];
   // O topo da pilha fica em cima: a lista é desenhada da chamada atual para a mais antiga.
-  for (const c of changes.filter((c) => c.kind === 'return').slice(0, MAX_LEAVING)) {
+  for (const c of left.slice(0, MAX_LEAVING)) {
     const ghost = el('li', 'call-frame is-leaving');
     ghost.setAttribute('aria-hidden', 'true');
     const head = el('div', 'call-head');
     const name = el('span', 'call-name');
     name.textContent = callName({ name: c.name, what: c.what });
     const note = el('span', 'call-note');
-    note.textContent = c.paused ? t('paused') : c.value !== undefined ? t('returned', c.value) : t('finished');
+    note.textContent = c.broken === true ? t('interrupted') : c.unsure || c.broken ? t('leftStack') : c.paused ? t('paused') : c.value !== undefined ? t('returned', c.value) : t('finished');
     head.append(name, note);
     ghost.append(head);
     ghost.addEventListener('animationend', () => ghost.remove());

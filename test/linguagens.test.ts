@@ -387,7 +387,7 @@ describe('blocos do until e do unless', () => {
   it('Lua: repeat com o until no fim', () => {
     const l = luaBraced('repeat\n  a = a - 1\nuntil a < 0 -- fim\nrepeat a = a - 1 until a < 0\nfunction f() repeat g() until x end\n').split('\n');
     assert.equal(parseCondition(l[2], 'c')?.text, 'a < 0');
-    assert.deepEqual(blockOf(l, 3, 'c'), { from: 2, to: 2, tail: true });
+    assert.deepEqual(blockOf(l, 3, 'c'), { from: 1, to: 2, tail: true });
     assert.equal(l.join('\n').split('{').length, l.join('\n').split('}').length);
   });
 

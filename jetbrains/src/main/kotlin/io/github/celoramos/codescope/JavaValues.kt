@@ -117,16 +117,25 @@ fun collectionItems(obj: ObjectReference, limit: Int = 10_000): List<Value?>? {
 
 class Entry(val node: ObjectReference?, val key: Value?, val value: Value?)
 
+/** O ConcurrentHashMap guarda o valor no campo val. */
+private fun entry(node: ObjectReference) = Entry(node, node.field("key"), node.field("value") ?: node.field("val"))
+
+/** A entrada que o for sobre o entrySet() entrega (HashMap$Node, TreeMap$Entry); null para qualquer outro objeto. */
+fun mapEntry(obj: ObjectReference): Entry? {
+    val type = obj.referenceType()
+    val ofJdk = type.name().startsWith("java.") && implements(type, "java.util.Map\$Entry")
+    return if (ofJdk && type.fieldByName("key") != null) entry(obj) else null
+}
+
 /** Entradas de um dicionário do JDK; null se a classe não é conhecida. */
 fun mapEntries(obj: ObjectReference, limit: Int = 10_000): List<Entry>? {
     val name = obj.referenceType().name()
     val out = mutableListOf<Entry>()
-    fun node(n: ObjectReference) = Entry(n, n.field("key"), n.field("value"))
     return when (name) {
         "java.util.LinkedHashMap" -> {
             var n = obj.obj("head")
             while (n != null && out.size < limit) {
-                out.add(node(n))
+                out.add(entry(n))
                 n = n.obj("after")
             }
             out
@@ -136,7 +145,7 @@ fun mapEntries(obj: ObjectReference, limit: Int = 10_000): List<Entry>? {
             for (bucket in table.values) {
                 var n = bucket as? ObjectReference
                 while (n != null && out.size < limit) {
-                    out.add(node(n))
+                    out.add(entry(n))
                     n = n.obj("next")
                 }
             }
@@ -146,7 +155,7 @@ fun mapEntries(obj: ObjectReference, limit: Int = 10_000): List<Entry>? {
             fun walk(n: ObjectReference?) {
                 if (n == null || out.size >= limit) return
                 walk(n.obj("left"))
-                out.add(node(n))
+                out.add(entry(n))
                 walk(n.obj("right"))
             }
             walk(obj.obj("root"))

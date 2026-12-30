@@ -1,4 +1,6 @@
-import { findStep } from './session';
+import { countStep, type Counts } from './focus';
+import { sameThread } from './sameThread';
+import { findStep, summarizeSession, type SessionSummary } from './session';
 import type { Snapshot } from './snapshot';
 
 /** Passos guardados por sessão. Um laço longo com F5 não deve encher a memória. */
@@ -6,10 +8,13 @@ export const MAX_STEPS = 1000;
 
 export interface Step {
   snapshot: Snapshot;
+  /** Os dois passos de antes, na mesma thread. */
   prev?: Snapshot;
   older?: Snapshot;
   /** Todos os passos até este, do mais antigo ao atual: base do teste de mesa. */
   past: readonly Snapshot[];
+  /** As contas do algoritmo até este passo, com os que já saíram do histórico. */
+  counts?: Counts;
   /** Posição a partir de 1, como o contador mostra. */
   index: number;
   total: number;
@@ -21,12 +26,19 @@ export interface Step {
  */
 export class History {
   private items: Snapshot[] = [];
+  /** As contas até cada passo, somadas quando ele entra: quem sai do histórico continua contado. */
+  private counts: Counts[] = [];
   private cursor = -1;
 
   /** Um passo novo sempre leva o cursor para o fim, mesmo se o aluno estava revendo. */
   push(snapshot: Snapshot) {
     this.items.push(snapshot);
-    if (this.items.length > MAX_STEPS) this.items.shift();
+    const own = sameThread(this.items);
+    this.counts.push(countStep(this.counts.at(-1), snapshot, own.at(-2), own.at(-3)));
+    if (this.items.length > MAX_STEPS) {
+      this.items.shift();
+      this.counts.shift();
+    }
     this.cursor = this.items.length - 1;
   }
 
@@ -35,15 +47,26 @@ export class History {
     return this.items.at(-1);
   }
 
+  /** Os passos desta thread (Snapshot.thread), do mais antigo ao mais recente. */
+  of(thread: number | undefined): Snapshot[] {
+    return this.items.filter((s) => s.thread === thread);
+  }
+
   /** Cópia de todos os snapshots, do mais antigo ao mais novo. */
   all(): Snapshot[] {
     return [...this.items];
   }
 
+  /** O que esta execução já fez, para pôr ao lado de outra. */
+  summary(): SessionSummary {
+    return summarizeSession(this.items, this.counts.at(-1));
+  }
+
   /** Troca o histórico por uma sessão salva, com o cursor no primeiro passo. */
   load(snapshots: readonly Snapshot[]) {
-    this.items = snapshots.slice(-MAX_STEPS);
-    this.cursor = this.items.length > 0 ? 0 : -1;
+    this.clear();
+    snapshots.slice(-MAX_STEPS).forEach((s) => this.push(s));
+    this.cursor = Math.min(this.cursor, 0);
   }
 
   /** Leva o cursor ao próximo passo que combina com a busca; false se não houver. */
@@ -56,6 +79,7 @@ export class History {
 
   clear() {
     this.items = [];
+    this.counts = [];
     this.cursor = -1;
   }
 
@@ -83,11 +107,14 @@ export class History {
   current(): Step | undefined {
     const snapshot = this.items[this.cursor];
     if (!snapshot) return undefined;
+    const past = this.items.slice(0, this.cursor + 1);
+    const own = sameThread(past);
     return {
       snapshot,
-      prev: this.items[this.cursor - 1],
-      older: this.items[this.cursor - 2],
-      past: this.items.slice(0, this.cursor + 1),
+      prev: own.at(-2),
+      older: own.at(-3),
+      past,
+      counts: this.counts[this.cursor],
       index: this.cursor + 1,
       total: this.items.length,
     };

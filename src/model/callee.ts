@@ -23,6 +23,8 @@ function definedNames(source: string, python: boolean): Set<string> {
   if (python) for (const m of source.matchAll(DEFINES.python)) names.add(m[1]);
   else {
     for (const f of braceFunctions(source)) {
+      // Em "notas.forEach(n -> {", o forEach é da biblioteca.
+      if (f.unnamed !== undefined && !/=>\s*$/.test(f.header)) continue;
       const name = new RegExp(`(${IDENT})\\s*(?:<[^<>]*>\\s*)?\\(`, 'u').exec(f.header)?.[1];
       if (name) names.add(name);
     }
