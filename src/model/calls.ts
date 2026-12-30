@@ -305,8 +305,9 @@ export function toldCalls(changes: CallChange[]): CallChange[] {
 function returnedValue(prev: Snapshot, next: Snapshot, name: string, wasTop: boolean, isLast: boolean): string | undefined {
   const value =
     isLast && next.returned && !next.returned.pending && (next.returned.function ?? name) === name ? next.returned.value : wasTop && prev.returned?.pending ? prev.returned.value : undefined;
-  // Toda função sem return devolve um valor vazio: dizer isso só faz barulho. O return None escrito, não.
-  if (value !== undefined && EMPTY_RETURNS.has(value) && !/\breturn\b\s*[^\s;})]/.test(prev.code ?? '')) return undefined;
+  // Toda função sem return devolve um valor vazio: dizer isso só faz barulho. O return None escrito, não. No C#, quem
+  // não devolve nada nem traz um valor.
+  if (value !== undefined && EMPTY_RETURNS.has(value) && !/\.cs$/i.test(prev.file) && !/\breturn\b\s*[^\s;})]/.test(prev.code ?? '')) return undefined;
   return value;
 }
 

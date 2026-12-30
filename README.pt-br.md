@@ -64,7 +64,7 @@ Quando o programa quebra, o painel para no erro e explica em palavras simples, c
 
 ### Funções, recursão e objetos
 
-Quando uma função chama outra, ou a si mesma, a pilha de chamadas mostra um cartão por chamada, cada um com as próprias variáveis. A chamada que termina sai dizendo o que devolveu. Quando a recursão se divide em duas, como `fib(n - 1) + fib(n - 2)`, uma árvore de recursão mostra todas as chamadas, o valor que cada uma devolveu e quantas vezes a mesma conta foi refeita.
+Quando uma função chama outra, ou a si mesma, a pilha de chamadas mostra um cartão por chamada, cada um com as próprias variáveis. Em Python, JavaScript, TypeScript, Java, C# e Ruby, a chamada que termina sai dizendo o que devolveu. Quando a recursão se divide em duas, como `fib(n - 1) + fib(n - 2)`, uma árvore de recursão mostra todas as chamadas, o valor que cada uma devolveu e quantas vezes a mesma conta foi refeita.
 
 Objetos das classes que você escreveu viram cartões com as variáveis que apontam para eles. Dois nomes no mesmo cartão são duas variáveis no mesmo objeto, não uma cópia. Uma lista de objetos mostra cada objeto dentro da sua posição (`turma[1]` com nome e nota). Quando roda o método de uma subclasse, o painel diz por que foi aquela versão (polimorfismo). A lista, a pilha ou o dicionário que mora dentro do objeto é contada item por item: "6 foi empilhado no topo de this.pilha".
 

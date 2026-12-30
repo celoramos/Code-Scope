@@ -113,8 +113,8 @@ const plainLines = (source: string) => source.split(/\r?\n/).map((l) => l.replac
 
 let last: { source: string; plain: string[]; functions: BraceFunction[] } | undefined;
 
-/** Só pelas palavras, para quem não achou a função no código. */
-export const pauseIn = (code: string): Pause | undefined => /\b(yield|await)\b/.exec(code)?.[1] as Pause | undefined;
+/** Só pelas palavras, para quem não achou a função no código. O yield break do C# não pausa: acaba com a função. */
+export const pauseIn = (code: string): Pause | undefined => /\b(yield(?!\s+break\b)|await)\b/.exec(code)?.[1] as Pause | undefined;
 
 /** yield from conta(), yield* conta(): se a outra não entregar nada, esta nem pausa. */
 const DELEGATES = /\byield\s*(?:from\b|\*)/g;
@@ -131,7 +131,7 @@ function pausesAt(body: string[], k: number, python: boolean): Pauses {
   const holds = holding && HOLDS.test(body.slice(from, to + 1).join(' '));
   const [start, end] = loopsIn(body, python).filter(([a, b]) => a <= from && from <= b).sort(([a], [b]) => a - b)[0] ?? [from, from - 1];
   // O gerador async tem os dois: o yield é o que faz dele um gerador.
-  const pause = (lines: string[]): Pause | undefined => (lines.some((l) => /\byield\b/.test(l)) ? 'yield' : lines.some(pauseIn) ? 'await' : undefined);
+  const pause = (lines: string[]): Pause | undefined => (lines.some((l) => /\byield\b(?!\s+break\b)/.test(l)) ? 'yield' : lines.some(pauseIn) ? 'await' : undefined);
   const above = body.slice(0, from);
   const before = pause(above.map((l) => l.replace(DELEGATES, '')));
   const found = { before, here: pause(body.slice(from, to + 1)), maybe: before ? undefined : pause([...above, ...body.slice(start, end + 1)]), ahead: pause(body.slice(start)) };

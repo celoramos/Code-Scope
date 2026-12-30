@@ -91,6 +91,9 @@ export interface Step {
 
 const MAX_REREADS = 3;
 
+/** Função do C# que entrega os itens um por um. */
+const ITERATES = /\byield\s+(?:return|break)\b/;
+
 /** O que a função já fez em cada linha: num laço, o programa volta às mesmas. Vale enquanto o texto dele for este. */
 const doneInLines = { program: '', lines: new Map<string, Done>() };
 
@@ -324,9 +327,15 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   // O debugpy também conta o que a biblioteca chamou por dentro (o decorating_function do lru_cache): só
   // interessa a função que o código do aluno escreve, na linha que rodou ou num def.
   const gave = snap.returned?.function;
-  // No Java, vale também o que acabou de sair da pilha.
-  const ended = collected.adapter.id === 'java' && opts.previous?.calls?.at(-1)?.name === gave;
+  const left = opts.previous?.calls?.at(-1);
+  // No Java e no C#, vale também o que acabou de sair da pilha.
+  const ended = /^(?:java|csharp)$/.test(collected.adapter.id) && left?.name === gave;
   if (gave && source && !ended && !usesName(opts.previous?.code ?? '', gave) && !new RegExp(`^\\s*(?:async\\s+)?(?:def|class)\\s+${gave}${NAME_END}`, 'mu').test(source.text)) delete snap.returned;
+  if (collected.adapter.id === 'csharp' && snap.returned && opts.previous && left) {
+    // De um iterador, o vsdbg conta o true ou o false com que ele diz se ainda há itens.
+    const text = gave === left.name ? (await sourceOf(opts.previous.file))?.text : undefined;
+    if (gave ? text && ITERATES.test(functionAt(text, opts.previous.line, gave, false)?.text ?? '') : left.kind !== 'anonymous') delete snap.returned;
+  }
   // A linha parada testa uma condição? Cada parte vira verdadeiro ou falso antes de rodar. Parado no corpo,
   // na mesma linha, a condição já foi testada: perguntar de novo diria "vai entrar no if" a quem já entrou.
   // Com for (...) for (...) na mesma linha, vale o laço em que o programa está.

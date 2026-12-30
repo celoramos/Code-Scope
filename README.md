@@ -64,7 +64,7 @@ When the program crashes, the panel stops at the error and explains it in plain 
 
 ### Functions, recursion and objects
 
-When a function calls another one, or itself, the call stack shows one card per call, each with its own variables. The call that finishes leaves saying what it returned. When recursion splits in two, like `fib(n - 1) + fib(n - 2)`, a recursion tree shows every call, the value each one returned and how many times the same work was redone.
+When a function calls another one, or itself, the call stack shows one card per call, each with its own variables. In Python, JavaScript, TypeScript, Java, C# and Ruby, the call that finishes leaves saying what it returned. When recursion splits in two, like `fib(n - 1) + fib(n - 2)`, a recursion tree shows every call, the value each one returned and how many times the same work was redone.
 
 Objects of the classes you wrote become cards labeled with the variables that point to them. Two names on one card are two variables on the same object, not a copy. A list of objects shows each object inside its position (`turma[1]` with its name and grade). When a subclass method runs, the panel says why it was that version (polymorphism). A list, stack or dictionary kept inside the object is told item by item: "6 was pushed onto the top of this.pilha".
 

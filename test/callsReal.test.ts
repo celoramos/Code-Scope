@@ -2,7 +2,7 @@ import * as assert from 'node:assert/strict';
 import { collectStep, toSource } from '../src/core/collectStep';
 import type { DapStackFrame } from '../src/debug/dap';
 import type { Session } from '../src/debug/dapCollector';
-import { buildCallTree } from '../src/model/callTree';
+import { buildCallTree, type CallNode } from '../src/model/callTree';
 import { makeFrame, type Frame } from '../src/model/frame';
 import { History } from '../src/model/history';
 import type { Snapshot } from '../src/model/snapshot';
@@ -418,6 +418,59 @@ describe('o que a função devolveu', () => {
       const inMostra: Stop = { frames: [{ name: 'Volta.mostra(int)', line: 7, vars: [num('n', 3)] }, main(11, num('x', 3))] };
       assert.deepEqual(await phrases('/Volta.java', java, [inMostra, { frames: [main(11, gave(`${arrow}mostra`, 'void', 'void'), num('x', 3))] }]), ['mostra terminou. A chamada de main continua de onde parou.']);
     }
+  });
+
+  /** Uma função do C# parada na chave que a fecha, e o passo seguinte, já em quem chamou. O vsdbg põe o que ela devolveu nas locais de lá. */
+  const csharp = (lines: string[]) => `class Program\n{\n${lines.map((l) => `    ${l}\n`).join('')}}\n`;
+  const net = (name: string, line: number, ...vars: Var[]): FrameNow => ({ name: `Volta.dll!Exemplos.Program.${name} Line ${line}`, line, vars, scope: 'Locals' });
+  const came = (source: string, from: FrameNow, back: FrameNow) => phrases('/Program.cs', source, [{ frames: [from, { ...back, vars: [] }] }, { frames: [back] }]);
+
+  it('C#: a função que parou na chave do fim diz o que devolveu', async () => {
+    const source = csharp(['static int Fat(int n)', '{', '    return 6;', '}', 'static No Procura(int n)', '{', '    return null;', '}', 'static void Nada()', '{', '    int z = 1;', '}', 'static void Main()', '{', '    int f = Fat(3);', '    No no = Procura(1);', '    Nada();', '    int Local(int k)', '    {', '        return k + f;', '    }', '    int l = Local(1);', '    Func<int, int> dobro = n =>', '    {', '        return n * 2;', '    };', '    int d = dobro(4);', '}']);
+    const gave = (name: string, value: string, type: string): Var => ({ name: `Exemplos.Program.${name} returned [${type}]`, value, type });
+    const back = (from: FrameNow, line: number, ...vars: Var[]) => came(source, from, net('Main()', line, ...vars));
+    assert.deepEqual(await back(net('Fat(int n)', 6, num('n [int]', 3)), 17, gave('Fat', '6', 'int')), ['Fat terminou e devolveu 6. A chamada de Main continua de onde parou.']);
+    // Quem não devolve nada não aparece na lista: o null que vem é o do return.
+    assert.deepEqual(await back(net('Procura(int n)', 10, num('n [int]', 1)), 18, gave('Procura', 'null', 'No')), ['Procura terminou e devolveu null. A chamada de Main continua de onde parou.']);
+    assert.deepEqual(await back(net('Nada()', 14, num('z [int]', 1)), 19), ['Nada terminou. A chamada de Main continua de onde parou.']);
+    assert.deepEqual(await back(net('Main.__Local|9_1(int k)', 23, num('k [int]', 1)), 24, gave('Main.__Local|9_1', '8', 'int')), ['Local terminou e devolveu 8. A chamada de Main continua de onde parou.']);
+    assert.deepEqual(await back(net('Main.AnonymousMethod__9_0(int n)', 28, num('n [int]', 4)), 29, gave('Main.AnonymousMethod__9_0', '8', 'int')), ['A função sem nome terminou e devolveu 8. A chamada de Main continua de onde parou.']);
+    // Um valor que não é de quem saiu da pilha não é contado.
+    assert.deepEqual(await back(net('Nada()', 14, num('z [int]', 1)), 19, gave('Main.AnonymousMethod__9_0', '8', 'int')), ['Nada terminou. A chamada de Main continua de onde parou.']);
+    assert.deepEqual(await back(net('Fat(int n)', 6, num('n [int]', 3)), 17, { name: 'int.ToString returned [string]', value: '"6"', type: 'string' }), ['Fat terminou. A chamada de Main continua de onde parou.']);
+  });
+
+  it('C#: a árvore de recursão mostra o que cada chamada devolveu', async () => {
+    const source = csharp(['static int Fib(int n)', '{', '    if (n < 2) return n;', '    return Fib(n - 1) + Fib(n - 2);', '}', 'static void Main()', '{', '    int f = Fib(2);', '}']);
+    const fib = (line: number, n: number, ...vars: Var[]) => net('Fib(int n)', line, ...vars, num('n [int]', n));
+    const gave = (value: number): Var => ({ name: 'Exemplos.Program.Fib returned [int]', value: String(value), type: 'int' });
+    const main = net('Main()', 10);
+    const { past } = await run('/Program.cs', source, [
+      { frames: [main] },
+      { frames: [fib(4, 2), main] },
+      { frames: [fib(4, 1), fib(6, 2), main] },
+      { frames: [fib(7, 1), fib(6, 2), main] },
+      { frames: [fib(6, 2, gave(1)), main] },
+      { frames: [fib(4, 0), fib(6, 2), main] },
+      { frames: [fib(7, 0), fib(6, 2), main] },
+      { frames: [fib(6, 2, gave(0)), main] },
+      { frames: [fib(7, 2), main] },
+      { frames: [net('Main()', 10, gave(1))] },
+    ]);
+    const told = (n: CallNode): string[] => [`${n.label} = ${n.returned}`, ...n.children.flatMap(told)];
+    assert.deepEqual(buildCallTree(past)?.root.children.flatMap(told), ['Fib(2) = 1', 'Fib(1) = 1', 'Fib(0) = 0']);
+  });
+
+  it('C#: o true e o false de um iterador são do debugger, e não o que a função devolveu', async () => {
+    const source = csharp(['static IEnumerable<int> Conta(int ate)', '{', '    if (ate < 0)', '    {', '        yield break;', '    }', '    yield return ate;', '}', 'static IEnumerable<int> Uma() { yield return 1; }', 'static void Main()', '{', '    foreach (var x in Conta(2))', '    {', '        Console.WriteLine(x);', '    }', '}']);
+    const step = (name: string, line: number, value: string) =>
+      came(source, net(name, line, num('ate [int]', 2)), net('Main()', 14, { name: `Exemplos.Program.${name.replace(/\(.*/, '')} returned [bool]`, value, type: 'bool' }));
+    assert.deepEqual(await step('Conta(int ate)', 9, 'true'), ['Conta entregou um valor com yield e pausou: ela continua dali quando pedirem o próximo.']);
+    assert.deepEqual(await step('Conta(int ate)', 10, 'false'), ['Conta terminou. A chamada de Main continua de onde parou.']);
+    // O yield break não entrega nada: ele acaba com a função.
+    assert.deepEqual(await step('Conta(int ate)', 7, 'false'), ['Conta terminou. A chamada de Main continua de onde parou.']);
+    // Numa linha só, o nome dela está na linha que rodou.
+    assert.deepEqual(await step('Uma()', 11, 'true'), ['Uma entregou um valor com yield e pausou: ela continua dali quando pedirem o próximo.']);
   });
 
   it('função devolvida aparece sem o endereço de memória, e função interna da biblioteca não é contada', async () => {

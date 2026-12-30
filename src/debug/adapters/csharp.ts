@@ -189,6 +189,8 @@ function frameName(name: string): string {
 
 /** Ler uma propriedade, somar com um operador do aluno: nada que o aluno chame de função. */
 const ACCESSOR = /(?:\.(?:get|set|init)|\boperator\b.*)$/;
+/** "Exemplos.Program.Main.AnonymousMethod__9_0" e "Exemplos.Program.<>c.<Main>b__0_0". */
+const LAMBDA = /\.AnonymousMethod__\d|<[^<>]*>b__\d/;
 /** "Exemplos.Program.Soma returned": o que uma função que acabou de rodar devolveu. */
 const returnedBy = (v: DapVariable): string | undefined => /^(.+) returned$/s.exec(v.name)?.[1];
 
@@ -235,7 +237,9 @@ export const csharpAdapter: LanguageAdapter = {
     if (by === undefined) return undefined;
     // A coleção vai com o nome do tipo: o coletor abre e troca pelos itens.
     const opens = /^(?:sequence|map|empty-list)$/.test(shape(v).kind);
-    return { function: simpleType(frameName(by).replace(/\(.*$/s, '')), value: opens ? simpleType(realType(v)) : formatValue(v) };
+    const value = opens ? simpleType(realType(v)) : formatValue(v);
+    // A lambda não tem nome no código.
+    return LAMBDA.test(by) ? { value } : { function: simpleType(frameName(by).replace(/\(.*$/s, '')), value };
   },
   identityExpr: (a, b) => `object.ReferenceEquals(${a}, ${b})`,
 

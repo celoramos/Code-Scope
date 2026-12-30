@@ -48,6 +48,12 @@ describe('onde a função pode pausar', () => {
     assert.deepEqual(js('yield* g();\n»a();\nyield 1;'), { maybe: 'yield', ahead: 'yield' });
   });
 
+  it('C#: o yield break acaba com a função, e não pausa', () => {
+    assert.deepEqual(js('if (a)\n{\n    »yield break;\n}\nyield return 1;'), { ahead: 'yield' });
+    assert.deepEqual(js('»yield break;'), {});
+    assert.deepEqual(js('yield return 1;\n»yield break;'), { before: 'yield' });
+  });
+
   it('o comando que ocupa várias linhas é um só', () => {
     const whole = { here: 'await', ahead: 'await' };
     assert.deepEqual(js('const r = await Promise.all([\n  »b(1),\n  b(2),\n]);\nc();'), whole);
