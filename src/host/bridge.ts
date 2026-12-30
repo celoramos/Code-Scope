@@ -64,7 +64,8 @@ export type HostEvent =
   | { type: 'program'; file?: string }
   /** Um comando do menu da IDE. */
   | { type: 'command'; command: 'run' | 'trail' }
-  | { type: 'stopped'; threadId?: number; reason?: string; debugType: string }
+  /** stepped: foi um F7 ou um F8, que param na linha seguinte. O Shift+F8 e o F9 podem ter passado por várias. */
+  | { type: 'stopped'; threadId?: number; reason?: string; stepped?: boolean; debugType: string }
   | { type: 'present'; on: boolean }
   | { type: 'settings'; animationSpeed?: string; maxElements?: number; beginnerMode?: boolean };
 

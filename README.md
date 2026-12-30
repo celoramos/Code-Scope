@@ -56,7 +56,7 @@ Before an `if` or a loop runs, its condition is split into parts. Each part is m
 
 In searches and sorts, the positions being compared get an outline, the part of the array a search has already discarded fades out, and the panel counts comparisons and swaps. Under the counter, a table puts the program's count next to log n, n, n log n and n², for its own size and for 1000 positions, where a loop inside a loop already makes a million comparisons.
 
-When the program crashes, the panel stops at the error and explains it in plain words, with a hint of where to look and the original message below. An index out of range shows the position that does not exist, dashed, next to the array. Inside a `catch`, the panel explains which line raised the error and that the rest of the `try` did not run.
+When the program crashes, the panel stops at the error and explains it in plain words, with a hint of where to look and the original message below. An index out of range shows the position that does not exist, dashed, next to the array. Inside a `catch`, the panel explains which line raised the error and that the rest of the `try` did not run. When the error leaves one function and is handled in another, it also says which calls were interrupted on the way, in Python, JavaScript, TypeScript, Java and C#.
 
 | Binary search | Error explained |
 |:---:|:---:|

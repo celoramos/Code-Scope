@@ -210,7 +210,7 @@ function setState(s: typeof state) {
   postToPanel({ type: 'session', state: s });
 }
 
-async function onStopped(threadId: number | undefined, reason: string | undefined, debugType: string) {
+async function onStopped({ threadId, reason, stepped, debugType }: Extract<HostEvent, { type: 'stopped' }>) {
   const gen = stops.start();
   const thread = threads.of({ id: '', type: debugType }, threadId);
   panel.event('stopped');
@@ -230,6 +230,7 @@ async function onStopped(threadId: number | undefined, reason: string | undefine
       past: history.of(thread),
       missed: stops.missed,
       reason,
+      stepped,
       dropped: () => !stops.isCurrent(gen),
     });
     if (!step || !stops.isCurrent(gen)) return;
@@ -280,7 +281,7 @@ function receive(event: HostEvent) {
       else void trail.go('list').catch(logError);
       break;
     case 'stopped':
-      void onStopped(event.threadId, event.reason, event.debugType);
+      void onStopped(event);
       break;
     case 'present':
       document.documentElement.classList.toggle('is-present', event.on);

@@ -153,6 +153,7 @@ export interface PanelStrings {
     | 'callsCount1'
     | 'callsRule'
     | 'callsRuleBack'
+    | 'callsRuleBroken'
     | 'callLine'
     | 'programFrame'
     | 'returned'
@@ -162,6 +163,7 @@ export interface PanelStrings {
     | 'callsBelowOne'
     | 'paused'
     | 'leftStack'
+    | 'interrupted'
     | 'unnamedFunction'
     | 'itemsFrame'
     | 'classFrame'
@@ -408,6 +410,7 @@ const pt: PanelStrings = {
     callsCount1: '1 chamada',
     callsRule: 'A chamada de cima é a que está rodando; as de baixo esperam ela terminar.',
     callsRuleBack: 'Quem saiu da pilha devolveu a vez a quem chamou, que continua de onde parou.',
+    callsRuleBroken: 'Um erro tirou da pilha quem ainda não tinha chegado ao fim.',
     callLine: 'linha {0}',
     programFrame: 'código principal',
     returned: 'devolveu {0}',
@@ -417,6 +420,7 @@ const pt: PanelStrings = {
     callsBelowOne: 'mais 1 chamada esperando embaixo',
     paused: 'pausou',
     leftStack: 'saiu da pilha',
+    interrupted: 'foi interrompida',
     unnamedFunction: 'função sem nome',
     itemsFrame: 'itens da linha',
     classFrame: 'classe {0}',
@@ -662,6 +666,7 @@ const en: PanelStrings = {
     callsCount1: '1 call',
     callsRule: 'The top call is the one running; the ones below wait for it to finish.',
     callsRuleBack: 'The call that left the stack gave the turn back to its caller, which goes on from where it stopped.',
+    callsRuleBroken: 'An error took off the stack the calls that had not reached their end.',
     callLine: 'line {0}',
     programFrame: 'main program',
     returned: 'returned {0}',
@@ -671,6 +676,7 @@ const en: PanelStrings = {
     callsBelowOne: '1 more call waiting below',
     paused: 'paused',
     leftStack: 'left the stack',
+    interrupted: 'was interrupted',
     unnamedFunction: 'unnamed function',
     itemsFrame: 'items of the line',
     classFrame: 'class {0}',

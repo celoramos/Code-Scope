@@ -128,7 +128,8 @@ class CodeScopeService(private val project: Project) : Disposable {
         }
     }
 
-    private fun stoppedEvent(reason: String) = obj("type" to "stopped", "threadId" to thread, "reason" to reason, "debugType" to "java")
+    private fun stoppedEvent(reason: String, stepped: Boolean? = null) =
+        obj("type" to "stopped", "threadId" to thread, "reason" to reason, "stepped" to stepped, "debugType" to "java")
 
     /** Configurações mudaram em Settings > Tools > Code Scope. */
     fun sendSettings() = send(settingsEvent())
@@ -156,9 +157,10 @@ class CodeScopeService(private val project: Project) : Disposable {
         dap = d
         queue.execute {
             val reason = runCatching { d.reason() }.getOrDefault("breakpoint")
+            val stepped = runCatching { d.stepped() }.getOrDefault(false)
             thread = runCatching { d.thread() }.getOrNull()
             sendOutput(events)
-            send(stoppedEvent(reason))
+            send(stoppedEvent(reason, stepped))
         }
         revealOnFirstStop()
     }

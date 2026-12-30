@@ -21,6 +21,7 @@ import { isLoop, parseCondition, type Syntax } from '../model/condition';
 import { dropDefinitions, dropVariables, libraryModules, loopVariables, notYetAssigned, notYetDeclared, variableNames, type Before } from '../model/declared';
 import { detourTo } from '../model/detour';
 import { enclosingFunction } from '../model/enclosing';
+import { FAULT_LANGUAGES, faultOf } from '../model/fault';
 import { assignments, declaredInHeader, forHeader, loopArrival, pendingCode, phaseByColumn, replaceNames, waitedHere, type ForHeader } from '../model/forHeader';
 import { StructMemory } from '../debug/structCells';
 import { braceFunctions, filePauses, functionAt, unnamedAt } from '../model/functionAt';
@@ -308,6 +309,15 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
     const name = made?.[1] ?? made?.[2];
     if (name && snap.calls?.at(-1)?.name !== name) snap.makes = name;
     else if (closed) snap.ends = true;
+  }
+  const language = FAULT_LANGUAGES.find((id) => id === collected.adapter.id);
+  if (source && language && opts.previous) {
+    const { debugTypes } = collected.adapter;
+    // No js-debug, o F10 que para num breakpoint pode ter perdido o passo: outras chamadas rodaram no meio.
+    const walked = !opts.missed && opts.stepped !== false && (reason === undefined || reason === 'step' || (opts.stepped === true && language !== 'javascript'));
+    const before = (await sourceOf(opts.previous.file))?.text ?? '';
+    const fault = faultOf({ prev: opts.previous, next: snap, past: opts.past ?? [opts.previous], language, walked, known: debugTypes.includes(opts.debugType), thrown: collected.thrown === true, source: source.text, before });
+    if (fault) snap.fault = fault;
   }
   if (collected.adapter.id === 'c' && opts.stepped !== false && !opts.missed && !snap.detour) keepAtEnd(snap, opts.previous);
   if (snap.detour && snap.detour.kind !== 'back') return { snapshot: snap, collected };

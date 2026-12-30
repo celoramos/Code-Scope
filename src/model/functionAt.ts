@@ -215,19 +215,25 @@ function withoutArrows(line: string): string {
 /** Textos e comentários do Python. O segundo grupo são as aspas do texto que continua nas linhas de baixo. */
 const PYTHON_TEXT = /("""|''')[^]*?\1|("""|''')[^]*$|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|#.*$/g;
 
-/** O corpo de uma def, sem os textos, os comentários e as funções e classes de dentro. */
-function ownPython(lines: string[]): string[] {
-  let inner = Infinity;
+/** As linhas do Python com os textos e os comentários em branco, no mesmo lugar. */
+export function plainPython(lines: readonly string[]): string[] {
   let quotes = '';
   return lines.map((l) => {
     const end = quotes ? l.indexOf(quotes) : 0;
     if (end < 0) return '';
     const rest = quotes ? ' '.repeat(end + 3) + l.slice(end + 3) : l;
     quotes = '';
-    const code = rest.replace(PYTHON_TEXT, (s: string, _closed?: string, opened = '') => {
+    return rest.replace(PYTHON_TEXT, (s: string, _closed?: string, opened = '') => {
       quotes = opened || quotes;
       return blank(s);
     });
+  });
+}
+
+/** O corpo de uma def, sem os textos, os comentários e as funções e classes de dentro. */
+function ownPython(lines: string[]): string[] {
+  let inner = Infinity;
+  return plainPython(lines).map((code) => {
     if (!code.trim() || indentOf(code) > inner) return '';
     inner = /^\s*(?:async\s+)?(?:def|class)\b/.test(code) ? indentOf(code) : Infinity;
     // O async for e o async with esperam sem escrever a palavra.
@@ -235,8 +241,8 @@ function ownPython(lines: string[]): string[] {
   });
 }
 
-/** As linhas que braceFunctions já preparou. */
-function plainOf(source: string): string[] {
+/** As linhas que braceFunctions já preparou, com os textos e os comentários em branco. */
+export function plainOf(source: string): string[] {
   braceFunctions(source);
   return last?.plain ?? [];
 }

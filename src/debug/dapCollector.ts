@@ -34,6 +34,8 @@ export interface Collected {
   snapshot: Snapshot;
   /** Adaptador de linguagem usado nesta parada. */
   adapter: LanguageAdapter;
+  /** O debugger mostra um erro no ar (o $exception do C#): num catch, num finally ou num when. */
+  thrown?: true;
   /** O que o adaptador devolveu, para investigar formatos no log. */
   raw: {
     frame: DapStackFrame;
@@ -573,8 +575,6 @@ export async function collectSnapshot(
   const unanswered = missing.length > 0 ? await born(frame, missing) : [];
   if (unanswered.length > 0) snapshot.missing = unanswered.map((v) => v.name);
   if (caught) snapshot.caught = caught;
-  // O erro está no ar, e quem roda é um finally ou o when de um catch: a linha que falhou ficou para trás.
-  else if (thrownError && opts.previous) snapshot.failed = opts.previous.failed ?? opts.previous.line;
   const shadowed = hidden.flatMap((v) => summarize(adapter, v));
   if (shadowed.length > 0) snapshot.shadowed = shadowed;
 
@@ -606,6 +606,7 @@ export async function collectSnapshot(
   return {
     snapshot,
     adapter,
+    ...(thrown && adapter.caughtError?.(thrown) ? { thrown: true as const } : {}),
     raw: { frame, scopes, locals, elements },
   };
 }
@@ -750,22 +751,25 @@ const NODE_QUEUE = /^<node_internals>\/internal\/(?:process\/task_queues|timers)
  * dela. Qualquer outro quadro encerra a pilha: embaixo do rótulo do js-debug está quem marcou a função para
  * depois, que não espera por ela.
  */
-function programFrames(all: DapStackFrame[]): { frames: DapStackFrame[]; gap?: Gap } {
+function programFrames(all: DapStackFrame[]): { frames: DapStackFrame[]; callbacks: Set<DapStackFrame>; gap?: Gap } {
   const frames: DapStackFrame[] = [];
+  /** As que a biblioteca chamou. */
+  const callbacks = new Set<DapStackFrame>();
   let inLibrary = true;
   // Uma função da biblioteca chamou a do programa: quem pausou no await foi ela.
   let called = false;
   for (const f of all) {
     if (isLibrary(f)) {
       if (inLibrary && f.source?.path) frames.push(f);
+      if (!inLibrary) callbacks.add(frames[frames.length - 1]);
       called ||= !NODE_QUEUE.test(f.source?.path ?? '');
       continue;
     }
-    if (!isUserFrame(f)) return { frames, ...(f.presentationHint === 'label' && !inLibrary ? { gap: f.name === 'await' && !called ? 'await' : 'later' } : {}) };
+    if (!isUserFrame(f)) return { frames, callbacks, ...(f.presentationHint === 'label' && !inLibrary ? { gap: f.name === 'await' && !called ? 'await' : 'later' } : {}) };
     inLibrary = called = false;
     frames.push(f);
   }
-  return { frames };
+  return { frames, callbacks };
 }
 
 export function isUserFrame(f: DapStackFrame): boolean {
@@ -887,7 +891,7 @@ function hadPaused(adapter: LanguageAdapter, { pauses: { before, here, maybe }, 
 
 async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames: DapStackFrame[], top: Snapshot, ctx: CallContext): Promise<{ calls: CallFrame[]; below?: CallsBelow }> {
   const { userTypes } = ctx;
-  const { frames: all, gap } = programFrames(stackFrames);
+  const { frames: all, callbacks, gap } = programFrames(stackFrames);
   const user = all.slice(0, MAX_CALLS);
   const calls: CallFrame[] = [];
   // A recursão funda para nas mesmas poucas linhas: cada uma é procurada no código uma vez.
@@ -981,6 +985,7 @@ async function readCalls(session: Session, adapter: LanguageAdapter, stackFrames
       ...(pausing === undefined ? {} : { pausing }),
       ...(later ? { later } : {}),
       ...(isLibrary(f) ? { library: true as const } : {}),
+      ...(k === 0 && callbacks.has(f) ? { callback: true as const } : {}),
     });
   }
   const rest = all.slice(MAX_CALLS);

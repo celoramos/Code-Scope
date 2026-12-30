@@ -1,5 +1,5 @@
 import { indexAccesses } from './indexExpr';
-import { MESSAGES, type ErrorKindName, type Language } from './messages';
+import { MESSAGES, type CatchWord, type ErrorKindName, type Language } from './messages';
 import type { ExceptionInfo, Snapshot } from './snapshot';
 
 /**
@@ -46,9 +46,21 @@ export function classifyError(ex: ExceptionInfo): ErrorKind {
   return RULES.find(([, re]) => re.test(text))?.[0] ?? 'other';
 }
 
+const catchWord = (file: string): CatchWord => (/\.pyw?$/i.test(file) ? 'except' : /\.rb$/i.test(file) ? 'rescue' : 'catch');
+
+/** A função em que o programa está. Vazio: ela não tem nome. */
+function homeOf({ calls }: Snapshot): string {
+  const top = calls?.at(-1);
+  return top && !top.program && !top.kind ? top.name : '';
+}
+
+/** O erro tirou chamadas da pilha neste passo. */
+const crossed = ({ fault }: Snapshot): boolean => fault?.broke !== undefined || fault?.maybe !== undefined;
+
 /**
- * Erro tratado: o passo em que o programa entrou no catch. A linha que deu
- * erro é a que acabou de rodar; o resto do try não rodou.
+ * Erro tratado: o passo em que o programa entrou no catch, e o resto do try
+ * não rodou. Sem o caminho do erro (fault), a linha que falhou é a que acabou
+ * de rodar.
  */
 export function explainHandled(prev: Snapshot | undefined, next: Snapshot, language: Language): ErrorView | undefined {
   const c = next.caught;
@@ -57,6 +69,7 @@ export function explainHandled(prev: Snapshot | undefined, next: Snapshot, langu
   if (was && was.name === c.name && was.type === c.type && was.message === c.message) return undefined;
   const m = MESSAGES[language];
   const kind = classifyError({ type: c.type, message: c.message ?? '' });
+  const { line, fn }: { line?: number; fn?: string } = !next.fault ? prev : next.fault.at === 'catch' ? next.fault : {};
   return {
     type: c.type,
     message: c.message ?? '',
@@ -64,8 +77,31 @@ export function explainHandled(prev: Snapshot | undefined, next: Snapshot, langu
     title: m.handledTitle(c.type),
     handled: true,
     // "other" diz que o programa parou, e aqui ele continua.
-    sentences: [m.handledJump(prev.failed ?? prev.line, c.name, /\.pyw?$/i.test(next.file) ? 'except' : /\.rb$/i.test(next.file) ? 'rescue' : 'catch'), ...(kind === 'other' ? [] : [m.errorKind(kind, c.message ?? '')])],
+    sentences: [m.handledJump(line, c.name, catchWord(next.file), fn, fn || crossed(next) ? homeOf(next) : undefined), ...(kind === 'other' ? [] : [m.errorKind(kind, c.message ?? '')])],
   };
+}
+
+/**
+ * Aonde o erro chegou neste passo: o catch que vai tratar, o except que ainda confere se é com ele, o finally que roda
+ * no caminho. handled: o cartão do erro já conta a chegada ao catch.
+ */
+export function explainFault(prev: Snapshot | undefined, next: Snapshot, handled: boolean, language: Language): string[] {
+  const { fault } = next;
+  if (!fault?.at || fault.stays || (fault.at === 'catch' && handled)) return [];
+  const m = MESSAGES[language];
+  const word = catchWord(next.file);
+  const home = crossed(next) ? homeOf(next) : undefined;
+  const checked = prev?.fault?.at === 'check' ? prev.line : undefined;
+  /** O except de antes, nesta mesma função, não era para este erro. */
+  const refused = fault.still && home === undefined && (fault.at === 'check' || word === 'except') ? checked : undefined;
+  const first = checked === undefined && !fault.still && home === undefined;
+  const arrival = {
+    catch: () => m.faultCaught(word, home),
+    check: () => (refused !== undefined ? m.faultChecksNext(next.line) : m.faultChecks(word, next.line, home)),
+    finally: () => m.faultFinally(home),
+    with: () => m.faultWith(home),
+  }[fault.at]();
+  return [[...(refused !== undefined ? [m.faultRefused(word, refused)] : first ? [m.faultHere(fault.line, fault.at !== 'with', fault.fn)] : []), arrival].join(' ')];
 }
 
 export function explainError(snapshot: Snapshot, language: Language): ErrorView | undefined {

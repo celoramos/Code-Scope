@@ -7,11 +7,15 @@
 export type Language = 'pt' | 'en';
 
 import type { Structure } from './diff';
+import type { CallKind } from './snapshot';
 
 export type CollectionKind = 'list' | 'stack' | 'queue' | 'deque' | 'heap';
 
 /** Quem continua quando uma chamada termina, com o nome quando ele ajuda. undefined: ninguém continua de onde parou. */
 type Back = { to?: string } | undefined;
+
+/** A palavra que trata um erro em cada linguagem. */
+export type CatchWord = 'catch' | 'except' | 'rescue';
 
 export type ErrorKindName = 'index' | 'null' | 'zero' | 'key' | 'format' | 'recursion' | 'name' | 'type' | 'other';
 
@@ -169,8 +173,21 @@ export interface Messages {
   errorUndefinedFromIndex(array: string, index: number, language: string, empty: string): string;
   errorKind(kind: ErrorKindName, message: string): string;
   handledTitle(type: string): string;
-  /** name: a variável que guardou o erro. Um catch pode não dar nome a ele. */
-  handledJump(line: number, name: string | undefined, word: 'catch' | 'except' | 'rescue'): string;
+  /**
+   * name: a variável que guardou o erro. Um catch pode não dar nome a ele. Sem line, aqui e abaixo, o painel não viu a
+   * linha que falhou. O erro que veio de outra função traz as duas: fn, onde ele começou, e home, onde ficou.
+   */
+  handledJump(line: number | undefined, name: string | undefined, word: CatchWord, fn?: string, home?: string): string;
+  /** O erro na própria função. */
+  faultHere(line: number | undefined, inTry: boolean, fn?: string): string;
+  /** home, aqui e abaixo: a função a que o erro chegou, quando ele veio de outra. Vazio: ela não tem nome. */
+  faultCaught(word: CatchWord, home: string | undefined): string;
+  faultChecks(word: CatchWord, line: number, home: string | undefined): string;
+  /** O except da linha before não era para este erro. */
+  faultRefused(word: CatchWord, before: number): string;
+  faultChecksNext(line: number): string;
+  faultFinally(home: string | undefined): string;
+  faultWith(home: string | undefined): string;
 
   /** vars já vem como "n = 3, i = 0". */
   /** name undefined, aqui e abaixo: a função não tem nome (arrow, lambda). */
@@ -197,6 +214,15 @@ export interface Messages {
   /** Muitas chamadas entraram ou saíram num passo só. */
   callsStarted(count: number, top: string | undefined, vars: string): string;
   callsEnded(count: number, back: boolean): string;
+  /** O erro tirou a chamada da pilha antes do fim dela. still: ele já tinha passado por outra. */
+  callBroken(part: string, line: number | undefined, still: boolean): string;
+  /** As que esperavam pela que o erro interrompeu. */
+  callsBrokenToo(names: (string | undefined)[]): string;
+  callsBroken(count: number, line: number | undefined, still: boolean): string;
+  /** O painel não sabe se elas terminaram antes do erro. */
+  callsMaybeBroken(who: (string | undefined)[] | number): string;
+  /** O que estava rodando, no meio de uma frase. */
+  callPart(name: string | undefined, what: CallKind | 'module' | undefined, owner: string | undefined): string;
   classBodyEntered(name: string): string;
   classBodyEnded(name: string): string;
   /** Os campos ou a parte static que a classe prepara sozinha. */
@@ -309,6 +335,10 @@ function joinList(vs: string[], and: string, more: string): string {
 }
 const ptBack = (back: Back) => (back ? ` ${back.to ? `A chamada de ${back.to}` : 'Quem chamou'} continua de onde parou.` : '');
 const enBack = (back: Back) => (back ? ` ${back.to ? `The call of ${back.to}` : 'The caller'} continues where it stopped.` : '');
+/** Aonde o erro chegou, com a palavra função: "chegou a guardar" e "o catch de tentar" parecem verbos. Vazio: a função não tem nome. */
+const ptTo = (home: string | undefined) => (home ? `à função ${home}` : 'a quem chamou');
+const ptOf = (home: string | undefined) => (home ? `da função ${home}` : 'de quem chamou');
+const enHome = (home: string | undefined) => (home ? `the function ${home}` : 'the caller');
 const ptSize = (rows: number, cols: number) => `${count(rows, 'linha', 'linhas')} e ${count(cols, 'coluna', 'colunas')}`;
 
 const ptOther: Record<Structure | 'map', string> = {
@@ -476,8 +506,17 @@ const pt: Messages = {
     })[kind],
 
   handledTitle: (type) => `Erro tratado: ${type}`,
-  handledJump: (line, name, word) =>
-    `A linha ${line} deu erro, e o programa pulou direto para o ${word}: o resto do try não rodou. ${name ? `O erro ficou guardado em ${name}, e o programa continua.` : 'O programa continua.'}`,
+  handledJump: (line, name, word, fn, home) =>
+    `${line === undefined ? 'Um erro fez o programa pular' : `A linha ${line}${fn ? `, na função ${fn},` : ''} deu erro, e o programa pulou`} direto para o ${word}${home ? ` ${ptOf(home)}` : ''}: o resto do try não rodou. ${name ? `O erro ficou guardado em ${name}, e o programa continua.` : 'O programa continua.'}`,
+  faultHere: (line, inTry, fn) => `${line === undefined ? 'Uma linha do try' : `A linha ${line}${fn ? `, na função ${fn},` : ''}`} deu erro${inTry ? ', e o resto do try não rodou' : ''}.`,
+  faultCaught: (word, home) => `O ${word}${home === undefined ? '' : ` ${ptOf(home)}`} vai tratar o erro: o programa continua por ele.`,
+  faultChecks: (word, line, home) =>
+    `${home === undefined ? 'Agora' : `O erro chegou ${ptTo(home)}, e agora`} o ${word} da linha ${line} confere se trata esse tipo de erro.`,
+  faultRefused: (word, before) => `O ${word} da linha ${before} não trata esse tipo de erro.`,
+  faultChecksNext: (line) => `Agora quem confere é o da linha ${line}.`,
+  faultFinally: (home) => (home === undefined ? 'O finally roda antes de o erro seguir adiante.' : `O erro chegou ${ptTo(home)}: o finally roda antes de ele seguir adiante.`),
+  faultWith: (home) =>
+    home === undefined ? 'O with fecha o que abriu antes de o erro seguir adiante.' : `O erro chegou ${ptTo(home)}: o with fecha o que abriu antes de ele seguir adiante.`,
   callEntered: (name, vars, who) =>
     `O programa entrou ${name ? `na função ${name}` : 'numa função sem nome'}${vars ? `, com ${vars}` : ''}.${
       { caller: ' Quem chamou fica esperando ela terminar.', nobody: '', scheduled: ' Ela tinha ficado marcada para rodar depois, e a vez dela chegou agora.' }[who]
@@ -507,6 +546,34 @@ const pt: Messages = {
   callsStarted: (count, top, vars) =>
     `${count} chamadas começaram desde a última parada. A que está rodando é ${top ?? 'uma função sem nome'}${vars ? `, com ${vars}` : ''}.`,
   callsEnded: (count, back) => `${count} chamadas terminaram de uma vez.${ptBack(back ? {} : undefined)}`,
+  callBroken: (part, line, still) =>
+    still
+      ? `O erro${line === undefined ? '' : ` da linha ${line}`} interrompeu também ${part}.`
+      : `${line === undefined ? 'Um erro' : `A linha ${line} deu erro e`} interrompeu ${part} antes do fim.`,
+  callsBrokenToo: (names) => {
+    const who = names.map((n, k) => n ?? `${k === 0 ? 'A' : 'a'} função sem nome`);
+    return who.length === 1 ? `${who[0]} esperava por ela e foi interrompida junto.` : `${ptList(who)} esperavam por ela e foram interrompidas junto.`;
+  },
+  callsBroken: (count, line, still) =>
+    still
+      ? `O erro${line === undefined ? '' : ` da linha ${line}`} interrompeu mais ${count} chamadas.`
+      : `${line === undefined ? 'Um erro' : `A linha ${line} deu erro e`} interrompeu ${count} chamadas antes do fim.`,
+  callsMaybeBroken: (who) => {
+    const names = typeof who === 'number' ? [count(who, 'chamada', 'chamadas')] : who.map((n, k) => n ?? `${k === 0 ? 'A' : 'a'} função sem nome`);
+    return (typeof who === 'number' ? who : names.length) === 1 ? `${names[0]} terminou ou foi interrompida pelo erro.` : `${ptList(names)} terminaram ou foram interrompidas pelo erro.`;
+  },
+  callPart: (name, what, owner) =>
+    what === 'module'
+      ? `o arquivo ${name}`
+      : what === 'class'
+        ? `a montagem da classe ${name}`
+        : what === 'fields'
+          ? `a criação dos campos ${owner ? `de ${owner}` : 'do objeto'}`
+          : what === 'statics'
+            ? `a preparação da parte static ${owner ? `de ${owner}` : 'da classe'}`
+            : what === 'items'
+              ? 'a geração dos itens'
+              : `a função ${name ?? 'sem nome'}`,
   classBodyEntered: (name) =>
     `O programa está montando a classe ${name}: as linhas soltas dela rodam agora, e o código de cada método só roda quando ele for chamado.`,
   classBodyEnded: (name) => `A classe ${name} ficou pronta.`,
@@ -770,8 +837,17 @@ const en: Messages = {
     })[kind],
 
   handledTitle: (type) => `Handled error: ${type}`,
-  handledJump: (line, name, word) =>
-    `Line ${line} raised an error, and the program jumped straight to the ${word}: the rest of the try did not run. ${name ? `The error is stored in ${name}, and the program goes on.` : 'The program goes on.'}`,
+  handledJump: (line, name, word, fn, home) =>
+    `${line === undefined ? 'An error made the program jump' : `Line ${line}${fn ? `, in the function ${fn},` : ''} raised an error, and the program jumped`} straight to the ${word}${home ? ` of ${enHome(home)}` : ''}: the rest of the try did not run. ${name ? `The error is stored in ${name}, and the program goes on.` : 'The program goes on.'}`,
+  faultHere: (line, inTry, fn) => `${line === undefined ? 'A line of the try' : `Line ${line}${fn ? `, in the function ${fn},` : ''}`} raised an error${inTry ? ', and the rest of the try did not run' : ''}.`,
+  faultCaught: (word, home) => `The ${word}${home === undefined ? '' : ` of ${enHome(home)}`} will handle the error: the program goes on from there.`,
+  faultChecks: (word, line, home) =>
+    `${home === undefined ? 'Now' : `The error reached ${enHome(home)}, and now`} the ${word} on line ${line} checks whether it handles this kind of error.`,
+  faultRefused: (word, before) => `The ${word} on line ${before} does not handle this kind of error.`,
+  faultChecksNext: (line) => `Now the one on line ${line} checks.`,
+  faultFinally: (home) => (home === undefined ? 'The finally runs before the error moves on.' : `The error reached ${enHome(home)}: the finally runs before it moves on.`),
+  faultWith: (home) =>
+    home === undefined ? 'The with closes what it opened before the error moves on.' : `The error reached ${enHome(home)}: the with closes what it opened before it moves on.`,
   callEntered: (name, vars, who) =>
     `The program entered ${name ? `the function ${name}` : 'an unnamed function'}${vars ? `, with ${vars}` : ''}.${
       { caller: ' The caller waits for it to finish.', nobody: '', scheduled: ' It had been scheduled to run later, and its turn has come.' }[who]
@@ -801,6 +877,36 @@ const en: Messages = {
   callsStarted: (count, top, vars) =>
     `${count} calls started since the last stop. The one running is ${top ?? 'an unnamed function'}${vars ? `, with ${vars}` : ''}.`,
   callsEnded: (count, back) => `${count} calls finished at once.${enBack(back ? {} : undefined)}`,
+  callBroken: (part, line, still) =>
+    still
+      ? `The error${line === undefined ? '' : ` from line ${line}`} also interrupted ${part}.`
+      : `${line === undefined ? 'An error' : `Line ${line} raised an error and`} interrupted ${part} before its end.`,
+  callsBrokenToo: (names) => {
+    const who = names.map((n, k) => n ?? `${k === 0 ? 'The' : 'the'} unnamed function`);
+    return `${enList(who)} ${who.length === 1 ? 'was waiting for it and was' : 'were waiting for it and were'} interrupted too.`;
+  },
+  callsBroken: (count, line, still) =>
+    still
+      ? `The error${line === undefined ? '' : ` from line ${line}`} interrupted ${count} more calls.`
+      : `${line === undefined ? 'An error' : `Line ${line} raised an error and`} interrupted ${count} calls before their end.`,
+  callsMaybeBroken: (who) => {
+    const names = typeof who === 'number' ? [count(who, 'call', 'calls')] : who.map((n, k) => n ?? `${k === 0 ? 'The' : 'the'} unnamed function`);
+    return `${enList(names)} finished or ${(typeof who === 'number' ? who : names.length) === 1 ? 'was' : 'were'} interrupted by the error.`;
+  },
+  callPart: (name, what, owner) =>
+    what === 'module'
+      ? `the file ${name}`
+      : what === 'class'
+        ? `the building of the class ${name}`
+        : what === 'fields'
+          ? `the creation of the fields of ${owner ?? 'the object'}`
+          : what === 'statics'
+            ? `the preparation of the static part of ${owner ?? 'the class'}`
+            : what === 'items'
+              ? 'the generation of the items'
+              : name
+                ? `the function ${name}`
+                : 'the unnamed function',
   classBodyEntered: (name) =>
     `The program is building the class ${name}: its loose lines run now, and the code of each method only runs when it is called.`,
   classBodyEnded: (name) => `The class ${name} is ready.`,

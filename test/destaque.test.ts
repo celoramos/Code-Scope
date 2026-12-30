@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import type { Snapshot } from '../src/model/snapshot';
+import type { Fault, Snapshot } from '../src/model/snapshot';
 import { openPanel, texts, visible } from './panel';
 
 /*
@@ -83,5 +83,29 @@ describe('A pilha de chamadas quando sobra uma só', () => {
     assert.equal(visible(panel.doc, 'calls'), true);
     assert.equal(texts(panel.doc, '#calls-count')[0], '1 chamada');
     assert.equal(texts(panel.doc, '#calls-rule')[0], 'Quem saiu da pilha devolveu a vez a quem chamou, que continua de onde parou.');
+  });
+
+  it('a que o erro interrompeu não terminou, nem devolveu a vez a quem chamou', () => {
+    for (const [fault, note, rule] of [
+      [{ line: 2, fn: 'ler', at: 'catch', broke: [1] }, 'foi interrompida', 'Um erro tirou da pilha quem ainda não tinha chegado ao fim.'],
+      [{ at: 'catch', maybe: [1] }, 'saiu da pilha', ''],
+    ] as [Fault, string, string][]) {
+      const panel = openPanel();
+      panel.stop(step(5, { calls: [frame('main', 5)] }));
+      panel.stop(step(2, { calls: [frame('main', 5), frame('ler', 2)] }));
+      panel.stop(step(7, { calls: [frame('main', 7)], fault }));
+      assert.deepEqual(texts(panel.doc, '.is-leaving .call-note'), [note]);
+      assert.equal(panel.doc.getElementById('calls-rule')?.textContent, rule);
+      assert.equal(visible(panel.doc, 'calls-rule'), rule !== '');
+    }
+  });
+
+  it('quando ninguém chamou a que terminou, ninguém continua de onde parou', () => {
+    const panel = openPanel();
+    const later = (name: string, line: number) => ({ ...frame(name, line), later: true as const });
+    panel.stop(step(3, { calls: [later('um', 3)] }));
+    panel.stop(step(9, { calls: [later('dois', 9)] }));
+    assert.deepEqual(texts(panel.doc, '.is-leaving .call-note'), ['terminou']);
+    assert.equal(panel.doc.getElementById('calls-rule')?.textContent, '');
   });
 });

@@ -196,8 +196,8 @@ export interface Snapshot {
   callsBelow?: CallsBelow;
   /** Erro que um catch capturou, com a variável em que ele o guardou (o "e"), se há uma. */
   caught?: { name?: string; type: string; message?: string };
-  /** A linha que deu erro, enquanto nenhum catch ficou com ele: o programa ainda está num finally ou num when. */
-  failed?: number;
+  /** O erro que trouxe o programa até aqui, quando dá para ter certeza dele (fault.ts). */
+  fault?: Fault;
   /** Classes do arquivo: de quem herdam e que métodos escrevem. */
   classes?: Record<string, ClassInfo>;
   /** O programa parou por um erro que ninguém tratou. */
@@ -256,6 +256,8 @@ export interface CallFrame {
   later?: true;
   /** Função de uma biblioteca: só entra na pilha quando o programa para dentro dela. */
   library?: true;
+  /** Quem a chamou foi uma biblioteca (o forEach, o sort), e não a função que está embaixo dela aqui. */
+  callback?: true;
   /** Variáveis simples da chamada, já como texto. */
   vars: Scalar[];
 }
@@ -265,6 +267,27 @@ export interface CallFrame {
  * a parte static que a linguagem prepara sozinha; items: a conta (x for x in v) do Python.
  */
 export type CallKind = 'anonymous' | 'class' | 'fields' | 'statics' | 'items';
+
+/** Um erro no meio do caminho: a linha que falhou, aonde ele chegou e as chamadas que ele tirou da pilha neste passo. */
+export interface Fault {
+  /** A linha que deu erro. Sem ela, o painel não viu o programa parado lá. */
+  line?: number;
+  /** A função em que essa linha está, quando não é a que está rodando agora. */
+  fn?: string;
+  /**
+   * Aonde ele chegou. check: num except que ainda vai ver se trata esse tipo de erro. with: na linha do with, que
+   * fecha o que abriu antes de o erro seguir.
+   */
+  at?: 'catch' | 'check' | 'finally' | 'with';
+  /** As chamadas que ele interrompeu, pela posição na pilha. */
+  broke?: number[];
+  /** As que podem ter terminado antes dele: quem falhou pode ter sido a biblioteca que as chamou. */
+  maybe?: number[];
+  /** Ele já estava no ar na parada anterior. */
+  still?: true;
+  /** O programa já estava neste finally, e o erro continua esperando ele acabar. */
+  stays?: true;
+}
 
 /** Chamadas que esperam embaixo das que o painel leu: a recursão funda tem centenas. */
 export interface CallsBelow {

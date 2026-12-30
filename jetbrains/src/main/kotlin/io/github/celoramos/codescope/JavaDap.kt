@@ -23,6 +23,7 @@ import com.sun.jdi.StringReference
 import com.sun.jdi.Value
 import com.sun.jdi.event.ExceptionEvent
 import com.sun.jdi.event.StepEvent
+import com.sun.jdi.request.StepRequest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
@@ -60,6 +61,11 @@ class JavaDap(
             atBreakpoint() -> "breakpoint"
             else -> "step"
         }
+    }
+
+    /** Foi um F7 ou um F8, que param na linha seguinte. O Shift+F8 e o F9 podem ter passado por várias. */
+    fun stepped(): Boolean = jdi {
+        context.eventSet?.any { (it.request() as? StepRequest)?.depth() in setOf(StepRequest.STEP_INTO, StepRequest.STEP_OVER) } == true
     }
 
     /** A thread que parou: o painel só compara um passo com os da mesma. */

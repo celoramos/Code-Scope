@@ -56,7 +56,7 @@ Antes de um `if` ou de um laço rodar, a condição é quebrada em partes. Cada 
 
 Em buscas e ordenações, as posições comparadas ganham contorno, o pedaço do array que a busca já descartou fica apagado, e o painel conta comparações e trocas. Embaixo do contador, uma tabela põe a contagem do programa ao lado de log n, n, n log n e n², para o tamanho dele e para 1000 posições, onde um laço dentro de outro já faz um milhão de comparações.
 
-Quando o programa quebra, o painel para no erro e explica em palavras simples, com uma dica de onde olhar e a mensagem original embaixo. Um índice fora do limite aparece como a posição que não existe, tracejada, depois do array. Dentro de um `catch`, o painel explica qual linha deu erro e que o resto do `try` não rodou.
+Quando o programa quebra, o painel para no erro e explica em palavras simples, com uma dica de onde olhar e a mensagem original embaixo. Um índice fora do limite aparece como a posição que não existe, tracejada, depois do array. Dentro de um `catch`, o painel explica qual linha deu erro e que o resto do `try` não rodou. Quando o erro sai de uma função e é tratado em outra, ele também diz quais chamadas foram interrompidas no caminho, em Python, JavaScript, TypeScript, Java e C#.
 
 | Busca binária | Erro explicado |
 |:---:|:---:|

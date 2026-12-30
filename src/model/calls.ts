@@ -2,7 +2,7 @@ import { inheritedFrom, overriddenIn, type ClassInfo } from './classes';
 import { pauseIn, type Pause } from './functionAt';
 import { MESSAGES, type Language } from './messages';
 import { usesName } from './names';
-import type { CallFrame, CallKind, Scalar, Snapshot } from './snapshot';
+import type { CallFrame, CallKind, Fault, Scalar, Snapshot } from './snapshot';
 
 /** Uma chamada que começou ou terminou entre dois passos. */
 export type CallChange =
@@ -57,6 +57,8 @@ export type CallChange =
       unsure?: true;
       /** Outra thread anda agora, e a dela continua presa nesta linha, esperando uma tarefa acabar. */
       held?: number;
+      /** Ela não terminou: um erro a interrompeu (Snapshot.fault). maybe: ou terminou logo antes dele. */
+      broken?: true | 'maybe';
       /** Ninguém continua de onde parou: ela era a primeira da pilha, ou o programa foi para outra que não a chamou. */
       alone?: true;
       library?: true;
@@ -80,6 +82,15 @@ export function sameFunction(a: CallFrame, b: CallFrame): boolean {
 export function otherCall(a: CallFrame, b: CallFrame): boolean {
   const value = (f: CallFrame, name: string) => f.vars.find((v) => v.name === name)?.value;
   return (b.fixed ?? []).some((name) => a.fixed?.includes(name) && value(a, name) !== value(b, name));
+}
+
+/** C#: a chamada inventada para o when de um catch não começou nem terminou nada (fault.ts). */
+const invented = (s: Snapshot, f: CallFrame | undefined): boolean => f?.callback === true && s.fault?.at === 'check' && f === s.calls?.at(-1);
+
+/** Nenhuma chamada começou nem acabou, e as variáveis na tela são de outra função: o when mostra as de quem tem o catch. */
+export function filterSwaps(prev: Snapshot | undefined, next: Snapshot): boolean {
+  const [a, b] = [prev?.calls?.at(-1), next.calls?.at(-1)];
+  return prev !== undefined && a !== undefined && b !== undefined && (invented(prev, a) || invented(next, b)) && !sameFunction(a, b);
 }
 
 const what = (f: CallFrame): { what?: CallKind | 'module' } => (f.program ? { what: 'module' } : f.kind ? { what: f.kind } : {});
@@ -221,18 +232,20 @@ export function callChanges(prev: Snapshot | undefined, next: Snapshot): CallCha
   const how = leavings(prev, next, left, next.calls.slice(Math.max(0, common - baseB)), values, answered);
   for (const [i, k] of places.entries()) {
     const f = left[i];
+    if (invented(prev, f)) continue;
     // Quem chamou pode ter terminado junto: no lugar dele na pilha já está outra função. Se foi a biblioteca, é ela que continua.
     const caller = k === common && !f?.library && b(k)?.library ? b(lengthB - 1) : k - 1 < common ? (b(k - 1) ?? a(k - 1)) : a(k - 1);
     const to = citable(caller);
     /** No lugar dela já anda uma que não foi chamada por quem esperava. */
     const taken = k === common && b(k) !== undefined && !b(k)?.library && (b(k)?.resumed || b(k)?.later || how[i].unsure);
     const alone = k === 0 || taken || (k > common && (caller?.program || how[i].unsure));
+    const broken = next.fault?.broke?.includes(k) ? true : next.fault?.maybe?.includes(k) ? 'maybe' : undefined;
     changes.push({
       kind: 'return',
       name: f ? label(f) : '',
       depth: k,
-      ...how[i],
-      ...(to && !alone ? { to } : {}),
+      ...(broken ? { broken } : how[i]),
+      ...(to && !alone && !broken ? { to } : {}),
       ...(f ? what(f) : {}),
       ...(f?.owner ? { owner: f.owner } : {}),
       ...(alone ? { alone: true as const } : {}),
@@ -246,6 +259,7 @@ export function callChanges(prev: Snapshot | undefined, next: Snapshot): CallCha
       changes.push({ kind: 'call', name: '', depth: k, recursive: false, copies: 1, vars: [] });
       continue;
     }
+    if (invented(next, f)) continue;
     const named = !f.program && !f.kind;
     const copies = named ? next.calls.slice(0, k - baseB + 1).filter((x) => sameFunction(x, f)).length + (next.callsBelow?.same[functionKey(f)] ?? 0) : 1;
     const caller = b(k - 1);
@@ -366,36 +380,59 @@ export function describeCall(c: CallChange, language: Language): string {
 /** Acima disto, as chamadas de um passo só viram uma contagem: o erro que sobe por 30 níveis, o F5 até o fundo da recursão. */
 const MANY_CALLS = 3;
 
+/** Os nomes de poucas funções diferentes; mais que isso, ou o que não é função, vira uma contagem. */
+function whoAre(calls: readonly Left[]): (string | undefined)[] | number {
+  const names = calls.map(nameOf);
+  const functions = calls.every((c) => !c.what || c.what === 'anonymous');
+  return functions && names.length <= MANY_CALLS && new Set(names).size === names.length ? names : names.length;
+}
+
+/** As que o erro tirou da pilha: a que falhou e as que esperavam por ela. */
+function describeBroken(broken: readonly Left[], { line, fn, still }: Fault, language: Language): string[] {
+  const m = MESSAGES[language];
+  const [first, ...waiting] = broken;
+  const who = whoAre(broken);
+  /** O erro já tinha interrompido outra. */
+  const again = still === true && fn !== undefined && fn !== first.name;
+  if (waiting.length > 0 && typeof who === 'number') return [m.callsBroken(who, line, again)];
+  return [m.callBroken(m.callPart(nameOf(first), first.what, first.owner), line, again), ...(waiting.length > 0 ? [m.callsBrokenToo(waiting.map(nameOf))] : [])];
+}
+
 /**
  * O que dizer das que saíram. Ficam sem frase o arquivo que começou o programa, porque ninguém espera por ele, quem só
  * repassava os yields da que pausou, e a que estava embaixo e o painel não sabe se terminou. Das que a thread segura,
  * só a de cima, que é quem espera a tarefa.
  */
-function describeLeft(left: readonly Left[], language: Language): string[] {
+function describeLeft(left: readonly Left[], fault: Fault | undefined, language: Language): string[] {
   const m = MESSAGES[language];
   const held = left.find((c) => c.held !== undefined);
   const told = left.filter((c, k) => {
     if (c.held !== undefined) return c === held;
+    if (c.broken && c.library) return false;
     if (c.what === 'module' && c.depth === 0) return k === 0 && c.paused && !c.unsure;
     return c.waited ? c.paused === 'await' : k === 0 || !c.unsure;
   });
-  const ended = told.filter((c) => !c.paused);
+  const ended = told.filter((c) => !c.paused && !c.broken);
   const waited = told.filter((c) => c.waited);
-  const names = waited.map(nameOf);
+  const broken = told.filter((c) => c.broken === true);
+  const maybe = told.filter((c) => c.broken === 'maybe');
   const last = ended.at(-1);
   const notes: string[] = [];
   for (const c of told) {
-    // Muitas de uma vez viram uma contagem, no lugar da primeira delas.
-    if (!c.paused && left.length > MANY_CALLS && ended.length > 1) {
+    if (c.broken) {
+      if (fault && c === broken[0]) notes.push(...describeBroken(broken, fault, language));
+      else if (c === maybe[0]) notes.push(m.callsMaybeBroken(whoAre(maybe)));
+      // Muitas de uma vez viram uma contagem, no lugar da primeira delas.
+    } else if (!c.paused && left.length > MANY_CALLS && ended.length > 1) {
       if (c === ended[0]) notes.push(m.callsEnded(ended.length, last === left.at(-1) && !last?.alone));
     } else if (!c.waited) notes.push(describeReturn(c, language));
-    else if (c === waited[0]) notes.push(m.callsWaited(names.length <= MANY_CALLS && new Set(names).size === names.length ? names : names.length));
+    else if (c === waited[0]) notes.push(m.callsWaited(whoAre(waited)));
   }
   return notes;
 }
 
 /** Frases do modo iniciante para tudo que entrou e saiu da pilha num passo. */
-export function describeCalls(changes: readonly CallChange[], classes: Record<string, ClassInfo> | undefined, language: Language): string[] {
+export function describeCalls(changes: readonly CallChange[], { classes, fault }: Pick<Snapshot, 'classes' | 'fault'>, language: Language): string[] {
   const m = MESSAGES[language];
   const left = changes.filter((c): c is Left => c.kind === 'return');
   const entered = changes.filter((c): c is Entered => c.kind === 'call' && !c.waiting);
@@ -409,7 +446,7 @@ export function describeCalls(changes: readonly CallChange[], classes: Record<st
     // A outra já tinha começado: o programa volta para ela.
     return next.resumed ? [m.callReturned(name, value, undefined), m.callOther(name, vars)] : [m.callAgain(name, value, vars)];
   }
-  const notes = describeLeft(left, language);
+  const notes = describeLeft(left, fault, language);
   if (entered.length > MANY_CALLS) {
     const top = entered[entered.length - 1];
     return [...notes, m.callsStarted(entered.length, top.what ? undefined : top.name, varsText(top.vars))];
@@ -420,7 +457,7 @@ export function describeCalls(changes: readonly CallChange[], classes: Record<st
     if (poly) notes.push(poly);
   }
   // O arquivo acabou, e o debugger ainda anda pela biblioteca que o rodou.
-  return notes.length === 0 && left[0] ? [describeReturn(left[0], language)] : notes;
+  return notes.length === 0 && left[0] && !left[0].broken ? [describeReturn(left[0], language)] : notes;
 }
 
 /** Valores vazios que toda função sem return devolve: dizer isso só faz barulho. */

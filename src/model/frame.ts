@@ -1,5 +1,5 @@
 import { checkExercise, type ExerciseView } from './annotations';
-import { callChanges, describeCalls, returnNote, toldCalls, type CallChange } from './calls';
+import { callChanges, describeCalls, filterSwaps, returnNote, toldCalls, type CallChange } from './calls';
 import { callerBefore, lastHere } from './callerLine';
 import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
@@ -7,7 +7,7 @@ import { mayGoBack } from './detour';
 import { changedCells, diff, type Change } from './diff';
 import { explain, missingNote, nothingShown, unreadNote } from './explain';
 import { explainCondition, storesNote } from './condition';
-import { explainError, explainHandled, type ErrorView } from './errors';
+import { explainError, explainFault, explainHandled, type ErrorView } from './errors';
 import { explainFlow } from './flow';
 import { ranNote } from './ran';
 import { algorithmStats, arrayFocus, countSteps, rangeNote, type AlgorithmStats, type ArrayFocus } from './focus';
@@ -146,7 +146,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
   // Entrar ou sair de uma função troca todas as variáveis de uma vez: comparar as
   // de uma função com as de outra diria que tudo "saiu de escopo". O passo vira só
   // a chamada, e as variáveis da função nova aparecem como estão.
-  const switched = calls.length > 0;
+  const switched = calls.length > 0 || filterSwaps(prev, snapshot);
   const changes = switched ? [] : diff(prev, snapshot, older);
   const { detour } = snapshot;
   /** O programa não saiu do lugar: a condição e o resto da linha já foram contados. */
@@ -156,18 +156,22 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
   // Passos que o painel não leu: a linha anterior não é a que acabou de rodar.
   const skipped = prev ? (snapshot.skipped ?? 0) : 0;
   const executed = prev && prev.file === snapshot.file && !jumped && skipped === 0 && !detour ? { line: prev.line, code: prev.code } : undefined;
-  const error = explainError(snapshot, options.language) ?? (switched ? undefined : explainHandled(prev, snapshot, options.language));
+  const { fault } = snapshot;
+  const error = explainError(snapshot, options.language) ?? (switched && !fault ? undefined : explainHandled(prev, snapshot, options.language));
+  const arrival = explainFault(prev, snapshot, error !== undefined, options.language);
+  /** A linha de antes não terminou. */
+  const broke = snapshot.exception !== undefined || (fault !== undefined && !fault.stays);
   // No gdb, a linha da chamada termina no mesmo passo em que a função.
-  const caller = switched ? callerBefore(own, snapshot, calls) : undefined;
+  const caller = switched && !broke ? callerBefore(own, snapshot, calls) : undefined;
   const lineChanges = caller ? diff(caller, snapshot) : changes;
   let explanation: string[] = [];
   if (options.beginnerMode && switched) {
     const line = caller && explainLine({ prev: caller, snapshot, changes: lineChanges, executed: { line: caller.line, code: caller.code }, notes: [], ran: () => '' }, options.language);
-    explanation = [...describeCalls(calls, snapshot.classes, options.language), ...(line ?? []).filter((text) => text !== '')];
+    explanation = [...describeCalls(calls, snapshot, options.language), ...arrival, ...(line ?? []).filter((text) => text !== '')];
   } else if (options.beginnerMode) {
-    const note = skipped > 0 ? [MESSAGES[options.language].skipped(skipped)] : jumped ? [MESSAGES[options.language].jumped(snapshot.line)] : [];
+    const note = [...(skipped > 0 ? [MESSAGES[options.language].skipped(skipped)] : jumped ? [MESSAGES[options.language].jumped(snapshot.line)] : []), ...arrival];
     const ran = () => {
-      if (still) return '';
+      if (still || broke) return '';
       if (detour) return MESSAGES[options.language].ranPart(snapshot.line);
       if (prev?.detour?.kind === 'back' && !mayGoBack(prev, snapshot)) return MESSAGES[options.language].lineDone(prev.line);
       if (prev?.detour) return nothingShown(snapshot, options.language);
@@ -175,7 +179,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
       return (executed && ranNote(prev, snapshot, older, options.language)) ?? nothingShown(snapshot, options.language);
     };
     const place = still ? { ...snapshot, code: undefined, condition: undefined, block: undefined } : snapshot;
-    explanation = explainLine({ prev, snapshot: place, changes, executed, error, notes: note, ran }, options.language).filter((text) => text !== '');
+    explanation = explainLine({ prev, snapshot: place, changes, executed: broke ? undefined : executed, error, notes: note, ran }, options.language).filter((text) => text !== '');
   }
   if (options.beginnerMode && still) explanation.push(detour.kind === 'end' ? MESSAGES[options.language].leaving : MESSAGES[options.language].detour(detour.at));
   // Na chamada e na primeira parada, a frase do passo não passa por explainLine com as notas.
@@ -234,7 +238,7 @@ interface Line {
 /** O que a linha que rodou mudou, o caminho que o programa tomou e o que a próxima vai testar. */
 function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: Line, language: Language): string[] {
   const heapNotes = prev
-    ? [freedNote(prev, snapshot, language), ...explainHeap(prev, snapshot, language, changedCells(changes)), ...scopeNotes(prev, snapshot, language), ...numberNotes(prev, snapshot, language), ...mutationNotes(prev, snapshot, language), ...setNotes(prev, snapshot, language), ...graphNotes(prev, snapshot, language), ...priorityNotes(prev, snapshot, language)]
+    ? [freedNote(prev, snapshot, language), ...explainHeap(prev, snapshot, language, changedCells(changes)), ...scopeNotes(prev, snapshot, language), ...numberNotes(prev, snapshot, language), ...mutationNotes(prev, snapshot, language), ...setNotes(prev, snapshot, language), ...graphNotes(prev, snapshot, language), ...priorityNotes(prev, snapshot, language)].filter(isText)
     : [];
   // Dois nomes para o mesmo array: as mudanças aparecem nos dois, mas basta contar uma vez.
   const extraNames = new Set([...arrayAliases(snapshot).values()].flatMap((names) => names.slice(1)));
