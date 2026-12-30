@@ -118,6 +118,8 @@ describe('página da execução', function () {
     click('next');
     assert.equal(doc.getElementById('counter')?.textContent, 'Passo 2 de 3');
     assert.match(status(), /^Não consegui ler as variáveis deste passo/);
+    // Não ler é diferente de não existir: o painel não diz que o programa não tem variáveis.
+    assert.equal(doc.getElementById('explanation')?.textContent, 'O programa parou antes da linha 2, que ainda não rodou.');
     click('back');
     assert.equal(doc.getElementById('counter')?.textContent, 'Passo 1 de 3');
     assert.equal(status(), '');

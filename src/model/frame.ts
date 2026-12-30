@@ -119,7 +119,8 @@ export function frameOrLine(step: Step, options: FrameOptions): { frame: Frame; 
     return { frame: makeFrame(step, options) };
   } catch (failure) {
     const snapshot: Snapshot = { line: step.snapshot.line, file: step.snapshot.file, arrays: [], pointers: [] };
-    return { frame: makeFrame({ snapshot, past: [snapshot], index: step.index, total: step.total }, options), failure };
+    const frame = makeFrame({ snapshot, past: [snapshot], index: step.index, total: step.total }, options);
+    return { frame: { ...frame, explanation: options.beginnerMode ? [MESSAGES[options.language].firstStop(snapshot.line)] : [] }, failure };
   }
 }
 

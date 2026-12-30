@@ -49,6 +49,9 @@
 - F10 logo na primeira parada, com o painel ainda abrindo: aparecia que um passo tinha ficado de fora, sem ter ficado.
 - Apertando F10 depressa, o painel não pede mais ao debugger as variáveis dos passos que já passaram.
 - Quando o debugger demora mais de dez segundos para responder, o painel avisa. Antes, ficava parado sem dizer nada.
+- Nas frases, o destaque do código pega o nome inteiro, como em `lista.add(...)`. Antes, ele parava no meio.
+- Teste de mesa: na volta de uma função, a tabela marcava como mudadas todas as variáveis de quem chamou. Agora marca só as que mudaram enquanto a função rodava.
+- Pilha de chamadas: quando a função termina e sobra só quem chamou, o painel dizia "1 chamadas" e que a de cima, que já tinha acabado, era a que estava rodando.
 - Sessão salva com um passo estragado: o painel mostra a linha dele e avisa. Antes, ficava no passo de antes, sem explicar.
 - Java no Windows e no macOS: depois do **Entrar na função**, o que ela devolveu aparecia como uma variável chamada `⎯►fat()`, que "saía de escopo" no passo seguinte. Agora a frase é "fat terminou e devolveu 6".
 - Java: a linha que criava ou mudava um `Integer`, `Double`, `Character` ou `Boolean` ficava com "Nada mudou neste passo". A entrada de um `Map`, o `Random` e o `BufferedReader` não apareciam, e o `Scanner` vinha com o texto interno inteiro ("java.util.Scanner[delimiters=…"). Agora aparecem, no IntelliJ também.

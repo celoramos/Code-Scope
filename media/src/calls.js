@@ -150,8 +150,9 @@ export function renderCalls(calls, changes, below) {
     return;
   }
   callsTitleEl.textContent = t('callsTitle');
-  callsCountEl.textContent = t('callsCount', visible);
-  callsRuleEl.textContent = t('callsRule');
+  // Quem terminou ainda aparece, saindo; na pilha ficou só quem chamou, ou o código de fora das funções.
+  callsCountEl.textContent = visible > 1 ? t('callsCount', visible) : visible === 1 ? t('callsCount1') : '';
+  callsRuleEl.textContent = t(visible > 1 ? 'callsRule' : 'callsRuleBack');
 
   const entered = new Set(changes.filter((c) => c.kind === 'call').map((c) => c.depth));
   /** @type {HTMLElement[]} */

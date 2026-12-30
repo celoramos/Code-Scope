@@ -32,7 +32,8 @@ export interface Messages {
   /** Heap de prioridade: quem saiu e quem ficou na raiz (undefined se esvaziou). */
   priorityOut(array: string, value: string, root: string | undefined): string;
   /** Primeira parada: a linha que ainda vai rodar e as variáveis que já existem. */
-  firstStop(line: number, names: string[]): string;
+  /** Sem names, o painel não conseguiu ler o passo: não diz que o programa não tem variáveis. */
+  firstStop(line: number, names?: string[]): string;
   firstStep(description: string): string;
   nothingChanged: string;
   /** Variáveis que o painel não sabe desenhar. */
@@ -334,7 +335,7 @@ const pt: Messages = {
   priorityManyIn: (arr, vs, root) => `${ptList(vs)} entraram em ${arr}. Quem sai primeiro agora é ${root}, na raiz.`,
   priorityOut: (arr, v, root) => (root === undefined ? `${v} saiu de ${arr}, que ficou vazia.` : `${v} saiu de ${arr}. A nova raiz é ${root}.`),
   firstStop: (line, names) =>
-    `O programa parou antes da linha ${line}, que ainda não rodou. ${names.length === 0 ? 'Nenhuma variável foi criada até aqui.' : names.length === 1 ? `Até aqui existe a variável ${names[0]}.` : `Até aqui existem as variáveis ${ptList(names)}.`}`,
+    `O programa parou antes da linha ${line}, que ainda não rodou.${!names ? '' : names.length === 0 ? ' Nenhuma variável foi criada até aqui.' : names.length === 1 ? ` Até aqui existe a variável ${names[0]}.` : ` Até aqui existem as variáveis ${ptList(names)}.`}`,
   firstStep: (d) => `Primeiro passo: ${d}.`,
   nothingChanged: 'Nada mudou neste passo.',
   unread: (names) => `O painel ainda não sabe desenhar ${ptList(names)}. O valor está em Variáveis, no painel de execução do VS Code.`,
@@ -631,7 +632,7 @@ const en: Messages = {
   priorityManyIn: (arr, vs, root) => `${enList(vs)} entered ${arr}. The next one out is now ${root}, at the root.`,
   priorityOut: (arr, v, root) => (root === undefined ? `${v} left ${arr}, which is now empty.` : `${v} left ${arr}. The new root is ${root}.`),
   firstStop: (line, names) =>
-    `The program stopped before line ${line}, which has not run yet. ${names.length === 0 ? 'No variable has been created so far.' : names.length === 1 ? `So far there is one variable: ${names[0]}.` : `So far these variables exist: ${enList(names)}.`}`,
+    `The program stopped before line ${line}, which has not run yet.${!names ? '' : names.length === 0 ? ' No variable has been created so far.' : names.length === 1 ? ` So far there is one variable: ${names[0]}.` : ` So far these variables exist: ${enList(names)}.`}`,
   firstStep: (d) => `First step: ${d}.`,
   nothingChanged: 'Nothing changed in this step.',
   unread: (names) => `The panel cannot draw ${enList(names)} yet. The value is under Variables, in the Run view of VS Code.`,

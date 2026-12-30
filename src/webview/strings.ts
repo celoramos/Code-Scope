@@ -150,7 +150,9 @@ export interface PanelStrings {
     | 'missingLabel'
     | 'callsTitle'
     | 'callsCount'
+    | 'callsCount1'
     | 'callsRule'
+    | 'callsRuleBack'
     | 'callLine'
     | 'programFrame'
     | 'returned'
@@ -403,7 +405,9 @@ const pt: PanelStrings = {
     missingLabel: '{0}[{1}] não existe',
     callsTitle: 'Pilha de chamadas',
     callsCount: '{0} chamadas',
+    callsCount1: '1 chamada',
     callsRule: 'A chamada de cima é a que está rodando; as de baixo esperam ela terminar.',
+    callsRuleBack: 'Quem saiu da pilha devolveu a vez a quem chamou, que continua de onde parou.',
     callLine: 'linha {0}',
     programFrame: 'código principal',
     returned: 'devolveu {0}',
@@ -655,7 +659,9 @@ const en: PanelStrings = {
     missingLabel: '{0}[{1}] does not exist',
     callsTitle: 'Call stack',
     callsCount: '{0} calls',
+    callsCount1: '1 call',
     callsRule: 'The top call is the one running; the ones below wait for it to finish.',
+    callsRuleBack: 'The call that left the stack gave the turn back to its caller, which goes on from where it stopped.',
     callLine: 'line {0}',
     programFrame: 'main program',
     returned: 'returned {0}',

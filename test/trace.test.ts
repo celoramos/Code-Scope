@@ -38,6 +38,22 @@ describe('teste de mesa', () => {
     assert.deepEqual(t.rows[1].changed, [false]);
   });
 
+  it('de volta a quem chamou, só marca o que a chamada mudou nele', () => {
+    const frame = (name: string, line: number) => ({ name, line, vars: [] });
+    const main = (line: number, x: number, y: number): Snapshot => ({ ...snap(line, [['x', x], ['y', y]]), calls: [frame('main', line)] });
+    const troca = (line: number, t: number): Snapshot => ({ ...snap(line, [['t', t]]), calls: [frame('main', 5), frame('troca', line)] });
+    const table = traceTable([main(4, 1, 2), main(5, 1, 3), troca(1, 0), troca(2, 9), main(6, 7, 3), troca(1, 9)]);
+    assert.deepEqual(table.columns, ['x', 'y', 't']);
+    // x mudou lá dentro; y é o mesmo de antes da chamada. A segunda troca é outra chamada: o t dela nasce de novo.
+    assert.deepEqual(table.rows.map((r) => r.changed), [[false, false, false], [false, true, false], [false, false, true], [false, false, true], [true, false, false], [false, false, true]]);
+  });
+
+  it('a matriz que perdeu as linhas não vira uma coluna no meio da tabela', () => {
+    const m = { name: 'm', values: ['[1, 2]'], length: 1 };
+    const table = traceTable([snap(1, [['i', 0]], [], [{ ...m, rows: [{ name: 'm[0]', values: ['1', '2'], length: 2 }] }]), snap(2, [['i', 0]], [], [{ ...m, values: ['0xbc74b0'] }])]);
+    assert.deepEqual(table.columns, ['i']);
+  });
+
   it('arrays pequenos entram como texto; matrizes ficam de fora', () => {
     const t = traceTable([
       snap(3, [], [], [
