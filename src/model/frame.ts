@@ -12,7 +12,7 @@ import { explainFlow } from './flow';
 import { ranNote } from './ran';
 import { algorithmStats, arrayFocus, countSteps, rangeNote, type AlgorithmStats, type ArrayFocus } from './focus';
 import { freedNote } from './freed';
-import { arrayAliases, explainHeap, heapDelta, heapView, type HeapDelta, type HeapView } from './heap';
+import { aliasNotes, arrayAliases, explainHeap, heapDelta, heapView, type HeapDelta, type HeapView } from './heap';
 import { MESSAGES, type Language } from './messages';
 import type { Step } from './history';
 import { addressArrows, arrowsFor, matrixAxesFor, VALUE_NAMES, type Arrow, type MatrixAxes } from './pointers';
@@ -185,7 +185,7 @@ export function makeFrame(step: Step, options: FrameOptions = DEFAULT_FRAME_OPTI
   // Na chamada e na primeira parada, a frase do passo não passa por explainLine com as notas.
   if (options.beginnerMode && !error && (switched ? !caller : !prev)) {
     const here = lastHere(own);
-    explanation.push(...[here && freedNote(here, snapshot, options.language), unreadNote(here, snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
+    explanation.push(...[here && freedNote(here, snapshot, options.language), ...aliasNotes(here, snapshot, options.language), unreadNote(here, snapshot, options.language), missingNote(snapshot, options.language)].filter(isText));
   }
   if (options.beginnerMode && elsewhere) explanation.unshift(MESSAGES[options.language].elsewhere);
   if (options.beginnerMode && snapshot.finished) explanation.push(MESSAGES[options.language].finished(snapshot.line));

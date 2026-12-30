@@ -1,6 +1,6 @@
 import { fieldText } from './held';
 import { justFreed } from './freed';
-import { objectNames, positions } from './heapIdentity';
+import { isSyntheticId, objectNames, positions } from './heapIdentity';
 import { MESSAGES, type Language } from './messages';
 import type { HeapObject, Snapshot } from './snapshot';
 import { isThrough, lineRun, toldThrough, viaOf, writtenThrough } from './through';
@@ -288,13 +288,17 @@ export function explainHeap(prev: Snapshot | undefined, next: Snapshot, language
     if (!o.truncated && p.type === o.type) for (const f of p.fields) if (!kept.has(f.name)) out.push(m.fieldRemoved(fieldPath(path, f.name)));
   }
 
-  // Array com dois nomes: b = a não copia nada.
-  const prevAliases = prev ? arrayAliases(prev) : new Map<string, string[]>();
-  for (const [id, names] of arrayAliases(next)) {
-    const had = prevAliases.get(id) ?? [];
-    for (const name of names.slice(1)) if (!had.includes(name)) out.push(m.arrayAlias(names[0], name));
-  }
-  return out;
+  return [...out, ...aliasNotes(prev, next, language)];
+}
+
+/** Array com dois nomes, no passo em que eles viram o mesmo: b = a não copia nada, e passar o array para uma função também não. */
+export function aliasNotes(prev: Snapshot | undefined, next: Snapshot, language: Language): string[] {
+  const before = prev ? arrayAliases(prev) : new Map<string, string[]>();
+  return [...arrayAliases(next)].flatMap(([id, names]) => {
+    // O id que o painel inventa muda a cada parada: quem diz que o array é o mesmo são os nomes.
+    const had = isSyntheticId(id) ? [...before.values()].find((group) => group.includes(names[0])) : before.get(id);
+    return names.slice(1).filter((name) => !had?.includes(name)).map((name) => MESSAGES[language].arrayAlias(names[0], name));
+  });
 }
 
 /** O que o painel destaca: objetos que acabaram de aparecer e campos que mudaram. */

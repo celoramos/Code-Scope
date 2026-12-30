@@ -44,6 +44,7 @@
 - C#: depois do **Entrar na função**, a chamada que acabava só era contada como terminada. Agora o painel diz o que ela devolveu: "Fat terminou e devolveu 6", também nas lambdas, nas funções locais e na árvore de recursão. E o `yield break` não é mais contado como uma pausa.
 - C#: a função e a classe com `<T>` aparecem com o nome que está no código: `Maior`, e não `Maior<int>`.
 - C# e Rust: o aviso de que o painel ainda não sabe desenhar uma variável se repetia a cada volta de uma função, às vezes duas vezes no mesmo passo. Agora ele sai uma vez.
+- JavaScript, Python, C#, Go, Dart e Lua: depois de `b = a`, o aviso "b não é uma cópia: a e b são o mesmo array" se repetia nos passos seguintes. Agora ele aparece uma vez, na linha em que acontece. Quando a função recebe o mesmo array em dois parâmetros, ele aparece na entrada dela, também em Java.
 - "A chamada já tinha voltado, e o resto da linha…" aparecia em linhas que não tinham chamado ninguém. Agora essas linhas são contadas como as outras.
 - Go: passar do fim do `main` não mostra mais o código do próprio Go.
 - Go: depois de um `fmt.Println`, o painel podia dizer "Um objeto Pessoa novo foi criado, e q aponta para ele", sem objeto novo nenhum. Era a pilha do Go que tinha crescido e mudado de lugar na memória. Agora o ponteiro continua no mesmo objeto.
