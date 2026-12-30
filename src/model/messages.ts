@@ -38,6 +38,9 @@ export interface Messages {
   /** Variáveis que o painel não sabe desenhar. */
   unread(names: string[]): string;
   nothingChangedShown(names: string[]): string;
+  /** O painel só mostra os primeiros itens. Sem shown, não dá para dizer quantos: só uma parte. */
+  nothingChangedPart(name: string, shown?: number, of?: 'rows' | 'eachRow'): string;
+  nothingChangedObjects(shown: number): string;
   valueMissing(names: string[]): string;
   /* O que a linha fez, quando nenhuma variável mudou. */
   ranFunction(name: string): string;
@@ -336,6 +339,12 @@ const pt: Messages = {
   nothingChanged: 'Nada mudou neste passo.',
   unread: (names) => `O painel ainda não sabe desenhar ${ptList(names)}. O valor está em Variáveis, no painel de execução do VS Code.`,
   nothingChangedShown: (names) => `Nada mudou no que o painel mostra. Ele ainda não sabe desenhar ${ptList(names)}.`,
+  nothingChangedPart: (name, shown, of) => {
+    const from = of === 'eachRow' ? `cada linha de ${name}` : name;
+    const [one, many] = of === 'rows' ? ['a primeira linha', `as ${shown} primeiras linhas`] : ['o primeiro item', `os ${shown} primeiros itens`];
+    return `Nada mudou no que o painel mostra: de ${from}, só ${shown === undefined ? 'aparece uma parte' : shown === 1 ? `aparece ${one}` : `aparecem ${many}`}.`;
+  },
+  nothingChangedObjects: (shown) => `Nada mudou no que o painel mostra: ele só abre os ${shown} primeiros objetos.`,
   valueMissing: (names) => `O debugger não informou o valor de ${ptList(names)} nesta linha.`,
   ranFunction: (name) => `A função ${name} foi criada. O código dela só roda quando alguém a chamar.`,
   ranClass: (name, creates) => `A classe ${name} foi criada.${creates ? ` Ela é o molde: um objeto só existe quando alguém usar ${creates}.` : ''}`,
@@ -627,6 +636,12 @@ const en: Messages = {
   nothingChanged: 'Nothing changed in this step.',
   unread: (names) => `The panel cannot draw ${enList(names)} yet. The value is under Variables, in the Run view of VS Code.`,
   nothingChangedShown: (names) => `Nothing changed in what the panel shows. It cannot draw ${enList(names)} yet.`,
+  nothingChangedPart: (name, shown, of) => {
+    const from = of === 'eachRow' ? `each row of ${name}` : name;
+    const [one, many] = of === 'rows' ? ['row', 'rows'] : ['item', 'items'];
+    return `Nothing changed in what the panel shows: only ${shown === undefined ? `part of ${from} appears` : shown === 1 ? `the first ${one} of ${from} appears` : `the first ${shown} ${many} of ${from} appear`}.`;
+  },
+  nothingChangedObjects: (shown) => `Nothing changed in what the panel shows: it only opens the first ${shown} objects.`,
   valueMissing: (names) => `The debugger did not give the value of ${enList(names)} on this line.`,
   ranFunction: (name) => `The function ${name} was created. Its code only runs when someone calls it.`,
   ranClass: (name, creates) => `The class ${name} was created.${creates ? ` It is the mold: an object only exists when someone uses ${creates}.` : ''}`,

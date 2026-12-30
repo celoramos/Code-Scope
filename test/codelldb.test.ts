@@ -16,6 +16,8 @@ interface Var {
   type?: string;
   value: string;
   mem?: string;
+  /** O nome para perguntar por ela, quando é outro. */
+  path?: string;
   kids?: Var[] | (() => Var[]);
 }
 
@@ -26,7 +28,7 @@ function session(line: number, locals: Var[], evaluate: Record<string, Var> = {}
   const open = new Map<number, Var>();
   const send = (v: Var) => {
     if (v.kids) open.set(100 + open.size, v);
-    return { name: v.name, type: v.type, value: v.value, evaluateName: v.name, ...(v.mem ? { memoryReference: v.mem } : {}), variablesReference: v.kids ? 99 + open.size : 0 };
+    return { name: v.name, type: v.type, value: v.value, evaluateName: v.path ?? v.name, ...(v.mem ? { memoryReference: v.mem } : {}), variablesReference: v.kids ? 99 + open.size : 0 };
   };
   return {
     async customRequest(command: string, args?: { variablesReference: number; expression: string }) {
@@ -74,6 +76,17 @@ describe('C e C++ pelo CodeLLDB', () => {
       '/nat dados,[4]': { name: '', type: 'int[4]', value: '{7, 3, 9, 1}', kids: items('int', '7', '3', '9', '1') },
     });
     assert.deepEqual(s.arrays.map((a) => [a.name, a.values]), [['dados', ['7', '3', '9', '1']]]);
+  });
+
+  it('int **m é uma matriz: cada linha é pedida com o nome m[0], e não com o /nat m,[2][0] que ele dá', async () => {
+    const c = 'int main() {\n  int **m = malloc(2 * sizeof(int *));\n  for (int i = 0; i < 2; i++) m[i] = malloc(3 * sizeof(int));\n  usa(m);\n}';
+    const row = (i: number, first: string): Var => ({ name: `[${i}]`, path: `/nat m,[2][${i}]`, type: 'int *', value: first, mem: `0x13CFF8427${5 + i}0`, kids: [{ name: `*[${i}]`, type: 'int', value: first }] });
+    const s = await read(c, 4, [{ name: 'm', type: 'int **', value: '{0x0000013cff842750}', mem: '0x13CFF8425A0', kids: [row(0, '1')] }], {
+      '/nat m,[2]': { name: '', type: 'int *[2]', value: '{0x0000013cff842750, 0x0000013cff842760}', kids: [row(0, '1'), row(1, '4')] },
+      '/nat m[0],[3]': { name: '', type: 'int[3]', value: '{1, 2, 3}', kids: items('int', '1', '2', '3') },
+      '/nat m[1],[3]': { name: '', type: 'int[3]', value: '{4, 5, 6}', kids: items('int', '4', '5', '6') },
+    });
+    assert.deepEqual(s.arrays.map((a) => [a.name, a.rows?.map((r) => r.values.join())]), [['m', ['1,2,3', '4,5,6']]]);
   });
 
   it('std::stack, std::queue, std::priority_queue, std::set, std::vector<bool> e std::string', async () => {

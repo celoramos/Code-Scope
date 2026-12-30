@@ -1,5 +1,5 @@
 import { field, parsePath, rebuilt, type Path } from './cPath';
-import { closing, splitArguments } from './cStatements';
+import { closing, splitArguments, type Statement } from './cStatements';
 import { masked, typedefs } from './cTypes';
 import { IDENT, NAME_START } from './names';
 
@@ -94,6 +94,14 @@ function answers(body: string): { test: string; yes: boolean } | undefined {
   if (test === undefined) return value === undefined ? undefined : { test: value, yes: true };
   const [a, b] = [yes, no].map((word) => (/^(?:1|true)$/i.test(word) ? true : /^(?:0|false)$/i.test(word) ? false : undefined));
   return a === undefined || b === undefined || a === b ? undefined : { test, yes: a };
+}
+
+/** O contador do for que passa por todas as posições, e até onde ele vai: int i = 0; i < n; i++. */
+export function counterOf(s: Extract<Statement, { kind: 'loop' }>): { name: string; limit: string } | undefined {
+  const [, name, limit] = new RegExp(`^\\s*(${IDENT})\\s*(?:<|!=)([^&|]+)$`, 'u').exec(s.test) ?? [];
+  if (!name) return undefined;
+  const fromZero = new RegExp(`${NAME_START}${name}\\s*=\\s*0\\s*(?:,|$)`, 'u').test(s.init);
+  return fromZero && new RegExp(`^\\s*(?:${name}\\s*(?:\\+\\+|\\+=\\s*1)|\\+\\+\\s*${name})\\s*$`, 'u').test(s.step) ? { name, limit } : undefined;
 }
 
 /** O caminho de dentro da função, escrito com o que a chamada passou. */

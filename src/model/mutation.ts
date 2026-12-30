@@ -1,5 +1,6 @@
+import { arrayNamed } from './diff';
 import { MESSAGES, type Language } from './messages';
-import { IDENT, NAME_END } from './names';
+import { FIELD_PATH, NAME_END } from './names';
 import type { ArrayVar, Snapshot } from './snapshot';
 
 /*
@@ -9,7 +10,7 @@ import type { ArrayVar, Snapshot } from './snapshot';
  * igual. A frase aparece no passo em que a linha rodou, com os nomes dela.
  */
 
-const NAME = IDENT;
+const NAME = FIELD_PATH;
 /** Métodos de texto que devolvem um texto novo. */
 const TEXT_NEW =
   'toUpperCase|toLowerCase|trim|strip|replace|replaceAll|concat|substring|repeat|padStart|padEnd|upper|lower|capitalize|title|lstrip|rstrip|ToUpper|ToLower|Trim|Replace|Substring';
@@ -68,13 +69,13 @@ export function mutationNotes(prev: Snapshot | undefined, next: Snapshot, langua
     const [, name] = bare;
     const before = textOf(name, prev);
     if (before !== undefined && before === textOf(name, next)) return [m.discardedText(name, call, before, `${name} = ${call}${end}`)];
-    const arr = next.arrays.find((a) => a.name === name);
-    if (arr && arr.kind !== 'text' && sameValues(prev.arrays.find((a) => a.name === name), arr)) {
+    const arr = arrayNamed(next, name);
+    if (arr && arr.kind !== 'text' && sameValues(arrayNamed(prev, name), arr)) {
       return [m.discardedList(name, call, `${name} = ${call}${end}`)];
     }
   }
   const sorted = BARE_SORTED.exec(code);
-  if (sorted && sameValues(prev.arrays.find((a) => a.name === sorted[2]), next.arrays.find((a) => a.name === sorted[2]))) {
+  if (sorted && sameValues(arrayNamed(prev, sorted[2]), arrayNamed(next, sorted[2]))) {
     return [m.discardedList(sorted[2], call, `${sorted[2]} = ${call}`)];
   }
 
@@ -84,8 +85,8 @@ export function mutationNotes(prev: Snapshot | undefined, next: Snapshot, langua
   const method = statik ? undefined : SORT_METHOD.exec(code);
   if (statik || method) {
     const name = statik ? statik[2] : (method as RegExpExecArray)[1];
-    const after = next.arrays.find((a) => a.name === name);
-    if (after && !sameValues(prev.arrays.find((a) => a.name === name), after)) {
+    const after = arrayNamed(next, name);
+    if (after && !sameValues(arrayNamed(prev, name), after)) {
       const other = after.id ? next.arrays.find((a) => a.name !== name && a.id === after.id)?.name : undefined;
       return [m.inPlace(name, call, other)];
     }
@@ -97,9 +98,9 @@ export function mutationNotes(prev: Snapshot | undefined, next: Snapshot, langua
   if (assign) {
     const [, target, rhs] = assign;
     const source = copySource(rhs.trim());
-    const made = next.arrays.find((a) => a.name === target);
-    const src = next.arrays.find((a) => a.name === source);
-    if (source && source !== target && made && src && !(made.id && made.id === src.id) && sameValues(prev.arrays.find((a) => a.name === source), src)) {
+    const made = arrayNamed(next, target);
+    const src = source === undefined ? undefined : arrayNamed(next, source);
+    if (source && source !== target && made && src && !(made.id && made.id === src.id) && sameValues(arrayNamed(prev, source), src)) {
       return [m.newCopy(target, source, rhs.trim())];
     }
     // Texto novo guardado em outra variável: a de origem não mudou.

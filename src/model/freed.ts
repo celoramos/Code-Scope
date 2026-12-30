@@ -1,7 +1,8 @@
 import { stackSize } from './calls';
-import { addressesAt, addressIn, field, named, objectAt, rebuilt, textOf, type Path } from './cPath';
+import { addressesAt, addressIn, ALL, field, named, objectAt, parsePath, rebuilt, textOf, waysTo, type Path } from './cPath';
 import { objectNames } from './heapIdentity';
 import { MESSAGES, type Language } from './messages';
+import { usesName } from './names';
 import { effectOf, type Release } from './release';
 import type { Snapshot } from './snapshot';
 
@@ -38,7 +39,8 @@ export async function freedAddresses(prev: Snapshot, now: Now): Promise<string[]
     for (const r of effect.releases) {
       const found = released(prev, r);
       // O painel mostra um array pelos itens, sem o endereço.
-      const still = found.length === 0 && !r.links && effect.kept(r.path) ? await now.addressOf(textOf(r.path)) : undefined;
+      const place = textOf(r.path);
+      const still = found.length === 0 && !r.links && !place.includes(`[${ALL}]`) && effect.kept(r.path) ? await now.addressOf(place) : undefined;
       for (const address of still ? [still] : found) freed.add(address);
     }
   }
@@ -73,6 +75,49 @@ function released(s: Snapshot, { path, links, rest = [] }: Release): string[] {
   return rest.reduce((found, name) => found.flatMap((address) => next(address, name)), [...nodes]);
 }
 
+/** O que se sabe da parada de agora quando se procura quem ficou para trás. */
+export interface Reused {
+  program: () => Promise<string>;
+  /** Os endereços que continuam liberados. */
+  freed: ReadonlySet<string>;
+  /** Quem recebeu cada endereço neste passo. */
+  given: ReadonlyMap<string, readonly string[]>;
+}
+
+/** As variáveis e os campos, com o nome que o código usa e o endereço que guardam. */
+function pointersIn(s: Snapshot): { key: string; path: string; field?: string; address: string }[] {
+  const ways = waysTo(s);
+  return [
+    ...(s.scalars ?? []).map((v) => ({ key: v.name, path: v.name, address: v.value })),
+    ...(s.heap ?? []).flatMap((o) => {
+      const way = ways.get(o.id);
+      return way ? o.fields.map((f) => ({ key: `${o.id}.${f.name}`, path: `${way.path}${way.arrow ? '->' : '.'}${f.name}`, field: f.name, address: f.value })) : [];
+    }),
+  ];
+}
+
+/** Os campos que guardam o endereço de uma memória já liberada, na parada a que o F5 trouxe. places: o que o código acima dela liberou. */
+export function goneFields(s: Snapshot, places: readonly string[]): Record<string, string> {
+  const gone = places.length > 0 ? pointersIn(s).filter((h) => h.field !== undefined && places.includes(h.path) && /^0x[0-9a-f]*[1-9a-f]/.test(h.address)) : [];
+  return Object.fromEntries(gone.map(({ key, address }) => [key, address]));
+}
+
+/** Quem continua com o endereço de uma memória que já foi liberada e que agora é de outro. last: a última parada nesta chamada. */
+export async function staleHolders(last: Snapshot, { program, freed, given }: Reused): Promise<Record<string, string>> {
+  const still = (key: string, address: string) => last.stale?.[key] === address || (last.freed?.includes(address) === true && !freed.has(address));
+  const found = pointersIn(last).filter((h) => still(h.key, h.address));
+  if (found.length === 0) return {};
+  const code = last.here?.code ?? last.code ?? '';
+  const effect = effectOf(code, code.includes('(') ? await program() : '', last.condition?.result);
+  const kept = found.filter(({ path, field: name, address }) => {
+    const at = parsePath(path);
+    // O mesmo campo pode ser escrito por outro ponteiro: q->itens = ... muda p.itens.
+    const same = (target: string) => target === path || (name !== undefined && usesName(target, name));
+    return at && effect.kept(at) && !given.get(address)?.some(same) && !(name !== undefined && new RegExp(`(?:\\.|->)\\s*${name}\\s*=(?!=)`, 'u').test(code));
+  });
+  return Object.fromEntries(kept.map(({ key, address }) => [key, address]));
+}
+
 /** Os endereços liberados neste passo. */
 export function justFreed(prev: Snapshot | undefined, next: Snapshot): ReadonlySet<string> {
   return new Set(next.freed?.filter((address) => !prev?.freed?.includes(address)));
@@ -89,14 +134,14 @@ export function freedNote(prev: Snapshot, next: Snapshot, language: Language): s
 /** As variáveis, os campos e as posições que guardam um destes endereços. */
 function holders(s: Snapshot, freed: ReadonlySet<string>): string[] {
   if (freed.size === 0) return [];
-  const has = (address: string | null | undefined) => typeof address === 'string' && freed.has(address);
+  const has = (address: string | null | undefined, holder?: string) => typeof address === 'string' && freed.has(address) && s.stale?.[holder ?? ''] !== address;
   const nameOf = objectNames(s);
   return [
-    ...(s.refs ?? []).filter((r) => has(r.ref)).map((r) => r.name),
-    ...(s.scalars ?? []).filter((v) => has(v.value)).map((v) => v.name),
+    ...(s.refs ?? []).filter((r) => has(r.ref, r.name)).map((r) => r.name),
+    ...(s.scalars ?? []).filter((v) => has(v.value, v.name)).map((v) => v.name),
     ...s.arrays.filter((a) => has(a.id)).map((a) => a.name),
     // O campo de um nó que também foi liberado não está mais lá.
-    ...(s.heap ?? []).flatMap((o) => (has(o.id) || nameOf(o.id) === undefined ? [] : o.fields.filter((f) => has(f.ref ?? f.value)).map((f) => `${nameOf(o.id)}.${f.name}`))),
+    ...(s.heap ?? []).flatMap((o) => (has(o.id) || nameOf(o.id) === undefined ? [] : o.fields.filter((f) => has(f.at ?? f.ref ?? f.value, `${o.id}.${f.name}`)).map((f) => `${nameOf(o.id)}.${f.name}`))),
     ...s.arrays.flatMap((a) => a.values.flatMap((v, i) => (has(a.refs?.[i] ?? v) ? [`${a.name}[${i}]`] : []))),
   ];
 }

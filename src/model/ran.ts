@@ -4,6 +4,7 @@ import { mayGoBack } from './detour';
 import { MESSAGES, type Language, type Messages } from './messages';
 import { IDENT } from './names';
 import { shortOutput } from './output';
+import { isCut, partialNote } from './partial';
 import type { Snapshot } from './snapshot';
 import { PATH as PLACE, valueAt } from './valueAt';
 
@@ -54,7 +55,8 @@ export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefi
     return items ? m.ranForEach(items.length > MAX_ITEMS_TEXT ? undefined : items, word === 'in' && SCRIPT.test(next.file)) : m.ranPart(prev.line);
   }
   const back = older && returnedHere(older, prev) ? m.ranRest(prev.line) : undefined;
-  if (!code) return back;
+  const part = partialNote(code ?? prev.code, next, language);
+  if (!code) return part ?? back;
   // O Python volta para a mesma linha a cada item da lista e a cada volta do laço de uma linha.
   if (python && next.line === prev.line) {
     if (/^(?:async\s+)?(?:for|while)\b/.test(code)) return m.flowLoopEnd(prev.line);
@@ -67,6 +69,7 @@ export function ranNote(prev: Snapshot, next: Snapshot, older: Snapshot | undefi
     (python || !SCRIPT.test(next.file) ? undefined : scriptOnly(code, m)) ??
     (assigned && (swapped(assigned, next, m) ?? sameValue(assigned, next, m))) ??
     (PRINT.test(code) || (ruby && RUBY_PRINT.test(code)) ? printed(next, m) : undefined) ??
+    part ??
     back ??
     called(code, m)
   );
@@ -190,7 +193,7 @@ function placeOf(target: string, s: Snapshot): { label: string; value: string } 
   const pointed = text.startsWith('*') ? (s.pointers.find((p) => p.name === text) ?? s.scalars?.find((v) => v.name === text)) : undefined;
   if (pointed) return { label: text, value: String(pointed.value) };
   const at = WHOLE_PATH.test(text) ? valueAt(text, s) : undefined;
-  return at?.rest === '' ? at : undefined;
+  return at?.rest === '' && !isCut(at.value) ? at : undefined;
 }
 
 /** Valor escrito por inteiro: texto, número, true, null ou a constante de um enum. De Scanner {…} só se vê a classe. */

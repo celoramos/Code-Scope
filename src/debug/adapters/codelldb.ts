@@ -40,7 +40,13 @@ const ESCAPES: Record<string, number> = { '0': 0, a: 7, b: 8, t: 9, n: 10, v: 11
 /** A memória não pôde ser lida: não há valor para mostrar. */
 const UNREADABLE = /^<(?:read memory|parent failed)/;
 
+/** Uma variável, um campo ou uma posição: m, p->itens, turma[1]. */
+const PLAIN_PATH = /^[\p{L}_$][\p{L}\p{N}_$]*(?:(?:\.|->)[\p{L}_$][\p{L}\p{N}_$]*|\[[^[\]]*\])*$/u;
+
 const native = (expression: string) => (expression.startsWith('/') ? expression : `/nat ${expression}`);
+
+/** As posições de "m,[2]" vêm com o nome "/nat m,[2][0]", que ele mesmo não entende: em C, é m[0]. */
+const pathInC = (path: string) => path.replace(/^\/nat\s+/, '').replace(/^(.+?),\[\d+\](?=\[)/, (_, base: string) => (PLAIN_PATH.test(base) ? base : `(${base})`));
 
 function asGdb(v: DapVariable): DapVariable {
   const type = (v.type ?? '').trim();
@@ -88,7 +94,7 @@ function fromCodeLldb(session: Session): Session {
       else if (MAP.test(type)) maps.add(v.variablesReference);
       if (sizeOf(v) > (TREE.test(type) ? MAX_TREE : MAX_LISTED)) large.set(v.variablesReference, VECTOR.test(type) ? (v.evaluateName ?? v.name) : undefined);
     }
-    return asGdb(v);
+    return asGdb(v.evaluateName === undefined ? v : { ...v, evaluateName: pathInC(v.evaluateName) });
   };
   /** O par vira a entrada como no gdb: o nome é a chave, entre colchetes. */
   const entry = async (pair: DapVariable): Promise<DapVariable | undefined> => {

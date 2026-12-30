@@ -82,7 +82,7 @@ function fieldOf(spot: Spot, name: string, s: Snapshot): Spot | undefined {
     return field ? { text: field.value } : inside.length > 0 ? { struct: inside } : undefined;
   }
   // Quantos itens tem o array que mora num campo: this.notas.length.
-  if (spot.text && !spot.array && !spot.object) return /^(?:length|size)$/.test(name) ? lengthOf(itemsOf(spot.text)) : undefined;
+  if (spot.text && !spot.object) return /^(?:length|size|Length|Count)$/.test(name) ? (spot.array ? { text: String(spot.array.length) } : lengthOf(itemsOf(spot.text))) : undefined;
   const field = spot.object ? s.heap?.find((o) => o.id === spot.object)?.fields.find((f) => f.name === name) : undefined;
   if (field?.ref) return { object: field.ref };
   if (field?.items) return { text: field.value, array: { name, ...field.items } };

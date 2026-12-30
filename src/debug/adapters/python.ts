@@ -28,7 +28,7 @@ const PY_OBJECT = /^<([\p{L}\p{N}_.]+) object at (0x[0-9a-fA-F]+)>$/u;
 /** heapq.heappush(fila, x), ou heappush(fila, x) importado. O heapify que o próprio aluno escreveu, no heap sort, mexe num array comum. */
 function usesHeapq(source: string, name: string): boolean {
   const alias = /\bimport\s+heapq\s+as\s+([\p{L}_][\p{L}\p{N}_]*)/u.exec(source)?.[1];
-  for (const m of source.matchAll(new RegExp(`(?:(${IDENT})\\s*\\.\\s*)?${NAME_START}(heap(?:pushpop|push|pop|ify|replace))\\s*\\(\\s*${name}${NAME_END}`, 'gu'))) {
+  for (const m of source.matchAll(new RegExp(`(?:(${IDENT})\\s*\\.\\s*)?${NAME_START}(heap(?:pushpop|push|pop|ify|replace))\\s*\\(\\s*(?:self\\.)?${name}${NAME_END}`, 'gu'))) {
     if (m[1] ? m[1] === 'heapq' || m[1] === alias : !new RegExp(`\\bdef\\s+${m[2]}\\s*\\(`).test(source)) return true;
   }
   return false;

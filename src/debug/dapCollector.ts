@@ -1,18 +1,21 @@
 import type { DapScope, DapStackFrame, DapVariable } from './dap';
-import type { ArrayVar, CallFrame, CellField, CallKind, CallsBelow, HeapObject, MapVar, Pointer, Scalar, Snapshot } from '../model/snapshot';
+import type { ArrayVar, CallFrame, CellField, CallKind, CallsBelow, HeapObject, MapVar, ObjectField, Pointer, Scalar, Snapshot } from '../model/snapshot';
 import { alignHeap } from '../model/heapIdentity';
 import { boxedField, isRangeGroup, type IndirectSequence, type LanguageAdapter, type VariableShape } from './adapters/adapter';
 import { HeapCollector, linkSameArrays } from './heapCollector';
 import { nodeValue } from '../model/heap';
 import { isParameter, mayChange, parameterOrder, pauseIn, type FunctionPlace, type Pauses } from '../model/functionAt';
 import { heldBefore, pausedBefore, stackSize } from '../model/calls';
-import { nullWord } from '../model/held';
+import { mapText, nullWord } from '../model/held';
 import { className } from '../model/cTypes';
-import { freedAddresses } from '../model/freed';
+import { parsePath, textOf } from '../model/cPath';
+import { lastStop } from '../model/callerLine';
+import { freedAddresses, goneFields, staleHolders } from '../model/freed';
 import { usesName } from '../model/names';
 import { isThrough, usesThrough } from '../model/through';
 import { arraySizes, blocksAfter, blocksToKeep, insideOf, plainSum, type KnownBlocks, type LengthOf, type PointerCode } from './arraySizes';
 import { evaluate, hexAddress, placeFinder, type Place, type PlaceFinder } from './places';
+import { pointerRows, type PointerRow } from './pointerRows';
 import { MAX_CELL_FIELDS, StructMemory, UNREAD_CELL, type StructCell } from './structCells';
 
 type Sequence = Extract<VariableShape, { kind: 'sequence' }>;
@@ -186,6 +189,9 @@ export async function collectSnapshot(
   const outerVars = await readOuter(session, adapter, scopes, frame.id, taken, outer);
   locals.push(...outerVars);
 
+  const memory = opts.structs ?? new StructMemory();
+  /** Quantas posições de arrays guardados em campos ainda cabem neste passo. Depois disso, só as que o desenho mostra. */
+  let room = MAX_FIELD_CELLS;
   // Objetos dos arrays e das variáveis passam pelo mesmo leitor: o mesmo objeto tem o mesmo id nos dois.
   const userTypes = await opts.userTypes?.(file);
   const heapReader = new HeapCollector(session, adapter, {
@@ -193,26 +199,74 @@ export async function collectSnapshot(
     userTypes,
     enums: await opts.enumTypes?.(file),
     parents: adapter.realClass && (await opts.parentTypes?.(file, adapter)),
-    // Campo que guarda um array (a pilha dentro de uma classe Stack): os itens, como na chamada de baixo.
-    sequenceText: (v, shape) => itemsText(session, adapter, v, shape, frame.id),
-    structItems: async (v, shape, home) => {
-      const own = adapter.storage?.(v);
-      const type = adapter.itemsAway?.(v)?.type ?? (own?.sizes.length === 1 ? own.type : undefined);
-      if (type === undefined || !isStruct(type)) return undefined;
-      const cells: ElementReader = { objectId: (c) => heapReader.objectId(c), enumText: (c) => heapReader.enumText(c), structs: (array, items) => heapReader.structs(array, items, home) };
-      return (await readSequence(session, adapter, v, v.name, shape, limits.maxElements, 0, cells, frame.id)).array;
+    // A pilha dentro de uma classe Stack, a agenda num dict: o que há dentro, como numa variável.
+    contents: async (v, shape, home) => {
+      const whole = home !== undefined && room > 0;
+      if (shape.kind === 'map') {
+        const { entries, size } = await readMap(session, adapter, v, whole ? limits.maxElements : MAX_RETURNED_ENTRIES);
+        const map = { entries, length: size ?? Math.max(shape.length ?? 0, entries.length) };
+        room -= 2 * entries.length;
+        return { value: mapText({ name: v.name, ...map }, MAX_RETURNED_ENTRIES), ...(whole ? { entries: map } : {}) };
+      }
+      const own = home && adapter.storage?.(v);
+      const type = home && (adapter.itemsAway?.(v)?.type ?? (own?.sizes.length === 1 ? own.type : undefined));
+      if (home && type !== undefined && isStruct(type)) {
+        const { array } = await readSequence(session, adapter, v, v.name, shape, limits.maxElements, 0, cellsAt(await home()), frame.id);
+        if (array.fields) return { value: shortItems(array, MAX_NESTED_ITEMS), items: itemsOf(array) };
+      }
+      const short = [MAX_CALL_ITEMS, MAX_NESTED_ITEMS];
+      const array = await innerItems(session, adapter, v, v.name, shape, frame.id, {
+        max: (level) => (level >= short.length ? 0 : home && room > 0 ? Math.max(limits.maxElements, short[level]) : short[level]),
+        read: (cells) => (room -= home ? cells : 0),
+        enumText: (c) => heapReader.enumText(c),
+      });
+      const value = shape.grid ? '[…]' : shortItems(array, MAX_CALL_ITEMS);
+      if (shape.role) {
+        array.kind = shape.role.role;
+        if (shape.role.topFirst) array.values.reverse();
+      }
+      return { value, ...(whole ? { items: itemsOf(array) } : {}) };
+    },
+    pointed: async (v) => {
+      const address = addressIn(v);
+      const path = parsePath(v.evaluateName ?? '');
+      const length = address && room > 0 ? await lengthOf?.({ ...v, name: path ? textOf(path) : '' }) : undefined;
+      const pointer = length === undefined ? undefined : adapter.pointerSequence?.(v, String(length));
+      if (!pointer) return undefined;
+      const { array } = await readSequence(session, adapter, v, v.name, { kind: 'sequence', collection: 'array' }, limits.maxElements, 1, { ...cellsAt(address), objectId: async () => undefined }, frame.id, pointer);
+      room -= array.rows ? array.rows.reduce((n, r) => n + r.values.length, 0) : array.values.length;
+      return array.length > 0 ? { value: array.rows ? '[…]' : shortItems(array, array.fields ? MAX_NESTED_ITEMS : MAX_CALL_ITEMS), items: itemsOf(array), at: address } : undefined;
     },
     indirectText: (v) => indirectText(session, adapter, v, frame.id),
     addressOf: async (v) => finder?.addressOf(v),
     fieldAddress: async (type, address, field) => finder?.fieldAddress(type, address, field),
-    isFreed: (address) => freed.has(address),
+    isFreed: (address, holder) => freed.has(address) || (holder !== undefined && stale[holder] === address),
     cells: {
-      memory: opts.structs ?? new StructMemory(),
+      memory,
       sizeOf: async (item) => finder?.sizeOf(item),
       startOf: async (array, items, size, home) => finder?.startOf(array, items, size, home),
       bytes: (address, count) => readMemory(session, address, count),
     },
     nullWord: nullWord(file),
+  });
+  /** Quem lê o que há em cada posição. home: o endereço do array, quando já se sabe. */
+  const cellsAt = (home?: string): ElementReader => ({
+    objectId: (c) => heapReader.objectId(c),
+    enumText: (c) => heapReader.enumText(c),
+    freedAt: (c) => heapReader.freedAt(c),
+    structs: (array, items) => heapReader.structs(array, items, home),
+    rows: async (cells) => {
+      // Na função que recebeu a matriz, quem sabe o tamanho das linhas é quem pediu a memória delas.
+      if (!before) for (const f of near.slice(1)) for (const v of await filledOf(f)) await lengthOf?.(v, f);
+      return pointerRows(cells, {
+        adapter,
+        sizeAt: (address) => (freed.has(address) ? undefined : blocks.sizes.get(address)),
+        max: limits.maxElements,
+        bytes: (address, count) => readMemory(session, address, count),
+        memory,
+        read: async (row, length) => (await readSequence(session, adapter, row, row.name, { kind: 'sequence', collection: 'array' }, limits.maxElements, 0, undefined, frame.id, adapter.pointerSequence?.(row, String(length)))).array.values,
+      });
+    },
   });
   const arrays: ArrayVar[] = [];
   const arrayVars: { array: ArrayVar; v: DapVariable }[] = [];
@@ -267,6 +321,11 @@ export async function collectSnapshot(
     const n = plainSum(sum, vars) ?? Number((await evaluate(session, sum, f.id))?.value);
     return Number.isInteger(n) && n > 0 ? n : undefined;
   };
+  /** Os endereços que as primeiras posições de um array de ponteiros guardam. */
+  const heldIn = async (v: DapVariable | undefined, count: number, f: DapStackFrame) => {
+    const items = v && adapter.pointerSequence?.(v, String(count));
+    return items ? (await readIndirect(session, items, count, f.id)).children.map(addressIn) : [];
+  };
   const now = {
     height: user.length,
     file,
@@ -274,13 +333,27 @@ export async function collectSnapshot(
     lines,
     program: async () => (await opts.programText?.(file).catch(() => undefined)) ?? lines.join('\n'),
     addressOf: async (expression: string) => addressIn(allLocals.find((v) => v.name === expression) ?? (await evaluate(session, expression, frame.id))),
+    addressesIn: async (place: string, count: number) => heldIn(allLocals.find((x) => x.name === place) ?? (await evaluate(session, place, frame.id)), count, frame),
     numberOf: (sum: string) => numberOf(sum, frame),
   };
   const freed = new Set(before ? await freedAddresses(before, now).catch(() => []) : []);
-  const blocks: KnownBlocks = (before && (await blocksAfter(before, { ...now, freed }).catch(() => undefined))) ?? { sizes: new Map(), unknown: new Set() };
+  const blocks: KnownBlocks = (before && (await blocksAfter(before, { ...now, freed }).catch(() => undefined))) ?? { sizes: new Map(), unknown: new Set(), given: new Map() };
+  const lastHere = before && lastStop(opts.past ?? [], user.length, nameOf(frame), false);
+  const stale: Record<string, string> = lastHere ? await staleHolders(lastHere, { program: now.program, freed, given: blocks.given }).catch(() => ({})) : {};
+  const code = new Map<number, Promise<PointerCode | undefined>>();
+  const codeOf = (f: DapStackFrame) => {
+    const known = code.get(f.id) ?? (opts.pointerCode?.(f.source?.path ?? '', f.line).catch(() => undefined) ?? Promise.resolve(undefined));
+    code.set(f.id, known);
+    return known;
+  };
+  // Num F5 ninguém viu as linhas do meio: o que já foi liberado, quem diz é o código acima da parada.
+  const gone = finder && !before ? ((await codeOf(frame))?.done().freed ?? []) : [];
+  for (const v of gone.length > 0 ? allLocals.filter((x) => gone.includes(x.name)) : []) {
+    const address = addressIn(v);
+    if (address) stale[v.name] = address;
+  }
   // Um ponteiro para o meio do que foi liberado também não leva a nada que valha.
   for (const address of finder && freed.size > 0 ? await insideOf(freed, blocks, [...frameLocals, ...outerVars], adapter, finder.sizeOf).catch(() => []) : []) freed.add(address);
-  const code = new Map<number, Promise<PointerCode | undefined>>();
   const lengthOf: LengthOf | undefined = adapter.pointsTo
     ? arraySizes({
         adapter,
@@ -288,12 +361,9 @@ export async function collectSnapshot(
         heightOf: (f) => user.length - user.indexOf(f),
         nameOf,
         filledOf: async (f) => (f === frame ? [...frameLocals, ...outerVars] : filledOf(f)),
-        codeOf: (f) => {
-          const known = code.get(f.id) ?? (opts.pointerCode?.(f.source?.path ?? '', f.line).catch(() => undefined) ?? Promise.resolve(undefined));
-          code.set(f.id, known);
-          return known;
-        },
+        codeOf,
         numberOf,
+        addressesIn: heldIn,
         locate: async (v, from) => locate?.(v, from),
         isGlobal: (v) => outerVars.includes(v),
         isFreed: (address) => freed.has(address),
@@ -347,7 +417,7 @@ export async function collectSnapshot(
     const v = list ? { ...list, name: local.name } : local;
     const drawn = (shape: VariableShape) => shape.kind === 'object' && (!userTypes || userTypes.has(shape.type));
     const address = addressIn(v);
-    if (address && freed.has(address)) {
+    if (address && (freed.has(address) || stale[v.name] === address)) {
       nowhere.add(local);
       scalars.push({ name: v.name, value: address });
       continue;
@@ -356,7 +426,8 @@ export async function collectSnapshot(
     const length = await lengthOf?.(v, frame);
     const pointer = length !== undefined ? adapter.pointerSequence?.(v, String(length)) : undefined;
     if (pointer && arrays.length < limits.maxArrays) {
-      const read = await readSequence(session, adapter, v, v.name, { kind: 'sequence', collection: 'array' }, limits.maxElements, 1, heapReader, frame.id, pointer).catch(() => undefined);
+      // O *v é um ponteiro, e as posições dele se escrevem (*v)[0].
+      const read = await readSequence(session, adapter, v, isThrough(v.name) ? `(${v.name})` : v.name, { kind: 'sequence', collection: 'array' }, limits.maxElements, 1, cellsAt(), frame.id, pointer).catch(() => undefined);
       if (read && read.array.length > 0) {
         if (address) read.array.id = address;
         // O primeiro struct é a posição 0, e não um objeto à parte.
@@ -495,6 +566,8 @@ export async function collectSnapshot(
   if (heap.length > 0) snapshot.heap = heap;
   if (refs.length > 0) snapshot.refs = refs;
   alignHeap(opts.previous, snapshot);
+  Object.assign(stale, goneFields(snapshot, gone));
+  if (Object.keys(stale).length > 0) snapshot.stale = stale;
 
   const { calls, below } = await readCalls(session, adapter, stackFrames, snapshot, { userTypes, functionAt: opts.functionAt, unnamedAt: opts.unnamedAt, filePauses: opts.filePauses, past: opts.past, walked: opts.walked, sources: opts.lines, lines, locals: frameLocals, scopes, born, localsOf });
   if (calls.length > 0) snapshot.calls = calls;
@@ -922,27 +995,56 @@ async function summarizeCall(session: Session, adapter: LanguageAdapter, v: DapV
 }
 
 /**
- * Primeiros itens de uma coleção como texto ("[1, 2, …]"), com o tipo no lugar de cada objeto: o
- * texto do debugger ("<__main__.No object at 0x7f...>" no Python) não diz nada ao aluno. Matriz
- * numa fileira só (int[,] do C#) fica de fora: os itens vêm em linhas, e uma linha de texto não dá conta.
+ * Primeiros itens de uma coleção como texto ("[1, 2, …]"). Matriz numa fileira só (int[,] do C#) fica de fora: os itens
+ * vêm em linhas, e uma linha de texto não dá conta.
  */
-async function itemsText(session: Session, adapter: LanguageAdapter, v: DapVariable, shape: Sequence, frameId: number, depth = 1): Promise<string | undefined> {
+async function itemsText(session: Session, adapter: LanguageAdapter, v: DapVariable, shape: Sequence, frameId: number): Promise<string | undefined> {
   if (shape.grid) return undefined;
-  const { array, children } = await readSequence(session, adapter, v, v.name, shape, depth > 0 ? MAX_CALL_ITEMS : MAX_NESTED_ITEMS, 0, undefined, frameId);
-  const values: string[] = [];
-  for (let i = 0; i < array.values.length; i++) {
-    const c = children.find((x) => adapter.elementIndex(x.name) === i);
-    const s = c ? adapter.shape(c) : undefined;
-    // Lista de listas (as permutações, a lista de adjacência): um nível de itens; abaixo disso, "[…]".
-    if (c && s?.kind === 'sequence') values.push(depth > 0 ? ((await itemsText(session, adapter, c, s, frameId, depth - 1).catch(() => undefined)) ?? '[…]') : s.length === 0 ? '[]' : '[…]');
-    else if (s?.kind === 'map') values.push(s.length === 0 ? '{}' : '{…}');
-    else values.push(s?.kind === 'object' ? s.type : array.values[i]);
-  }
-  return `[${values.join(', ')}${array.length > values.length ? ', …' : ''}]`;
+  const short = [MAX_CALL_ITEMS, MAX_NESTED_ITEMS];
+  return shortItems(await innerItems(session, adapter, v, v.name, shape, frameId, { max: (level) => short[level] ?? 0 }), MAX_CALL_ITEMS);
 }
 
 /** Itens de cada lista de dentro, numa lista de listas mostrada como texto. */
 const MAX_NESTED_ITEMS = 4;
+/** Posições de arrays guardados em campos lidas por passo: um tabuleiro de 20 por 20. Cada linha dele é um pedido ao debugger. */
+const MAX_FIELD_CELLS = 400;
+
+const shortItems = (a: Pick<ArrayVar, 'values' | 'length'>, max: number): string => `[${a.values.slice(0, max).join(', ')}${a.length > Math.min(max, a.values.length) ? ', …' : ''}]`;
+
+const itemsOf = ({ values, length, first, kind, rows, fields }: ArrayVar): ObjectField['items'] => ({ values, length, ...(first ? { first } : {}), ...(kind ? { kind } : {}), ...(rows ? { rows } : {}), ...(fields ? { fields } : {}) });
+
+/** Quanto ler do que está dentro de outra coisa. */
+interface Reach {
+  /** Quantas posições ler da lista (nível 0) e das listas de dentro dela (nível 1); com 0, elas ficam como […]. */
+  max(level: number): number;
+  read?(cells: number): void;
+  enumText?(c: DapVariable): Promise<string | undefined>;
+}
+
+/**
+ * As posições de um array guardado dentro de outra coisa (um campo, uma variável de outra chamada). O tipo vai no lugar de
+ * cada objeto: o texto do debugger ("<__main__.No object at 0x7f...>" no Python) não diz nada ao aluno. Lista de listas (o
+ * tabuleiro, a lista de adjacência) abre um nível.
+ */
+async function innerItems(session: Session, adapter: LanguageAdapter, v: DapVariable, name: string, shape: Sequence, frameId: number, reach: Reach, level = 0): Promise<ArrayVar> {
+  const { array, children } = await readSequence(session, adapter, v, name, shape, reach.max(level), 0, undefined, frameId);
+  reach.read?.(array.rows ? array.rows.reduce((n, r) => n + r.values.length, 0) : array.values.length);
+  if (array.rows) return array;
+  const cells = array.values.map((_, i) => children.find((c) => adapter.elementIndex(c.name) === i));
+  const shapes = cells.map((c) => c && adapter.shape(c));
+  const matrix = reach.max(level + 1) > 0 && shapes.some((s) => s?.kind === 'sequence') && shapes.every((s) => s?.kind === 'sequence' || s?.kind === 'empty-list' || s?.kind === 'null');
+  const rows: ArrayVar[] = [];
+  for (const [i, s] of shapes.entries()) {
+    const c = cells[i];
+    const place = `${name}[${i + (array.first ?? 0)}]`;
+    const row = c && s?.kind === 'sequence' && !s.grid && reach.max(level + 1) > 0 ? await innerItems(session, adapter, c, place, s, frameId, reach, level + 1).catch(() => undefined) : undefined;
+    if (s?.kind === 'sequence') array.values[i] = row ? shortItems(row, MAX_NESTED_ITEMS) : s.length === 0 ? '[]' : '[…]';
+    else if (s?.kind === 'map') array.values[i] = s.length === 0 ? '{}' : '{…}';
+    else if (c && s?.kind === 'object') array.values[i] = (await reach.enumText?.(c)) ?? s.type;
+    if (matrix) rows.push(row ?? { name: place, values: [], length: (s?.kind === 'sequence' && s.length) || 0 });
+  }
+  return matrix ? { ...array, rows } : array;
+}
 
 /** Itens do dicionário mostrados no valor devolvido; o resto vira "…". */
 const MAX_RETURNED_ENTRIES = 4;
@@ -1021,7 +1123,10 @@ function summarize(adapter: LanguageAdapter, v: DapVariable): Scalar[] {
 interface ElementReader {
   objectId(c: DapVariable): Promise<string | undefined>;
   enumText(c: DapVariable): Promise<string | undefined>;
+  freedAt?(c: DapVariable): string | undefined;
   structs(array: DapVariable, items: readonly DapVariable[]): Promise<(StructCell | undefined)[]>;
+  /** As linhas para onde as posições apontam: int **m. */
+  rows?(cells: readonly (DapVariable | undefined)[]): Promise<(PointerRow | undefined)[]>;
 }
 
 /** O struct do C é o próprio conteúdo da posição, e não uma seta para fora dela. */
@@ -1121,6 +1226,12 @@ async function readSequence(
       values.push(clip(cell?.text ?? UNREAD_CELL));
       continue;
     }
+    // O ponteiro ficou, e o que estava lá é lixo.
+    const gone = objects?.freedAt?.(c);
+    if (gone) {
+      values.push(gone);
+      continue;
+    }
     // Objeto de uma classe do aluno: a posição guarda a referência, e o rótulo vem depois.
     const ref = objects ? await objects.objectId(c) : undefined;
     if (ref) {
@@ -1150,6 +1261,13 @@ async function readSequence(
   if (objects && structs.length > 0) array.fields = fields;
   if (shape.collection === 'list') array.kind = 'list';
   else if (shape.collection === 'set') array.kind = 'set';
+
+  const far = depth > 0 ? ((await objects?.rows?.(Array.from({ length: count }, (_, i) => byIndex[i]))) ?? []) : [];
+  if (far.some((row) => row)) {
+    array.rows = far.map((row, i) => ({ name: `${name}[${i}]`, values: [], length: 0, ...row }));
+    far.forEach((row, i) => row && (values[i] = shortItems(row, row.values.length)));
+    return { array, children };
+  }
 
   const rowShapes = byIndex.slice(0, count).map((c) => (c ? adapter.shape(c) : undefined));
   const isMatrix = rowShapes.some((s) => s?.kind === 'sequence') && rowShapes.every((s) => s?.kind === 'sequence' || s?.kind === 'empty-list' || s?.kind === 'null');

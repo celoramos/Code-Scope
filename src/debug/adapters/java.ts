@@ -94,7 +94,8 @@ export function formatElement(v: DapVariable): string {
   const value = cleanValue(v.value);
   const valueType = v.type && VALUE_CLASSES.has(simpleClassName(v.type)) ? simpleClassName(v.type) : undefined;
   if (valueType && /^".*"$/s.test(value)) return valueClassText(value, valueType);
-  if (v.type === 'char' || v.type === 'Character') return `'${value}'`;
+  // A casa vazia do char[] guarda o caractere de número 0, que não se vê.
+  if (v.type === 'char' || v.type === 'Character') return `'${value === '\0' ? '\\0' : value}'`;
   if (v.type && /^(double|float|Double|Float)$/.test(v.type)) return formatDecimal(value);
   return value;
 }

@@ -501,8 +501,8 @@ describe('Campo que guarda um array', () => {
     };
     const snap = (await collectSnapshot(session(vars), 1, javaAdapter, undefined, { userTypes: async () => new Set(['Pilha']) }))!.snapshot;
     assert.deepEqual(snap.heap?.[0].fields, [
-      { name: 'itens', value: '[1, 2]' },
-      { name: 'vazio', value: '[]' },
+      { name: 'itens', value: '[1, 2]', items: { values: ['1', '2'], length: 2 } },
+      { name: 'vazio', value: '[]', items: { values: [], length: 0 } },
     ]);
   });
 });
@@ -519,7 +519,7 @@ describe('Campo que guarda um array: casos de borda', () => {
     };
     const snap = (await collectSnapshot(session(vars), 1, pythonAdapter, undefined, { userTypes: async () => new Set(['No']) }))!.snapshot;
     const raiz = snap.heap?.find((o) => o.fields.some((f) => f.name === 'filhos' && f.value !== '[]'));
-    assert.deepEqual(raiz?.fields, [{ name: 'filhos', value: '[No]' }]);
+    assert.deepEqual(raiz?.fields, [{ name: 'filhos', value: '[No]', items: { values: ['No'], length: 1, kind: 'list' } }]);
   });
   it(`só os primeiros ${MAX_SEQUENCE_FIELDS} campos com array são lidos por passo; os outros mostram […]`, async () => {
     const n = MAX_SEQUENCE_FIELDS + 1;
@@ -543,7 +543,9 @@ describe('Campo que guarda um array: casos de borda', () => {
       3: cells,
     };
     const snap = (await collectSnapshot(session(vars), 1, csharpAdapter, undefined, { userTypes: async () => new Set(['Tabuleiro']) }))!.snapshot;
-    assert.deepEqual(snap.heap?.[0].fields, [{ name: 'casas', value: '[…]' }]);
+    const [casas] = snap.heap?.[0].fields ?? [];
+    assert.equal(casas.value, '[…]');
+    assert.deepEqual(casas.items?.rows?.map((r) => r.values), [['0', '1'], ['2', '3']]);
   });
 });
 describe('Texto curto de coleção nas chamadas de baixo', () => {

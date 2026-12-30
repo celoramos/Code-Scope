@@ -414,7 +414,7 @@ function conditionSyntax(adapter: string): Syntax {
 }
 
 const PLACE = ['line', 'code', 'block', 'condition', 'here', 'breaks', 'ends', 'notes'] as const;
-const VARIABLES = ['arrays', 'maps', 'pointers', 'scalars', 'refs', 'heap', 'unread', 'missing', 'freed', 'blocks', 'indexNames'] as const;
+const VARIABLES = ['arrays', 'maps', 'pointers', 'scalars', 'refs', 'heap', 'unread', 'missing', 'freed', 'blocks', 'stale', 'indexNames'] as const;
 
 /** O que a parada anterior tinha, no lugar do que se leu nesta. */
 function keep(snap: Snapshot, before: Snapshot, fields: readonly (keyof Snapshot)[]): void {

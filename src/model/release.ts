@@ -1,8 +1,8 @@
 import { ALL, field, fieldsAfter, named, parsePath, passes, rebuilt, textOf, type Path } from './cPath';
-import { CALLED, DECLARES, declaresName, Functions, HEADER, LEAVES, MAX_DEPTH, passed, PLACE, WORD, type Fn } from './cProgram';
+import { CALLED, counterOf, DECLARES, declaresName, Functions, HEADER, LEAVES, MAX_DEPTH, passed, PLACE, WORD, type Fn } from './cProgram';
 import { closing, parseStatements, splitArguments, type Statement } from './cStatements';
 import { masked } from './cTypes';
-import { IDENT, NAME_START } from './names';
+import { IDENT } from './names';
 
 /*
  * O que um pedaço de C ou C++ devolve à memória: free(p), delete p, e as chamadas de funções do programa que fazem isso por
@@ -252,7 +252,7 @@ class Walk implements Effect {
     const pointer = head && first.value(head);
     let needs: Needs;
     // As posições por onde o laço passa: todas, em for (i = 0; i < n; i++) e em for (No *p : v).
-    const counter = s.kind === 'each' ? s.name : counterOf(s);
+    const counter = s.kind === 'each' ? s.name : counterOf(s)?.name;
     if (loop?.after) needs = flow.needs;
     else if (pointer) needs = flow.needs && [...flow.needs, (r) => passes(r, pointer)];
     else if (counter) {
@@ -362,12 +362,4 @@ class Walk implements Effect {
     }
     return r;
   }
-}
-
-/** O contador do for que passa por todas as posições: int i = 0; i < n; i++. */
-function counterOf(s: Extract<Statement, { kind: 'loop' }>): string | undefined {
-  const name = new RegExp(`^\\s*(${IDENT})\\s*(?:<|!=)[^&|]+$`, 'u').exec(s.test)?.[1];
-  if (!name) return undefined;
-  const fromZero = new RegExp(`${NAME_START}${name}\\s*=\\s*0\\s*(?:,|$)`, 'u').test(s.init);
-  return fromZero && new RegExp(`^\\s*(?:${name}\\s*(?:\\+\\+|\\+=\\s*1)|\\+\\+\\s*${name})\\s*$`, 'u').test(s.step) ? name : undefined;
 }

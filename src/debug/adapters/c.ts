@@ -263,7 +263,7 @@ export const cAdapter: LanguageAdapter = {
   pointerSequence(v, length) {
     const type = (v.type ?? '').trim();
     if (!/\*$/.test(type) && !ROW_POINTER.test(type)) return undefined;
-    if (plainType(type) === 'char *' || /\*\s*\*$/.test(type)) return undefined;
+    if (plainType(type) === 'char *') return undefined;
     const address = v.value.split(' ')[0].toLowerCase();
     if (!plausibleAddress(address)) return undefined;
     const e = v.evaluateName ?? v.name;

@@ -10,6 +10,7 @@ import { masked } from '../model/cTypes';
 import { arithmetic } from '../model/indexExpr';
 import { IDENT } from '../model/names';
 import type { Snapshot } from '../model/snapshot';
+import { isThrough } from '../model/through';
 import { sumAt } from '../model/valueAt';
 
 /*
@@ -34,6 +35,8 @@ export interface KnownBlocks {
   sizes: Map<string, number>;
   /** A que acabou de ser pedida com um tamanho que ninguém sabe. */
   unknown: ReadonlySet<string>;
+  /** Quem recebeu cada endereço neste passo. */
+  given: ReadonlyMap<string, readonly string[]>;
 }
 
 /** Endereços guardados: um programa com uma matriz enorme não precisa de todos. */
@@ -55,15 +58,23 @@ export interface BlocksNow {
   freed: ReadonlySet<string>;
   /** O endereço que um lugar do código (v, p->itens) guarda na função parada. */
   addressOf: (place: string) => Promise<string | undefined>;
+  /** Os endereços que as primeiras posições de um array de ponteiros (m, p->grade) guardam. */
+  addressesIn: (place: string, count: number) => Promise<readonly (string | undefined)[]>;
   /** Quanto dá uma conta do código na função parada. */
   numberOf: (sum: string) => Promise<number | undefined>;
 }
+
+/** O que a linha pediu para cada posição de um array: m[*]. */
+const EACH = '[*]';
+/** Linhas de uma matriz cujo tamanho fica guardado. */
+const MAX_ROWS = 100;
 
 /** A memória pedida até a parada de agora: a de prev, com o que a linha que rodou pediu. */
 export async function blocksAfter(prev: Snapshot, now: BlocksNow): Promise<KnownBlocks> {
   // O que saiu da lista dos liberados pode ser de outra coisa agora.
   const sizes = new Map(Object.entries(prev.blocks ?? {}).filter(([address]) => !prev.freed?.includes(address) || now.freed.has(address)));
   const unknown = new Set<string>();
+  const given = new Map<string, string[]>();
   const before = stackSize(prev);
   const returned = before > now.height;
   const waiting = returned ? prev.calls?.[now.height - 1 - (prev.callsBelow?.total ?? 0)]?.line : undefined;
@@ -71,9 +82,11 @@ export async function blocksAfter(prev: Snapshot, now: BlocksNow): Promise<Known
   if (returned) code = waiting === undefined || waiting === now.line ? '' : statementAt(now.lines, waiting);
   // Entrou numa função: a linha da chamada ainda não terminou. Num desvio, o que a linha faz já foi contado.
   else if (before === now.height && !prev.detour) code = prev.file === now.file ? statementAt(now.lines, prev.line) : (prev.code ?? '');
-  for (const { target, count, maybe } of allocatedBy(code, code.includes('(') ? await now.program() : '', returned ? undefined : prev.condition?.result)) {
+  const asked = allocatedBy(code, code.includes('(') ? await now.program() : '', returned ? undefined : prev.condition?.result);
+  for (const { target, count, maybe } of asked.filter((a) => !a.target.includes(EACH))) {
     const address = await now.addressOf(target);
     if (address === undefined) continue;
+    given.set(address, [...(given.get(address) ?? []), target]);
     const known = sizes.get(address);
     // O que se viu lá dentro, linha por linha, vale mais.
     if (returned && known !== undefined) continue;
@@ -89,7 +102,15 @@ export async function blocksAfter(prev: Snapshot, now: BlocksNow): Promise<Known
       unknown.delete(address);
     }
   }
-  return { sizes, unknown };
+  // As linhas de uma matriz, pedidas num laço: depois de se saber quantas são.
+  for (const { target, count, maybe } of asked.filter((a) => a.target.endsWith(EACH))) {
+    const holder = target.slice(0, -EACH.length);
+    const at = maybe || holder.includes(EACH) ? undefined : await now.addressOf(holder);
+    const rows = at === undefined ? undefined : sizes.get(at);
+    const size = rows === undefined || count === undefined ? undefined : await now.numberOf(count);
+    for (const row of size === undefined ? [] : await now.addressesIn(holder, Math.min(rows as number, MAX_ROWS))) if (row !== undefined && !(returned && sizes.has(row))) sizes.set(row, size as number);
+  }
+  return { sizes, unknown, given };
 }
 
 /** Os endereços guardados que caem dentro de um destes blocos. */
@@ -136,6 +157,8 @@ export interface SizeSource {
   filledOf: (f: DapStackFrame) => Promise<readonly DapVariable[]>;
   codeOf: (f: DapStackFrame) => Promise<PointerCode | undefined>;
   numberOf: (sum: string, f: DapStackFrame) => Promise<number | undefined>;
+  /** Os endereços que as primeiras posições de um array de ponteiros guardam. */
+  addressesIn: (v: DapVariable, count: number, f: DapStackFrame) => Promise<readonly (string | undefined)[]>;
   locate: Locate;
   isGlobal: (v: DapVariable) => boolean;
   isFreed: (address: string) => boolean;
@@ -162,6 +185,12 @@ export function arraySizes(source: SizeSource): LengthOf {
   /** O array que a variável já mostrava neste endereço. */
   const shownAt = (s: Snapshot | undefined, v: DapVariable, address: string) => s?.arrays.find((a) => a.name === v.name && a.id === address)?.length;
 
+  /** O tamanho da memória que alguma das funções de baixo pediu. */
+  const askedBelow = async (address: string, f: DapStackFrame): Promise<number | undefined> => {
+    for (const g of frames.slice(frames.indexOf(f) + 1)) if (!blocks.sizes.has(address)) await lengthsIn(g);
+    return blocks.sizes.get(address);
+  };
+
   /** Quantos itens a função recebeu num parâmetro. */
   const received = async (v: DapVariable, address: string, p: ArrayParameter, f: DapStackFrame): Promise<number | undefined> => {
     const now = p.size === undefined ? undefined : await numberOf(p.size, f);
@@ -173,7 +202,7 @@ export function arraySizes(source: SizeSource): LengthOf {
     const block = sure ? undefined : blocks.sizes.get(address);
     if (block !== undefined) return block;
     const at = await source.locate(v, frames.indexOf(f) + 1);
-    return at ? itemsFrom(at) : (blocks.sizes.get(address) ?? now);
+    return at ? itemsFrom(at) : ((await askedBelow(address, f)) ?? now);
   };
 
   /** Quantos itens cabem na memória pedida que começa neste endereço. */
@@ -185,16 +214,22 @@ export function arraySizes(source: SizeSource): LengthOf {
       // A global pode ter recebido a memória em qualquer função que ainda não acabou.
       for (const g of source.isGlobal(v) ? frames : [f]) {
         if (g !== f && source.isGlobal(v) && (await source.filledOf(g)).some((x) => x.name === v.name && !source.isGlobal(x))) continue;
-        const count = (await doneIn(g))?.asked.find((a) => a.target === v.name)?.count;
+        const asked = (await doneIn(g))?.asked ?? [];
+        const count = asked.find((a) => a.target === v.name)?.count;
         const size = count === undefined ? undefined : await numberOf(count, g);
-        if (size !== undefined) return size;
+        if (size === undefined) continue;
+        // As linhas da matriz, quando cada posição dela também recebeu memória.
+        const each = asked.find((a) => a.target === `${v.name}${EACH}` && !a.maybe)?.count;
+        const length = each === undefined ? undefined : await numberOf(each, g);
+        for (const row of length === undefined ? [] : await source.addressesIn(v, Math.min(size, MAX_ROWS), g)) if (row !== undefined && !blocks.sizes.has(row)) blocks.sizes.set(row, length as number);
+        return size;
       }
     }
     for (const v of group) {
       const before = shownAt(lastOf(f), v, address) ?? (source.isGlobal(v) ? shownAt(source.past.at(-1), v, address) : undefined);
       if (before !== undefined) return before;
     }
-    return undefined;
+    return askedBelow(address, f);
   };
 
   const readIn = async (f: DapStackFrame): Promise<ReadonlyMap<string, number>> => {
@@ -224,14 +259,23 @@ export function arraySizes(source: SizeSource): LengthOf {
   };
 
   const read = new Map<DapStackFrame, Promise<ReadonlyMap<string, number>>>();
+  const lengthsIn = (f: DapStackFrame): Promise<ReadonlyMap<string, number>> => {
+    const lengths = read.get(f) ?? readIn(f);
+    read.set(f, lengths);
+    return lengths;
+  };
   return async (v, frame) => {
+    // *v, o ponteiro que mora em outra função: quem já tem nome aqui aparece por ele.
+    if (frame && isThrough(v.name)) {
+      const address = adapter.pointerSequence?.(v, '1') && addressIn(v);
+      if (!address || source.isFreed(address) || (await source.filledOf(frame)).some((x) => addressIn(x) === address)) return undefined;
+      return blockAt(address, [v, { ...v, name: `(${v.name})` }], frame);
+    }
     if (!frame) {
       const address = adapter.pointerSequence?.(v, '1') && addressIn(v);
       return address && !source.isFreed(address) ? blockAt(address, [v], top) : undefined;
     }
-    const lengths = read.get(frame) ?? readIn(frame);
-    read.set(frame, lengths);
-    return (await lengths).get(v.name);
+    return (await lengthsIn(frame)).get(v.name);
   };
 }
 

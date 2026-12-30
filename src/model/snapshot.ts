@@ -77,8 +77,12 @@ export interface ObjectField {
   ref?: string | null;
   /** O objeto mora no próprio campo (um struct dentro do outro), e não em outro lugar. */
   holds?: true;
-  /** O campo guarda structs em sequência (Contato contatos[100], std::vector<Aluno>): value só mostra os primeiros. */
-  items?: Pick<ArrayVar, 'values' | 'length' | 'kind' | 'fields'>;
+  /** O campo guarda um array ou uma lista: o que há em cada posição. value só mostra as primeiras. */
+  items?: Pick<ArrayVar, 'values' | 'length' | 'first' | 'kind' | 'rows' | 'fields'>;
+  /** O campo guarda um dicionário. value só mostra as primeiras chaves. */
+  entries?: Pick<MapVar, 'entries' | 'length'>;
+  /** Num ponteiro do C que leva a um array, o endereço que ele guarda. */
+  at?: string;
 }
 
 /** Variável local que guarda um objeto (ou null). */
@@ -149,6 +153,11 @@ export interface Snapshot {
   /** C e C++: endereços da memória que o programa já devolveu (free, delete). Um ponteiro ainda pode guardar um deles. */
   freed?: string[];
   /** C e C++: quantos itens cabem na memória que o programa pediu (malloc, new[]), pelo endereço. */
+  /**
+   * Quem ainda guarda um endereço que foi liberado e que o programa já deu a outra variável: depois de free(v), o malloc de w
+   * pode devolver o mesmo lugar, e v continua sem valer. A chave é o nome da variável ou "id do objeto.campo".
+   */
+  stale?: Record<string, string>;
   blocks?: Record<string, number>;
   /** Objetos das classes do aluno que as variáveis alcançam. */
   heap?: HeapObject[];

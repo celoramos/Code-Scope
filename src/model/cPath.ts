@@ -107,11 +107,21 @@ export function fieldsAfter(path: Path, start: Path): string[] | undefined {
 export function rebuilt(path: Path, start: (name: string) => Path | undefined, index: (at: string) => string | undefined): Path | undefined {
   if (path.kind === 'name') return start(path.name);
   const of = rebuilt(path.of, start, index);
-  if (!of) return undefined;
+  const at = path.kind === 'index' ? index(path.at) : '';
+  return of && at !== undefined ? next(path, of, at) : undefined;
+}
+
+/** O último passo do caminho, dado a partir de outro lugar. */
+function next(path: Exclude<Path, { kind: 'name' }>, of: Path, at: string): Path {
   if (path.kind === 'field') return field(of, path.name, path.arrow);
-  if (path.kind !== 'index') return path.kind === 'star' ? star(of) : address(of);
-  const at = index(path.at);
-  return at === undefined ? undefined : { kind: 'index', of, at };
+  return path.kind === 'index' ? { kind: 'index', of, at } : path.kind === 'star' ? star(of) : address(of);
+}
+
+/** O caminho com to no lugar do começo from. undefined quando ele não passa por from. */
+export function moved(path: Path, from: Path, to: Path): Path | undefined {
+  if (textOf(path) === textOf(from)) return to;
+  const of = path.kind === 'name' ? undefined : moved(path.of, from, to);
+  return of && path.kind !== 'name' ? next(path, of, path.kind === 'index' ? path.at : '') : undefined;
 }
 
 /** O que há num lugar: um endereço (null para NULL), um struct, ou o endereço de outro lugar do passo. */
@@ -143,7 +153,7 @@ export function waysTo(s: Pick<Snapshot, 'heap' | 'refs' | 'arrays'>): Map<strin
 
 /** O endereço que um campo guarda. */
 export function addressIn(f: ObjectField): string | undefined {
-  const [found] = pointer(f.ref ?? f.value);
+  const [found] = pointer(f.at ?? f.ref ?? f.value);
   return found && 'pointer' in found ? (found.pointer ?? undefined) : undefined;
 }
 
@@ -170,13 +180,13 @@ function look(s: Snapshot, path: Path): Found[] {
           if (!found) return [];
           if (found.ref === null) return [{ pointer: null }];
           // O struct dentro do outro mora ali mesmo: o campo não guarda um endereço.
-          return found.ref && (found.holds || found.ref.startsWith('=')) ? struct(s, found.ref) : pointer(found.ref ?? found.value);
+          return found.ref && (found.holds || found.ref.startsWith('=')) ? struct(s, found.ref) : pointer(found.at ?? found.ref ?? found.value);
         });
     case 'index': {
       const { of, at } = path;
       const array = of.kind === 'name' ? s.arrays.find((a) => a.name === of.name) : undefined;
       if (!array) return [];
-      const item = (i: number) => pointer(array.refs?.[i] ?? array.values[i]);
+      const item = (i: number) => pointer(array.rows?.[i]?.id ?? array.refs?.[i] ?? array.values[i]);
       if (at === ALL) return array.values.flatMap((_, i) => item(i));
       const i = /^\d+$/.test(at) ? Number(at) : s.pointers.find((p) => p.name === at)?.value;
       return i === undefined ? [] : item(i);

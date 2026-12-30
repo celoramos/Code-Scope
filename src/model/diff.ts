@@ -2,10 +2,10 @@ import { pythonColon } from './block';
 import { balanced } from './condition';
 import { justFreed } from './freed';
 import { arrayText, held, mapText, NULLS, nullValues } from './held';
-import { objectNames } from './heapIdentity';
+import { objectNames, positions } from './heapIdentity';
 import { usesName } from './names';
 import { rebinds } from './rebind';
-import type { ArrayVar, Snapshot } from './snapshot';
+import type { ArrayVar, MapVar, ObjectField, Snapshot } from './snapshot';
 import { isThrough, lineRun, toldThrough, unmoved, viaOf, writtenThrough, type Via } from './through';
 
 export type Structure = 'array' | 'list' | 'stack' | 'queue' | 'matrix' | 'text' | 'set' | 'deque' | 'heap';
@@ -81,26 +81,29 @@ export function diff(prev: Snapshot | undefined, next: Snapshot, older?: Snapsho
       changes.push(added(arr));
       continue;
     }
-    const inside = changesInside(p, arr, oldest?.get(arr.name));
-    if (inside.length > 0 && arr.kind !== 'text' && (rebinds(ran, arr.name, next.file) || pointsElsewhere(p, arr))) {
-      changes.push({ kind: 'array-replaced', array: arr.name, structure: arr.rows ? 'matrix' : (arr.kind ?? 'array'), text: arrayText(arr) });
-    } else {
-      changes.push(...inside);
-    }
+    changes.push(...arrayStep(p, arr, oldest?.get(arr.name), rebinds(ran, arr.name, next.file)));
   }
   const after = byName(next.arrays);
   for (const p of prev.arrays) {
     if (!after.has(p.name)) changes.push({ kind: 'array-removed', array: p.name });
   }
 
-  const [held, heldOlder] = [prev, older].map((s) => new Map((s ? arraysInside(s) : []).map((a) => [a.id, a])));
-  for (const arr of arraysInside(next)) {
-    const p = held.get(arr.id);
-    if (p) changes.push(...changesInside(p, arr, heldOlder.get(arr.id)));
-  }
+  const fields = fieldContents(next);
+  const [was, wasOlder] = [fieldContents(prev), fieldContents(older)];
+  const inFields = [...fields].map(([key, { name, array, map, own, place }]) => {
+    const p = was.get(key);
+    const replaced = rebinds(ran, name, next.file) || (own !== undefined && rebinds(ran, own, next.file));
+    if (array && p?.array) return { place, steps: arrayStep(p.array, array, wasOlder.get(key)?.array, replaced) };
+    // O ponteiro que já existia e passou a levar a um array: p->itens = malloc(...).
+    if (array?.id && fieldAt(prev, key)) return { place, steps: [added(array)] };
+    return { place, steps: map && p?.map ? mapStep(p.map, map, replaced) : [] };
+  });
+  // O struct que mora em turma[1] já foi contado inteiro com a posição dele.
+  const told = changedCells([...changes, ...inFields.flatMap((f) => f.steps)]);
+  changes.push(...inFields.flatMap((f) => (positions(f.place).some((at) => told.has(at)) ? [] : f.steps)));
 
   changes.push(...dictionaryChanges(prev, next, ran), ...pointerChanges(prev, next), ...scalarChanges(prev, next));
-  const fromOne = new Set(next.arrays.flatMap((a) => [a, ...(a.rows ?? [])]).filter((a) => a.first).map((a) => a.name));
+  const fromOne = new Set([...next.arrays, ...[...fields.values()].flatMap((f) => f.array ?? [])].flatMap((a) => [a, ...(a.rows ?? [])]).filter((a) => a.first).map((a) => a.name));
   const written = writtenThrough(prev, ran);
   const freed = justFreed(prev, next);
   return sameVariable(changes, prev, next)
@@ -138,20 +141,71 @@ function sameVariable(changes: Change[], prev: Snapshot, next: Snapshot): Change
   });
 }
 
-/** Os structs que moram num campo, como um array com o nome do caminho até ele: agenda.contatos. */
-function arraysInside(s: Snapshot): ArrayVar[] {
-  if (!s.heap?.some((o) => o.fields.some((f) => f.items))) return [];
+/** O array ou o dicionário que mora num campo, com o nome do caminho até ele: this.itens, agenda.contatos. */
+export interface FieldContent {
+  name: string;
+  /** O lugar do objeto dono do campo, no C. */
+  place?: string;
+  /** Sem nenhum dos dois, o painel sabe que há uma coleção ali, mas não a leu. */
+  array?: ArrayVar;
+  map?: MapVar;
+  /** O nome do campo, que basta para um método do próprio objeto: itens = outro. */
+  own?: string;
+}
+
+/** O que mora nos campos dos objetos, pelo objeto e pelo campo. */
+export function fieldContents(s: Snapshot | undefined): Map<string, FieldContent> {
+  const found = new Map<string, FieldContent>();
+  if (!s?.heap?.some((o) => o.fields.some(isCollection))) return found;
   const nameOf = objectNames(s);
-  return s.heap.flatMap((o) => {
+  for (const o of s.heap) {
     const path = nameOf(o.id);
-    return path === undefined ? [] : o.fields.flatMap((f) => (f.items ? [{ ...f.items, name: `${path}.${f.name}`, id: `${o.id}.${f.name}` }] : []));
-  });
+    for (const f of path === undefined ? [] : o.fields.filter(isCollection)) {
+      const name = `${path}.${f.name}`;
+      const { items, entries } = f;
+      const rows = items?.rows?.map((r, i) => ({ ...r, name: `${name}[${i + (items.first ?? 0)}]` }));
+      found.set(`${o.id}.${f.name}`, {
+        name,
+        place: o.place,
+        ...(items ? { array: { ...items, name, ...(f.at ? { id: f.at } : {}), ...(rows ? { rows } : {}) } } : {}),
+        ...(entries ? { map: { ...entries, name } } : {}),
+        ...(/^\$?(?:this|self)$/.test(path ?? '') ? { own: f.name } : {}),
+      });
+    }
+  }
+  return found;
+}
+
+/** As posições que as mudanças já contam: "turma[1]". */
+export const changedCells = (changes: readonly Change[]): Set<string> => new Set(changes.flatMap((c) => (c.kind === 'set' ? [`${c.array}[${c.index}]`] : c.kind === 'swap' ? [`${c.array}[${c.a}]`, `${c.array}[${c.b}]`] : [])));
+
+const fieldAt = (s: Snapshot, key: string): ObjectField | undefined => {
+  const dot = key.lastIndexOf('.');
+  return s.heap?.find((o) => o.id === key.slice(0, dot))?.fields.find((f) => f.name === key.slice(dot + 1));
+};
+
+const isCollection = (f: ObjectField): boolean => Boolean(f.items ?? f.entries) || f.value === '[…]' || f.value === '{…}';
+
+/** Os arrays das variáveis e os que moram em campos. */
+export const everyArray = (s: Snapshot): ArrayVar[] => [...s.arrays, ...[...fieldContents(s).values()].flatMap((f) => f.array ?? [])];
+
+/** O array que o código chama assim: o de uma variável ou o de um campo (this.itens, e só itens num método da classe). */
+export const arrayNamed = (s: Snapshot, name: string): ArrayVar | undefined =>
+  s.arrays.find((a) => a.name === name) ?? [...fieldContents(s).values()].find((f) => f.name === name || f.own === name)?.array;
+
+/** O que aconteceu com um array que já existia. replaced: a linha guardou outro no lugar dele. */
+function arrayStep(p: ArrayVar, arr: ArrayVar, oldest: ArrayVar | undefined, replaced: boolean): Change[] {
+  // Uma lista não vira conjunto: o campo recebeu outra coisa.
+  const other = (p.kind === 'set') !== (arr.kind === 'set');
+  const inside = other ? [] : changesInside(p, arr, oldest);
+  if (!other && (inside.length === 0 || arr.kind === 'text' || !(replaced || pointsElsewhere(p, arr)))) return inside;
+  return [{ kind: 'array-replaced', array: arr.name, structure: arr.rows ? 'matrix' : (arr.kind ?? 'array'), text: arrayText(arr) }];
 }
 
 /** O que mudou dentro da mesma lista, do mesmo conjunto ou da mesma matriz. */
 function changesInside(p: ArrayVar, arr: ArrayVar, oldest: ArrayVar | undefined): Change[] {
   if (arr.kind === 'set' && p.kind === 'set') return setChanges(p, arr);
-  if (p.rows && arr.rows) return matrixChanges(p, arr, oldest);
+  if ((p.rows && arr.rows) || ((p.rows ?? arr.rows) && p.length === arr.length)) return matrixChanges(p, arr, oldest);
   if (p.length === arr.length) return completeTwoStepSwaps(arrayChanges(p, arr), oldest, arr);
   // Array não cresce: tamanho diferente é outro array. Só coleções ganham e perdem itens.
   const list = arr.kind && arr.kind !== 'array' ? listChange(p, arr) : undefined;
@@ -238,15 +292,25 @@ function completeTwoStepSwaps(latest: Change[], older: ArrayVar | undefined, nex
   });
 }
 
+/** A posição ainda não tem linha: int[][] m = new int[3][], int **m = malloc(...). */
+const NO_ROW = /^(?:0x[0-9a-f]+|null|NULL|nullptr|nil|None|undefined)(?![\p{L}\p{N}_])/u;
+const hasRow = (a: ArrayVar, r: number): boolean => a.rows !== undefined && !NO_ROW.test(a.values[r] ?? '');
+const rowsOf = (a: ArrayVar): ArrayVar[] => a.rows ?? a.values.map((_, i) => ({ name: `${a.name}[${i + (a.first ?? 0)}]`, values: [], length: 0 }));
+
 /** Célula a célula, linha por linha; cada linha se comporta como um array. */
 function matrixChanges(prev: ArrayVar, next: ArrayVar, older: ArrayVar | undefined): Change[] {
-  const prevRows = prev.rows ?? [];
-  const nextRows = next.rows ?? [];
+  const prevRows = rowsOf(prev);
+  const nextRows = rowsOf(next);
   if (prevRows.length !== nextRows.length) {
     return [{ kind: 'array-resized', array: next.name, from: prev.length, to: next.length }];
   }
   return nextRows.flatMap((row, r) => {
     const p = prevRows[r];
+    if (!hasRow(prev, r) || !hasRow(next, r)) {
+      const [from, to] = [prev.values[r], next.values[r]];
+      if (from === to) return [];
+      return hasRow(next, r) && NO_ROW.test(from) ? [added(row)] : [{ kind: 'set', array: next.name, index: r, from, to }];
+    }
     if (p.length !== row.length) return [{ kind: 'array-resized', array: row.name, from: p.length, to: row.length }];
     return completeTwoStepSwaps(arrayChanges(p, row), older?.rows?.[r], row);
   });
@@ -366,6 +430,23 @@ function byName(arrays: ArrayVar[]): Map<string, ArrayVar> {
   return new Map(arrays.map((a) => [a.name, a]));
 }
 
+/** O que aconteceu com um dicionário que já existia. replaced: a linha guardou outro no lugar dele. */
+function mapStep(p: MapVar, m: MapVar, replaced: boolean): Change[] {
+  const inside: Change[] = [];
+  const old = new Map(p.entries.map((e) => [e.key, e.value]));
+  const now = new Set(m.entries.map((e) => e.key));
+  for (const e of m.entries) {
+    const was = old.get(e.key);
+    if (was === undefined) inside.push({ kind: 'map-put', map: m.name, key: e.key, value: e.value });
+    else if (was !== e.value) inside.push({ kind: 'map-put', map: m.name, key: e.key, value: e.value, from: was });
+  }
+  // Só dá para dizer que uma chave saiu quando o dicionário inteiro foi lido.
+  if (p.entries.length === p.length && m.entries.length === m.length) {
+    for (const e of p.entries) if (!now.has(e.key)) inside.push({ kind: 'map-remove', map: m.name, key: e.key, value: e.value });
+  }
+  return inside.length > 0 && replaced ? [{ kind: 'map-replaced', map: m.name, text: mapText(m) }] : inside;
+}
+
 /** Chaves que entraram, saíram ou trocaram de valor em cada dicionário. */
 function dictionaryChanges(prev: Snapshot, next: Snapshot, ran: string | undefined): Change[] {
   const changes: Change[] = [];
@@ -376,23 +457,7 @@ function dictionaryChanges(prev: Snapshot, next: Snapshot, ran: string | undefin
       changes.push({ kind: 'map-added', map: m.name, length: m.length });
       continue;
     }
-    const inside: Change[] = [];
-    const old = new Map(p.entries.map((e) => [e.key, e.value]));
-    const now = new Set(m.entries.map((e) => e.key));
-    for (const e of m.entries) {
-      const was = old.get(e.key);
-      if (was === undefined) inside.push({ kind: 'map-put', map: m.name, key: e.key, value: e.value });
-      else if (was !== e.value) inside.push({ kind: 'map-put', map: m.name, key: e.key, value: e.value, from: was });
-    }
-    // Só dá para dizer que uma chave saiu quando o dicionário inteiro foi lido.
-    if (p.entries.length === p.length && m.entries.length === m.length) {
-      for (const e of p.entries) if (!now.has(e.key)) inside.push({ kind: 'map-remove', map: m.name, key: e.key, value: e.value });
-    }
-    if (inside.length > 0 && rebinds(ran, m.name, next.file)) {
-      changes.push({ kind: 'map-replaced', map: m.name, text: mapText(m) });
-    } else {
-      changes.push(...inside);
-    }
+    changes.push(...mapStep(p, m, rebinds(ran, m.name, next.file)));
   }
   const after = new Set((next.maps ?? []).map((m) => m.name));
   for (const p of prev.maps ?? []) if (!after.has(p.name)) changes.push({ kind: 'map-removed', map: p.name });

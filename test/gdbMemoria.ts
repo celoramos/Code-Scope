@@ -175,7 +175,7 @@ function gdb(calls: Call[], { heap = {}, globals = {}, structs = {}, seenAs = {}
       }
       if (take(/\*/)) {
         // *(Aluno (*)[3])v e *turma._M_impl._M_start@3: os três de uma vez.
-        const row = take(/\(([\w ]+) \(\*\)\[(\d+)\]\)/);
+        const row = take(/\(([\w ]+?\**) \(\*\)\[(\d+)\]\)/);
         const from = unary();
         const count = row?.[2] ?? take(/@(\d+)/)?.[1];
         const to = count && from && (row?.[1] ?? from[0].replace(/ \*$/, ''));
@@ -198,9 +198,9 @@ function gdb(calls: Call[], { heap = {}, globals = {}, structs = {}, seenAs = {}
       } else if (/^\s*\d/.test(rest)) v = ['int', take(/\d+/)?.[0] ?? ''];
       else v = vars[take(/[\p{L}_][\p{L}\p{N}_]*/u)?.[0] ?? ''];
       for (;;) {
-        const step = take(/(->|\.)([\w]+)|\[(\d+)\]/);
+        const step = take(/(->|\.)([\w]+)|\[(\w+)\]/);
         if (!step) return v;
-        v = step[3] !== undefined ? item(v, Number(step[3])) : field(step[1] === '->' ? follow(v) : v, step[2]);
+        v = step[3] !== undefined ? item(v, Number(/^\d/.test(step[3]) ? step[3] : vars[step[3]]?.[1])) : field(step[1] === '->' ? follow(v) : v, step[2]);
       }
     };
     /** n + 1, 2 * n e, num ponteiro, w + 1. */

@@ -1,6 +1,6 @@
 import { cConstants } from './constants';
-import { bare, CALLED, DECLARES, declaresName, Functions, HEADER, LEAVES, MAX_DEPTH, NULL, PLACE, WORD, type Fn } from './cProgram';
-import { field, named, parsePath, pathAt, rebuilt, star, textOf, type Path } from './cPath';
+import { bare, CALLED, counterOf, DECLARES, declaresName, Functions, HEADER, LEAVES, MAX_DEPTH, NULL, PLACE, WORD, type Fn } from './cProgram';
+import { ALL, field, moved, named, parsePath, pathAt, rebuilt, star, textOf, type Path } from './cPath';
 import { closing, parseStatements, splitArguments, type Statement } from './cStatements';
 import { masked } from './cTypes';
 import { replaceNames } from './forHeader';
@@ -15,7 +15,7 @@ import { usesName } from './names';
  */
 
 export interface Allocation {
-  /** Quem guarda o endereço: v, p->itens. */
+  /** Quem guarda o endereço: v, p->itens, m[i]. Em m[*], todas as posições de m, cada uma com a sua. */
   target: string;
   /** Quantos itens. undefined: não dá para saber, ou é um item só. */
   count?: string;
@@ -43,6 +43,17 @@ interface Block {
   maybe?: true;
 }
 
+/** Memória nova que um valor traz. */
+interface Memory {
+  /** Quantos itens. undefined: ninguém sabe quantos são, ou é um só. */
+  count?: Sum;
+  /** A que já foi pedida para guardar dentro dela: as linhas da matriz, o array do struct. O caminho de cada uma começa em HELD. */
+  inner: readonly Block[];
+}
+
+/** A memória nova, enquanto ninguém a guarda. */
+const HELD = named('');
+
 /** O que cada comando faz com um número: n++ se desfaz com - 1. */
 const UNDO: Record<string, Undo['sign'] | undefined> = { '+': '-', '-': '+', '*': '/' };
 /** Voltas seguidas de cada laço. Duas ou três bastam. */
@@ -50,6 +61,7 @@ const MAX_ROUNDS = 6;
 /** O que não muda nada por um ponteiro que recebe. */
 const READS = /^(?:free|f?printf|puts|f?putc|putchar|strlen|strcmp|fclose|exit|assert)$/;
 /** (int *) antes de um malloc, e (size_t) antes de um número. */
+const DELETES = /(?<![\p{L}\p{N}_$.>])delete\b\s*(?:\[\s*\])?/gu;
 const POINTER_CAST = /^(?:\([^()]*\*\s*\)\s*)+/;
 const NUMBER_CAST = /\(\s*(?:(?:unsigned|signed|long|short|int|size_t)\s*)+\)(?=\s*[\p{L}\d_(*])/gu;
 const CPP_CAST = /^(?:static|reinterpret)_cast\s*<[^<>]*>\s*\((.*)\)$/s;
@@ -68,6 +80,7 @@ function uses(path: Path, place: Path): boolean {
   if (textOf(path) === textOf(place)) return true;
   if (path.kind === 'name') return false;
   if (path.kind === 'index' && place.kind === 'name' && usesName(path.at, place.name)) return true;
+  if (path.kind === 'index' && place.kind === 'index' && (path.at === ALL || place.at === ALL) && textOf(path.of) === textOf(place.of)) return true;
   if (place.kind === 'star' && textOf(path.of) === textOf(place.of) && (path.kind !== 'field' || path.arrow)) return true;
   return uses(path.of, place);
 }
@@ -149,22 +162,38 @@ function requested(text: string): Sum | null | undefined {
   return count === undefined || count === '1' ? null : (readSum(count) ?? null);
 }
 
+const blockText = (b: Block): string => `${textOf(b.at)}=${b.count ? sumText(b.count) : '?'}${b.asked ? '!' : ''}${b.maybe ? '~' : ''}`;
+const memoryText = ({ count, inner }: Memory): string => [count ? sumText(count) : '?', ...inner.map(blockText)].join();
+
+/** A memória e a conta dela, vistas de outro lugar: em q = p, a de p->itens é a de q->itens. */
+function rooted(b: Block, from: Path, to: Path): Block | undefined {
+  const at = moved(b.at, from, to);
+  return at && { ...b, at, count: b.count?.map((p) => (isPath(p) ? (moved(p, from, to) ?? p) : p)) };
+}
+
 /** O que se sabe num ponto do código. */
 class Known {
-  /** Dois pontos que sabem o mesmo têm o mesmo texto. */
-  get text(): string {
-    const blocks = [...this.blocks].map(([at, b]) => `${at}=${b.count ? sumText(b.count) : '?'}${b.asked ? '!' : ''}${b.maybe ? '~' : ''}`);
-    return [...blocks, ...[...this.copies].map(([from, to]) => `${from}>${textOf(to)}`)].sort().join();
-  }
-
   constructor(
     readonly blocks: Map<string, Block> = new Map(),
     /** Onde mais está o valor de uma variável: depois de p->cap = nova, nova está em p->cap. */
     readonly copies: Map<string, Path> = new Map(),
+    /** Os lugares que guardam o endereço de uma memória que já foi devolvida. */
+    readonly freed: Map<string, Path> = new Map(),
   ) {}
 
+  /** Dois pontos que sabem o mesmo têm o mesmo texto. */
+  get text(): string {
+    return [...[...this.blocks.values()].map(blockText), ...[...this.copies].map(([from, to]) => `${from}>${textOf(to)}`), ...[...this.freed.keys()].map((at) => `-${at}`)].sort().join();
+  }
+
   copy(): Known {
-    return new Known(new Map(this.blocks), new Map(this.copies));
+    return new Known(new Map(this.blocks), new Map(this.copies), new Map(this.freed));
+  }
+
+  /** A memória que um lugar guarda. */
+  memoryAt(at: Path): Memory {
+    const own = this.blocks.get(textOf(at));
+    return { count: own?.count, inner: [...this.blocks.values()].flatMap((b) => (b === own || !b.asked ? [] : (rooted(b, at, HELD) ?? []))) };
   }
 
   put(b: Block): void {
@@ -178,6 +207,18 @@ class Known {
       else if (b.count) this.blocks.set(key, { ...b, count: before(b.count, place, undo) });
     }
     for (const [from, to] of this.copies) if (from === textOf(place) || uses(to, place)) this.copies.delete(from);
+    for (const [key, at] of this.freed) if (uses(at, place)) this.freed.delete(key);
+  }
+
+  /** A memória que o lugar guarda pode ter sido devolvida: não se conta mais com ela. */
+  gone(place: Path): void {
+    for (const [key, b] of this.blocks) if (uses(b.at, place)) this.blocks.delete(key);
+  }
+
+  /** Ela foi devolvida, com certeza. */
+  free(place: Path): void {
+    this.gone(place);
+    this.freed.set(textOf(place), place);
   }
 
   /** A conta na saída da função: a variável que some dá lugar a onde mais está o valor dela. */
@@ -188,6 +229,7 @@ class Known {
   outside(): Known {
     const out = new Known();
     for (const b of this.blocks.values()) out.put({ ...b, count: b.count && this.leaving(b.count) });
+    for (const [key, at] of this.freed) out.freed.set(key, at);
     return out;
   }
 
@@ -201,6 +243,7 @@ class Known {
       both.put({ at: known.at, count: !a || !b || same ? known.count : undefined, ...(a?.asked || b?.asked ? { asked: true } : {}), ...(!a || !b || a.maybe || b.maybe ? { maybe: true } : {}) });
     }
     for (const [from, to] of this.copies) if (textOf(other.copies.get(from) ?? named('')) === textOf(to)) both.copies.set(from, to);
+    for (const [key, at] of this.freed) if (other.freed.has(key)) both.freed.set(key, at);
     return both;
   }
 }
@@ -245,8 +288,10 @@ class Walk {
   readonly known: Known;
   /** Os lugares que ela mudou, na ordem. */
   readonly writes: { place: Path; undo?: Undo }[] = [];
-  /** Os itens da memória que ela devolve. null: ninguém sabe quantos são. undefined: o que ela devolve não é memória nova. */
-  gives?: Sum | null;
+  /** Quem guardava a memória que ela liberou, na ordem. */
+  readonly frees: Path[] = [];
+  /** A memória que ela devolve. undefined: o que ela devolve não é memória nova. */
+  gives?: Memory;
   /** As variáveis e os parâmetros que ela mudou. */
   readonly moved = new Set<string>();
   /** Um return devolve outra coisa. */
@@ -271,7 +316,7 @@ class Walk {
     this.run(parseStatements(fn.body, start), flow);
     const ends = [...this.returns, ...(flow.gone ? [] : [flow.known])];
     this.known = this.arrived ? flow.known : (meeting(fn.name ? ends.map((k) => k.outside()) : ends) ?? new Known());
-    if (this.other && this.gives) this.gives = null;
+    if (this.other && this.gives) this.gives = { inner: [] };
   }
 
   /** O programa está parado dentro deste comando. */
@@ -378,6 +423,7 @@ class Walk {
     const loop = s.kind === 'loop' ? s : undefined;
     const { until } = this;
     const outside = flow.known.copy();
+    const [before, returned] = [this.writes.length, this.returns.length];
     if (loop) this.simple(loop.init, flow);
     // As voltas são seguidas até não haver nada de novo: aí se sabe o que vale em qualquer uma.
     this.until = Infinity;
@@ -386,6 +432,8 @@ class Walk {
     /** Depois do corpo, e onde o laço acaba. */
     let body: Known | undefined;
     let out: Known[] = [];
+    /** Toda volta vai até o fim. */
+    let whole = true;
     for (let round = 0; round <= MAX_ROUNDS; round++) {
       const turn: Flow = { known: flow.known.copy(), gone: false, sure: false };
       const [breaks, turns]: Known[][] = [[], []];
@@ -397,6 +445,7 @@ class Walk {
       this.breaks.pop();
       this.turns.pop();
       body = meeting([...turns, ...(turn.gone ? [] : [turn.known])]);
+      whole = !turn.gone && breaks.length + turns.length === 0;
       const next: Flow = { known: body?.copy() ?? new Known(), gone: false, sure: false };
       if (loop?.after) this.simple(loop.test, next);
       // while (1) só acaba com um break.
@@ -409,25 +458,44 @@ class Walk {
       flow.known = head;
     }
     this.until = until;
-    if (!holds) this.meet(flow, out);
-    else if (s.from === until) flow.known = body ? outside.joined(body) : outside;
+    if (!holds) {
+      const all = loop && body && whole && this.returns.length === returned ? this.everyPosition(loop, body, outside, this.writes.slice(before)) : [];
+      this.meet(flow, out);
+      for (const b of all) flow.known.put(b);
+    } else if (s.from === until) flow.known = body ? outside.joined(body) : outside;
     else if (this.holds(s.body)) {
       if (loop && !loop.after) this.simple(loop.test, flow);
       this.step(s.body, flow);
     } else flow.known = body ?? flow.known;
   }
 
+  /** for (i = 0; i < l; i++) m[i] = malloc(...): cada posição de m guarda a memória que a volta dela pediu. */
+  private everyPosition(loop: Extract<Statement, { kind: 'loop' }>, body: Known, outside: Known, writes: readonly { place: Path }[]): Block[] {
+    const counter = loop.after ? undefined : counterOf(loop);
+    if (!counter) return [];
+    const same = (p: Path) => !writes.some((w) => uses(p, w.place));
+    const limit = readSum(counter.limit);
+    const until = limit && this.received(limit);
+    return [...body.blocks.values()].flatMap(({ at, count, asked, maybe }): Block[] => {
+      if (!asked || maybe || at.kind !== 'index' || at.at !== counter.name || !same(at.of) || !count?.every((p) => !isPath(p) || same(p))) return [];
+      // Um laço que para antes do fim deixa posições sem nada.
+      const positions = outside.blocks.get(textOf(at.of))?.count;
+      return positions && (!until || sumText(positions) !== sumText(until)) ? [] : [{ at: { ...at, at: ALL }, count, asked }];
+    });
+  }
+
   /** Um comando sem outro dentro: as chamadas e o que recebe valor, na ordem em que acontecem. */
   private simple(code: string, flow: Flow): void {
     const events: { at: number; run: () => void }[] = [];
     /** A memória que cada chamada devolveu, pelo texto dela. */
-    const answers = new Map<string, Sum | null | undefined>();
+    const answers = new Map<string, Memory | undefined>();
     for (const m of code.matchAll(CALLED)) {
       if (WORD.test(m[3])) continue;
       const open = m.index + m[0].length - 1;
       const close = closing(code, open);
       events.push({ at: close, run: () => answers.set(code.slice(m.index, close + 1), this.call(m, splitArguments(code.slice(open + 1, close)), flow)) });
     }
+    for (const m of code.matchAll(DELETES)) events.push({ at: m.index, run: () => this.released(pathAt(code, m.index + m[0].length)?.path, flow, true) });
     const declares = DECLARES.test(code);
     const changes = (text: string, start: number) => {
       for (const m of text.matchAll(CHANGES)) {
@@ -448,12 +516,16 @@ class Walk {
     const returned = /^\s*return\b(.*)$/s.exec(code)?.[1].trim();
     if (!returned) return;
     const given = this.memoryIn(returned, answers, flow.known);
-    const memory = given && flow.known.leaving(given);
-    if (memory === undefined) this.other ||= !NULL.test(bare(returned));
-    else this.gives = this.gives === undefined || (this.gives && memory && sumText(this.gives) === sumText(memory)) ? memory : null;
+    if (!given) {
+      this.other ||= !NULL.test(bare(returned));
+      return;
+    }
+    const leaving = (count: Sum | undefined) => count && flow.known.leaving(count);
+    const memory: Memory = { count: leaving(given.count), inner: given.inner.map((b) => ({ ...b, count: leaving(b.count) })) };
+    this.gives = !this.gives || memoryText(this.gives) === memoryText(memory) ? memory : { inner: [] };
   }
 
-  private write(place: Path, op: string, value: string, answers: ReadonlyMap<string, Sum | null | undefined>, flow: Flow): void {
+  private write(place: Path, op: string, value: string, answers: ReadonlyMap<string, Memory | undefined>, flow: Flow): void {
     if (op !== '=') return this.change(place, UNDO[op[0]], op.endsWith('=') ? value : '1', flow);
     // n = n + 1 e cap = 2 * cap são n += 1 e cap *= 2.
     const [, first = '', sign = '', last = ''] = /^(.*?)\s*([-+*])\s*([^-+*/%]*)$/s.exec(bare(value)) ?? [];
@@ -462,10 +534,10 @@ class Walk {
     if (own(last) && sign !== '-') return this.change(place, UNDO[sign], first, flow);
     const memory = this.memoryIn(value, answers, flow.known);
     this.change(place, undefined, '', flow);
-    if (memory !== undefined) flow.known.put({ at: place, count: memory ?? undefined, asked: true });
+    if (memory) for (const b of [{ at: HELD, count: memory.count, asked: true as const }, ...memory.inner]) flow.known.put(rooted(b, HELD, place) ?? b);
     else if (!NULL.test(bare(value))) flow.known.put({ at: place });
     const from = parsePath(value);
-    if (from && memory === undefined) flow.known.copies.set(textOf(from), place);
+    if (from && !memory) flow.known.copies.set(textOf(from), place);
   }
 
   private change(place: Path, sign: Undo['sign'] | undefined, by: string, flow: Flow): void {
@@ -477,23 +549,30 @@ class Walk {
     if (place.kind === 'name') this.moved.add(place.name);
   }
 
+  /** sure: a linha libera este lugar. Sem isso, uma função pode ter liberado. */
+  private released(path: Path | undefined, flow: Flow, sure = false): void {
+    if (!path) return;
+    if (sure) flow.known.free(path);
+    else flow.known.gone(path);
+    this.frees.push(path);
+  }
+
   /** Um valor que veio de fora: ninguém sabe qual. */
   private written(place: string, flow: Flow): void {
     const path = parsePath(place);
     if (path) this.change(path, undefined, '', flow);
   }
 
-  /** A memória nova que um valor traz: a conta dela, null quando ninguém sabe a conta, undefined quando não é memória nova. */
-  private memoryIn(value: string, answers: ReadonlyMap<string, Sum | null | undefined>, known: Known): Sum | null | undefined {
+  /** A memória nova que um valor traz. undefined quando não é memória nova. */
+  private memoryIn(value: string, answers: ReadonlyMap<string, Memory | undefined>, known: Known): Memory | undefined {
     const text = bare(value).replace(POINTER_CAST, '');
     const inner = CPP_CAST.exec(text)?.[1];
     if (inner !== undefined) return this.memoryIn(inner, answers, known);
     const direct = requested(text);
-    if (direct !== undefined) return (direct && this.received(direct)) ?? null;
+    if (direct !== undefined) return { count: direct ? this.received(direct) : undefined, inner: [] };
     if (answers.has(text)) return answers.get(text);
     const from = parsePath(text);
-    const held = from && known.blocks.get(textOf(from));
-    return held?.asked ? (held.count ?? null) : undefined;
+    return from && known.blocks.get(textOf(from))?.asked ? known.memoryAt(from) : undefined;
   }
 
   /** Numa função, o parâmetro que entra na conta é o valor que ela recebeu, e quem chamou não vê o que ela faz com ele depois. */
@@ -501,11 +580,12 @@ class Walk {
     return all(sum.map((p) => (isPath(p) && p.kind === 'name' && isCopy(this.fn, p.name) ? (this.moved.has(p.name) ? undefined : { given: p.name }) : p)));
   }
 
-  private call([, object, arrow, name]: RegExpExecArray, given: readonly string[], flow: Flow): Sum | null | undefined {
+  private call([, object, arrow, name]: RegExpExecArray, given: readonly string[], flow: Flow): Memory | undefined {
     const running = [...this.running, this.fn.name];
     const [callee, ...others] = running.includes(name) || running.length > MAX_DEPTH ? [] : this.program.functions(name, object !== undefined || this.fn.method);
     if (!callee || others.length > 0) {
       // De fora do programa, ou duas com o mesmo nome: ela pode ter mudado tudo o que recebeu por ponteiro.
+      if (name === 'free') this.released(parsePath(given[0] ?? ''), flow, true);
       for (const path of READS.test(name) ? [] : given.map((g) => parsePath(g))) if (path) this.change(star(path), undefined, '', flow);
       return undefined;
     }
@@ -515,12 +595,13 @@ class Walk {
     const start = (n: string): Path | undefined => {
       if (callee.params.includes(n)) return isCopy(callee, n) && did.moved.has(n) ? undefined : parsePath(argument(n));
       if (n === 'this') return self;
+      if (n === '') return HELD;
       if (declaresName(callee.body, n)) return undefined;
       return callee.method && self ? field(self, n) : named(n);
     };
     /** Um lugar da função, escrito como quem chamou o vê. O parâmetro é uma cópia: ninguém vê o que ela põe nele. */
-    const place = (path: Path): Path | undefined =>
-      path.kind === 'name' && isCopy(callee, path.name) ? undefined : rebuilt(path, start, (at) => (/^\d+$/.test(at) ? at : callee.params.includes(at) && !did.moved.has(at) ? argument(at) : undefined));
+    const outside = (path: Path, other?: string) => rebuilt(path, start, (at) => (at === ALL || /^\d+$/.test(at) ? at : callee.params.includes(at) && !did.moved.has(at) ? argument(at) : other));
+    const place = (path: Path, other?: string): Path | undefined => (path.kind === 'name' && isCopy(callee, path.name) ? undefined : outside(path, other));
     const sum = (count: Sum | undefined): Sum | undefined =>
       all(count?.flatMap((p): (Piece | undefined)[] => {
         if (typeof p === 'string') return [p];
@@ -528,8 +609,10 @@ class Walk {
         const value = 'given' in p ? readSum(argument(p.given)) : path && [path];
         return value ? [...grouped(value)] : [undefined];
       }));
+    for (const path of did.frees) this.released(outside(path, ALL), flow);
     for (const w of did.writes) {
-      const to = place(w.place);
+      // Ninguém sabe em que posição ela escreveu: pode ter sido em qualquer uma.
+      const to = place(w.place, ALL);
       const by = w.undo && sum(w.undo.by);
       if (!to) continue;
       const undo = w.undo && by ? { sign: w.undo.sign, by } : undefined;
@@ -537,11 +620,17 @@ class Walk {
       this.writes.push({ place: to, undo: flow.sure ? undo : undefined });
       if (to.kind === 'name') this.moved.add(to.name);
     }
-    for (const b of did.known.blocks.values()) {
-      const at = b.asked && place(b.at);
-      if (at) flow.known.put({ ...b, at, count: sum(b.count) });
+    // O que ela liberou em todos os caminhos, e não recebeu outra memória.
+    for (const at of did.known.freed.values()) {
+      const path = outside(at);
+      if (path) flow.known.free(path);
     }
-    return did.gives && (sum(did.gives) ?? null);
+    const seen = (b: Block): Block[] => {
+      const at = place(b.at);
+      return at ? [{ ...b, at, count: sum(b.count) }] : [];
+    };
+    for (const b of did.known.blocks.values()) if (b.asked) seen(b).forEach((x) => flow.known.put(x));
+    return did.gives && { count: sum(did.gives.count), inner: did.gives.inner.flatMap(seen) };
   }
 }
 
@@ -573,9 +662,11 @@ export interface Done {
   asked: readonly Allocation[];
   /** As variáveis e os parâmetros que ela pode ter mudado. */
   changed: ReadonlySet<string>;
+  /** Quem ainda guarda o endereço de uma memória que ela já liberou, com certeza: v, p->itens. */
+  freed: readonly string[];
 }
 
-const NOTHING: Done = { asked: [], changed: new Set() };
+const NOTHING: Done = { asked: [], changed: new Set(), freed: [] };
 
 /** O que a função já fez quando chega nesta linha. program: o texto em que estão as funções que ela chama. */
 export function doneBefore(source: string, line: number, program = source): Done {
@@ -590,5 +681,5 @@ export function doneBefore(source: string, line: number, program = source): Done
   if (until < start) return NOTHING;
   const others = program === source ? text : replaceNames(masked(program), constants);
   const walk = new Walk(new Program(others), { name: '', params: [], header: '', body: text.slice(start, startOf(f.end) + f.to), method: false }, [], { start, until });
-  return { asked: allocations(walk), changed: walk.moved };
+  return { asked: allocations(walk), changed: walk.moved, freed: [...walk.known.freed.keys()] };
 }

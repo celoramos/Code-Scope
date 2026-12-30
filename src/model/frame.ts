@@ -4,7 +4,7 @@ import { callerBefore, lastHere } from './callerLine';
 import { buildCallTree, type CallTree } from './callTree';
 import { stepDetails } from './details';
 import { mayGoBack } from './detour';
-import { diff, type Change } from './diff';
+import { changedCells, diff, type Change } from './diff';
 import { explain, missingNote, nothingShown, unreadNote } from './explain';
 import { explainCondition, storesNote } from './condition';
 import { explainError, explainHandled, type ErrorView } from './errors';
@@ -232,9 +232,8 @@ interface Line {
 
 /** O que a linha que rodou mudou, o caminho que o programa tomou e o que a próxima vai testar. */
 function explainLine({ prev, snapshot, changes, executed, error, notes, ran }: Line, language: Language): string[] {
-  const cells = new Set(changes.flatMap((c) => (c.kind === 'set' ? [c.index] : c.kind === 'swap' ? [c.a, c.b] : []).map((i) => `${'array' in c ? c.array : ''}[${i}]`)));
   const heapNotes = prev
-    ? [freedNote(prev, snapshot, language), ...explainHeap(prev, snapshot, language, cells), ...scopeNotes(prev, snapshot, language), ...numberNotes(prev, snapshot, language), ...mutationNotes(prev, snapshot, language), ...setNotes(prev, snapshot, language), ...graphNotes(prev, snapshot, language), ...priorityNotes(prev, snapshot, language)]
+    ? [freedNote(prev, snapshot, language), ...explainHeap(prev, snapshot, language, changedCells(changes)), ...scopeNotes(prev, snapshot, language), ...numberNotes(prev, snapshot, language), ...mutationNotes(prev, snapshot, language), ...setNotes(prev, snapshot, language), ...graphNotes(prev, snapshot, language), ...priorityNotes(prev, snapshot, language)]
     : [];
   // Dois nomes para o mesmo array: as mudanças aparecem nos dois, mas basta contar uma vez.
   const extraNames = new Set([...arrayAliases(snapshot).values()].flatMap((names) => names.slice(1)));

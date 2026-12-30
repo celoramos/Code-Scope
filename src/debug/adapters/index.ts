@@ -1,5 +1,5 @@
-import { enclosingFunction } from '../../model/enclosing';
-import type { Snapshot } from '../../model/snapshot';
+import { classText, enclosingFunction } from '../../model/enclosing';
+import type { ArrayVar, Snapshot } from '../../model/snapshot';
 import type { LanguageAdapter } from './adapter';
 import { cAdapter } from './c';
 import { codeLldbAdapter } from './codelldb';
@@ -42,14 +42,21 @@ export function applyEmptyMaps(snapshot: Snapshot, source: string, adapter: Lang
 /** Marca listas usadas como pilha ou fila e deixa a pilha com o topo no fim. */
 export function applyCollectionRoles(snapshot: Snapshot, source: string, adapter: LanguageAdapter): void {
   if (!adapter.collectionRole) return;
+  const text = adapter.braced?.(source) ?? source;
+  const python = adapter.id === 'python';
+  const settle = (list: Pick<ArrayVar, 'kind' | 'values'>, name: string, near: string | undefined) => {
+    if (list.kind !== 'list') return;
+    const role = (near && adapter.collectionRole?.(near, name)) ?? adapter.collectionRole?.(source, name);
+    if (!role) return;
+    list.kind = role.role;
+    if (role.topFirst) list.values.reverse();
+  };
   // A função parada decide primeiro: duas variáveis com o mesmo nome em funções diferentes não se misturam.
-  const local = enclosingFunction(adapter.braced?.(source) ?? source, snapshot.line, adapter.id === 'python');
-  for (const arr of snapshot.arrays) {
-    if (arr.kind !== 'list') continue;
-    const role = (local && adapter.collectionRole(local, arr.name)) ?? adapter.collectionRole(source, arr.name);
-    if (!role) continue;
-    arr.kind = role.role;
-    if (role.topFirst) arr.values.reverse();
+  const local = enclosingFunction(text, snapshot.line, python);
+  for (const arr of snapshot.arrays) settle(arr, arr.name, local);
+  for (const o of snapshot.heap ?? []) {
+    const own = o.fields.some((f) => f.items?.kind === 'list') ? classText(text, o.type, python) : undefined;
+    for (const f of o.fields) if (f.items) settle(f.items, f.name, own);
   }
 }
 

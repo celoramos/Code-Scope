@@ -53,6 +53,9 @@ export function objectNames(s: Snapshot): (id: string) => string | undefined {
   return (id) => homes.get(id) ?? [...(paths.get(id) ?? [])].sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
 }
 
+/** As posições de array em que o lugar fica: "agenda.contatos[0]" em "agenda.contatos[0].nascimento". */
+export const positions = (place = ''): string[] => [...place.matchAll(/\]/g)].map((end) => place.slice(0, end.index + 1));
+
 /** Quantos campos simples (não referências) os dois objetos têm com o mesmo valor. */
 function sameValues(a: HeapObject, b: HeapObject): { equal: number; total: number } {
   const values = new Map(a.fields.filter((f) => f.ref === undefined).map((f) => [f.name, f.value]));

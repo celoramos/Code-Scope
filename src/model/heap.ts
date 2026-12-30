@@ -1,6 +1,6 @@
 import { fieldText } from './held';
 import { justFreed } from './freed';
-import { objectNames } from './heapIdentity';
+import { objectNames, positions } from './heapIdentity';
 import { MESSAGES, type Language } from './messages';
 import type { HeapObject, Snapshot } from './snapshot';
 import { isThrough, lineRun, toldThrough, viaOf, writtenThrough } from './through';
@@ -269,8 +269,8 @@ export function explainHeap(prev: Snapshot | undefined, next: Snapshot, language
         if (f.ref) announced.add(f.ref);
         continue;
       }
-      // Quem conta o que mudou nas posições de agenda.contatos é diff.
-      if (f.items && was.items) continue;
+      // Quem conta o que mudou dentro de this.itens e de self.contatos é diff.
+      if ((f.items && (was.items || f.at)) || (f.entries && was.entries)) continue;
       if (f.ref) {
         if (f.ref === was.ref) continue;
         if (!before.has(f.ref) && !announced.has(f.ref)) {
@@ -317,15 +317,12 @@ export function heapDelta(prev: Snapshot | undefined, next: Snapshot): HeapDelta
     const old = new Map(p.fields.map((f) => [f.name, f]));
     const changed = o.fields.filter((f) => {
       const was = old.get(f.name);
-      return was ? was.value !== f.value || was.ref !== f.ref || JSON.stringify(was.items) !== JSON.stringify(f.items) : !p.truncated && p.type === o.type;
+      return was ? was.value !== f.value || was.ref !== f.ref || JSON.stringify([was.items, was.entries]) !== JSON.stringify([f.items, f.entries]) : !p.truncated && p.type === o.type;
     });
     if (changed.length > 0) delta.fields[o.id] = changed.map((f) => f.name);
   }
   return delta;
 }
-
-/** As posições de array em que o lugar fica: "agenda.contatos[0]" em "agenda.contatos[0].nascimento". */
-const positions = (place = ''): string[] => [...place.matchAll(/\]/g)].map((end) => place.slice(0, end.index + 1));
 
 /** A variável em que o objeto mora, se é de uma. */
 const holderOf = (s: Snapshot, id: string): string | undefined => s.refs?.find((r) => r.holds && r.ref === id)?.name;
