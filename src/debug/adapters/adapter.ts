@@ -1,6 +1,7 @@
 import type { DapScope, DapStackFrame, DapVariable } from '../dap';
 import type { Session } from '../dapCollector';
-import { IDENT, NAME_START } from '../../model/names';
+import { IDENT, literal, NAME_START } from '../../model/names';
+import type { StackRange } from '../../model/snapshot';
 
 /*
  * Todo debugger do VS Code fala o mesmo protocolo (DAP), mas cada um escreve
@@ -185,6 +186,19 @@ export interface LanguageAdapter {
    */
   returnValue?(v: DapVariable): ReturnedValue | undefined;
 
+  /**
+   * Ponteiro para um número, um texto, uma lista ou um map (*int, *[]int): o tipo do que está lá. O valor não diz o endereço,
+   * e quem diz é addressExpr. undefined para o que não é ponteiro, para nil e para struct.
+   */
+  pointerTo?(v: DapVariable): string | undefined;
+  /** A pergunta que dá o endereço que um ponteiro guarda ("p", "&x"), quando o debugger mostra só o que está lá (Go). */
+  addressExpr?(pointer: string): string;
+  /** O ponteiro para um endereço, escrito como o debugger o aceita em qualquer chamada. type é o tipo do ponteiro. */
+  pointerAt?(type: string, address: string): string;
+  /** Onde a pilha está agora, na linguagem em que ela muda de lugar quando cresce (Go): a pergunta e a leitura da resposta. */
+  movingStack?: { ask: string; read(answer: string): StackRange | undefined };
+  /** O tipo de cada item de um array ou de uma lista ("[]int" → "int"), para procurar neles o lugar de um ponteiro. */
+  itemType?(v: DapVariable): string | undefined;
   /** Único filho de um ponteiro que é o objeto apontado (Go); os campos estão dentro dele. */
   pointee?(fields: DapVariable[]): DapVariable | undefined;
   /** Campos de um objeto, sem o que o debugger acrescenta ("special variables", "[[Prototype]]"). */
@@ -309,8 +323,8 @@ export { IDENT };
 export function declaredClasses(source: string): Set<string> {
   // class (Java, JavaScript, Python, C#, C++), struct (C, C++, C#) e record (C#, Java; no C#, também record struct).
   const declared = [...source.matchAll(new RegExp(`\\b(?:class|struct|record(?:\\s+(?:class|struct)\\b)?)\\s+(${IDENT})`, 'gu'))].map((m) => m[1]);
-  // Em Go o nome vem antes: type No struct.
-  const go = [...source.matchAll(new RegExp(`\\btype\\s+(${IDENT})\\s+struct\\b`, 'gu'))].map((m) => m[1]);
+  // Em Go o nome vem antes: type No struct, type Pilha[T any] struct.
+  const go = [...source.matchAll(new RegExp(`\\btype\\s+(${IDENT})(?:\\[[^\\]]*\\])?\\s+struct\\b`, 'gu'))].map((m) => m[1]);
   // C: o nome que o programa usa é o do typedef ("typedef struct no {...} No, *Lista;" e "typedef struct no No;").
   const typedefBody = [...source.matchAll(new RegExp(`\\btypedef\\s+(?:struct|union)\\s*(?:${IDENT}\\s*)?\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}\\s*(${IDENT})\\s*[,;]`, 'gu'))].map((m) => m[1]);
   const typedefTag = [...source.matchAll(new RegExp(`\\btypedef\\s+(?:struct|union)\\s+${IDENT}\\s+(${IDENT})\\s*[,;]`, 'gu'))].map((m) => m[1]);
@@ -380,7 +394,7 @@ export interface MethodCall {
  * { method: "push", args: "x" }. Base das regras de pilha e fila de cada linguagem.
  */
 export function methodsCalledOn(source: string, name: string): MethodCall[] {
-  const n = name.replace(/\$/g, '\\$');
+  const n = literal(name);
   // Até o primeiro ")": basta para separar pop() de pop(0) e não perde push(s.charAt(i)).
   return [...source.matchAll(new RegExp(`${NAME_START}${n}\\s*\\.\\s*(\\w+)\\s*\\(([^)]*)`, 'gu'))].map((m) => ({
     method: m[1],

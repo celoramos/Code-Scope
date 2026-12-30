@@ -1,4 +1,4 @@
-import { NAME_CHAR, NAME_START } from './names';
+import { literal, NAME_CHAR, NAME_START } from './names';
 import type { ArrayVar, Pointer, Scalar } from './snapshot';
 import { isThrough } from './through';
 
@@ -31,7 +31,7 @@ export interface MatrixAxes {
  * de variáveis inteiras que caibam na matriz desenhada.
  */
 export function matrixAxesFor(matrix: ArrayVar, pointers: Pointer[], codes: (string | undefined)[]): MatrixAxes {
-  const name = matrix.name.replace(/[$]/g, '\\$&');
+  const name = literal(matrix.name);
   const both = new RegExp(`${NAME_START}${name}\\s*\\[\\s*(${NAME_CHAR}+)\\s*\\]\\s*\\[\\s*(${NAME_CHAR}+)\\s*\\]`, 'u');
   const rowOnly = new RegExp(`${NAME_START}${name}\\s*\\[\\s*(${NAME_CHAR}+)\\s*\\]`, 'u');
   const value = new Map(pointers.map((p) => [p.name, p.value]));

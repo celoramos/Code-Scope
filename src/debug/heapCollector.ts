@@ -47,8 +47,10 @@ export interface HeapOptions {
    * que muda. home: o endereço do campo; sem ele, quem pergunta só quer o texto. Sem isto, o campo mostra […] ou {…}.
    */
   contents?: (v: DapVariable, shape: Collection, home?: () => Promise<string | undefined>) => Promise<Pick<ObjectField, 'value' | 'items' | 'entries'> | undefined>;
-  /** O array a que um campo leva por um ponteiro do C: int *itens. undefined quando não se sabe quantos itens há. */
+  /** O array a que um campo leva por um ponteiro do C (int *itens), ou só o lugar, no Go (&n). undefined quando não se sabe quantos itens há. */
   pointed?: (v: DapVariable) => Promise<Pick<ObjectField, 'value' | 'items' | 'at'> | undefined>;
+  /** O ponteiro com o endereço de agora: no Go, o que mora na pilha muda de lugar quando ela cresce. */
+  current?: (v: DapVariable) => Promise<DapVariable>;
   /** Texto que o debugger não mostra e uma expressão lê: a std::string num gdb sem os pretty-printers. */
   indirectText?: (v: DapVariable) => Promise<string | undefined>;
   /** O endereço da variável: o struct que mora nela é o mesmo objeto para onde um ponteiro aponta. */
@@ -236,7 +238,7 @@ class HeapContext {
     read ??= await this.open(v);
     this.bases.set(id, read.bases);
     for (const c of read.fields) {
-      const field = await this.field(c, obj);
+      const field = await this.field((await this.opts.current?.(c)) ?? c, obj);
       if (field) obj.fields.push(field);
     }
     return id;
@@ -274,8 +276,6 @@ class HeapContext {
   /** Os campos do objeto, com os que vêm das classes de cima ao lado dos dele, como no código. */
   async open(v: DapVariable): Promise<{ fields: DapVariable[]; bases: ReadonlySet<string> }> {
     const bases = new Set<string>();
-    const all = await variables(this.session, v.variablesReference);
-    const inner = this.adapter.pointee?.(all);
     const own = async (list: DapVariable[]): Promise<DapVariable[]> => {
       const fields: DapVariable[] = [];
       for (const c of this.adapter.objectFields?.(list) ?? list) {
@@ -285,7 +285,7 @@ class HeapContext {
       }
       return fields;
     };
-    return { fields: await own(inner ? await variables(this.session, inner.variablesReference) : all), bases };
+    return { fields: await own(await fieldsOf(this.adapter, v, (x) => variables(this.session, x.variablesReference))), bases };
   }
 
   /** O endereço de um campo do struct of. */
@@ -383,6 +383,17 @@ class HeapContext {
 
   /** Texto do valor de cada objeto sem identidade, para ordenar as perguntas. */
   private readonly texts = new Map<string, string>();
+}
+
+/** Os campos do objeto. Um ponteiro os guarda um nível abaixo; um ponteiro dentro de uma interface, dois. */
+export async function fieldsOf(adapter: LanguageAdapter, v: DapVariable, open: (v: DapVariable) => Promise<DapVariable[]>): Promise<DapVariable[]> {
+  let fields = await open(v);
+  for (let level = 0; level < 2; level++) {
+    const inner = adapter.pointee?.(fields);
+    if (!inner) break;
+    fields = await open(inner);
+  }
+  return fields;
 }
 
 function exprOf(v: DapVariable): string {

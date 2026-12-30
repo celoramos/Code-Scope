@@ -11,6 +11,7 @@
 - Quando falta instalar a linguagem ou a parte dela que para o programa em cada linha (o Xdebug do PHP, a gem `debug` do Ruby, as ferramentas de C que o Rust usa), o painel diz o que é e onde baixar.
 - **Ponteiros em C e C++:** o painel diz para onde cada ponteiro aponta (`&x`, `&v[2]`, `&p->topo`) e o valor que está lá. Quando a linha escreve por ele, a frase conta qual variável mudou e por quê: "x mudou de 3 para 10, porque *p é x". Dentro de `troca(int *a, int *b)`, a troca aparece na linha em que acontece; antes, essas linhas ficavam com "Nada mudou neste passo". A referência do C++ (`int &r`) aparece como outro nome da mesma variável.
 - **Memória dinâmica em C e C++:** o vetor, a matriz (`int **m`) e a lista de nomes (`char **nomes`) que vêm de `malloc`, `calloc`, `realloc` e `new[]` aparecem item por item, também dentro de um `struct` (`int *itens`) e quando é outra função que pede a memória. Depois do `free` ou do `delete`, o painel avisa que a memória foi liberada: o ponteiro ainda guarda o endereço, mas o que estava lá não vale mais.
+- **Go, do erro ao ponteiro:** o `err` aparece com a mensagem (`error: strconv.Atoi: parsing "12x": invalid syntax`), e o painel também mostra o valor dentro de um `any` ou de uma interface, os tipos com nome (`Segunda (1)`, `36.5`), a data, a duração (`1.5s`) e o que espera num canal (`["a", "b"]`). O ponteiro diz para onde aponta: "p mudou de nil para &n" e, depois, "n mudou de 12 para 40, porque *p é n". Antes, quase tudo isso ficava em "Nada mudou neste passo".
 - **O que mora dentro de um objeto:** a lista, o array, a matriz, o conjunto, o dicionário, a pilha e a fila de um campo (`this.itens`, `self.notas`) são contados item por item, como os das variáveis, em toda linguagem: "6 foi empilhado no topo de this.pilha", "4 já estava em this.vistos, então nada mudou".
 
 ### Corrigido
@@ -42,6 +43,8 @@
 - C# e Rust: o aviso de que o painel ainda não sabe desenhar uma variável se repetia a cada volta de uma função, às vezes duas vezes no mesmo passo. Agora ele sai uma vez.
 - "A chamada já tinha voltado, e o resto da linha…" aparecia em linhas que não tinham chamado ninguém. Agora essas linhas são contadas como as outras.
 - Go: passar do fim do `main` não mostra mais o código do próprio Go.
+- Go: depois de um `fmt.Println`, o painel podia dizer "Um objeto Pessoa novo foi criado, e q aponta para ele", sem objeto novo nenhum. Era a pilha do Go que tinha crescido e mudado de lugar na memória. Agora o ponteiro continua no mesmo objeto.
+- Go: do campo que recebia um ponteiro, um `any` ou um `error`, o painel dizia "O campo conta.erro foi apagado" ou "agora não aponta para nada". Agora diz o que ele recebeu.
 - C, C++ e Go: a tela do programa, no painel, mostrava linhas do próprio debugger ("Thread 1 hit Breakpoint 1, main () at soma.c:5", "DAP server listening at: …") como se o programa as tivesse escrito.
 - F10 logo na primeira parada, com o painel ainda abrindo: aparecia que um passo tinha ficado de fora, sem ter ficado.
 - Apertando F10 depressa, o painel não pede mais ao debugger as variáveis dos passos que já passaram.

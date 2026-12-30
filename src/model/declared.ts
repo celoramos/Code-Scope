@@ -152,6 +152,9 @@ export function definedFunctions(source: string, python: boolean): Set<string> {
   return new Set([
     ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(?:function\\s*\\*?|class)\\s+(${IDENT})`, 'gu')),
     ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(${IDENT})\\s*(?::[^=;\\n]+)?=\\s*(?:async\\s*)?(?:function\\b|class\\b|(?:\\((?:[^()]|\\([^()]*\\))*\\)|${IDENT})\\s*(?::[^=;\\n]+)?=>|->|(?:lambda|proc|Proc\\.new)\\b|(?:move\\s+)?\\|)`, 'gu')),
+    // Go: dobro := func(n int) int { ... }
+    ...all(new RegExp(`(?<![\\p{L}\\p{N}_$.])(${IDENT})\\s*:=\\s*func\\b`, 'gu')),
+    ...all(new RegExp(`\\bvar\\s+(${IDENT})[^=\\n]*=\\s*func\\b`, 'gu')),
     ...all(/(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?(?:require|import)\s*\(/g).flatMap(LISTED),
     ...all(/\bimport\s*(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\b/g).flatMap(LISTED),
   ]);

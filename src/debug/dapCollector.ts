@@ -1,8 +1,9 @@
 import type { DapScope, DapStackFrame, DapVariable } from './dap';
+import { addressBook } from './addressBook';
 import type { ArrayVar, CallFrame, CellField, CallKind, CallsBelow, HeapObject, MapVar, ObjectField, Pointer, Scalar, Snapshot } from '../model/snapshot';
 import { alignHeap } from '../model/heapIdentity';
 import { boxedField, isRangeGroup, type IndirectSequence, type LanguageAdapter, type VariableShape } from './adapters/adapter';
-import { HeapCollector, linkSameArrays } from './heapCollector';
+import { fieldsOf, HeapCollector, linkSameArrays } from './heapCollector';
 import { nodeValue } from '../model/heap';
 import { isParameter, mayChange, parameterOrder, pauseIn, type FunctionPlace, type Pauses } from '../model/functionAt';
 import { heldBefore, pausedBefore, stackSize } from '../model/calls';
@@ -228,6 +229,8 @@ export async function collectSnapshot(
       return { value, ...(whole ? { items: itemsOf(array) } : {}) };
     },
     pointed: async (v) => {
+      const place = await addressed?.placeOf(v);
+      if (place) return { value: place.label };
       const address = addressIn(v);
       const path = parsePath(v.evaluateName ?? '');
       const length = address && room > 0 ? await lengthOf?.({ ...v, name: path ? textOf(path) : '' }) : undefined;
@@ -237,6 +240,7 @@ export async function collectSnapshot(
       room -= array.rows ? array.rows.reduce((n, r) => n + r.values.length, 0) : array.values.length;
       return array.length > 0 ? { value: array.rows ? '[…]' : shortItems(array, array.fields ? MAX_NESTED_ITEMS : MAX_CALL_ITEMS), items: itemsOf(array), at: address } : undefined;
     },
+    current: async (v) => (addressed ? addressed.current(v) : v),
     indirectText: (v) => indirectText(session, adapter, v, frame.id),
     addressOf: async (v) => finder?.addressOf(v),
     fieldAddress: async (type, address, field) => finder?.fieldAddress(type, address, field),
@@ -310,6 +314,20 @@ export async function collectSnapshot(
         })
       : undefined;
   const locate = finder?.locate;
+  const addressed =
+    user[0] === frame
+      ? await addressBook({
+          session,
+          adapter,
+          frames: near,
+          nameOf,
+          localsOf: filledOf,
+          open: (v) => variables(session, v.variablesReference).catch(() => []),
+          isStruct,
+          globals: outer?.declared ?? [],
+          stacks: opts.previous?.stacks,
+        })
+      : undefined;
   const addressIn = (v: DapVariable | undefined) => {
     const to = v && adapter.pointsTo?.(v);
     return to && hexAddress(to.address);
@@ -382,6 +400,13 @@ export async function collectSnapshot(
   };
   /** O que um ponteiro mostra: o lugar para onde aponta e, com o nome *p, o que está lá. undefined para o que já se mostra de outro jeito. */
   const follow = async (v: DapVariable): Promise<{ value: string; at?: string; inside?: DapVariable } | undefined> => {
+    const address = await addressed?.placeOf(v);
+    if (address) {
+      const [there] = await variables(session, v.variablesReference);
+      // A lista da própria função já está no painel, com o nome dela: a outra seria a mesma, duas vezes.
+      const twice = address.own && there && ['sequence', 'empty-list', 'map'].includes(adapter.shape(there).kind);
+      return { value: address.label, at: address.at, inside: there && !twice ? { ...there, name: `*${v.name}` } : undefined };
+    }
     const to = adapter.pointsTo?.(v);
     if (!to || !locate) return undefined;
     const at = await locate(v);
@@ -410,6 +435,7 @@ export async function collectSnapshot(
     if (at) places.set(v.name, at.label.slice(1));
     return undefined;
   };
+  if (addressed) for (const [i, v] of locals.entries()) locals[i] = await addressed.current(v);
   for (const local of locals) {
     // Queue do Python: o que interessa é a lista que ela guarda.
     const held = adapter.heldList?.(local);
@@ -471,14 +497,16 @@ export async function collectSnapshot(
         continue;
       }
     }
+    // Os itens do que está em *v se escrevem (*v)[0].
+    const name = isThrough(v.name) ? `(${v.name})` : v.name;
     switch (shape.kind) {
       case 'empty-list':
         // Lista recém-criada: aparece vazia, para o aluno ver ela nascer antes do primeiro add.
-        if (arrays.length < limits.maxArrays) arrays.push({ name: v.name, values: [], length: 0, kind: held?.role ?? shape.collection ?? 'list' });
+        if (arrays.length < limits.maxArrays) arrays.push({ name, values: [], length: 0, kind: held?.role ?? shape.collection ?? 'list' });
         break;
       case 'sequence': {
         if (arrays.length >= limits.maxArrays) break;
-        const { array, children } = await readSequence(session, adapter, v, v.name, shape, limits.maxElements, 2, heapReader, frame.id);
+        const { array, children } = await readSequence(session, adapter, v, name, shape, limits.maxElements, 2, heapReader, frame.id);
         // Matriz de três dimensões: cada camada é uma matriz, com desenho próprio.
         const layers = array.rows?.filter((r) => r.rows) ?? [];
         if (layers.length > 0) {
@@ -499,7 +527,7 @@ export async function collectSnapshot(
       }
       case 'map': {
         const { entries, size } = await readMap(session, adapter, v, limits.maxElements);
-        maps.push({ name: v.name, entries, length: size ?? Math.max(shape.length ?? 0, entries.length), ...(shape.id ? { id: shape.id } : {}) });
+        maps.push({ name, entries, length: size ?? Math.max(shape.length ?? 0, entries.length), ...(shape.id ? { id: shape.id } : {}) });
         break;
       }
       case 'integer':
@@ -537,6 +565,8 @@ export async function collectSnapshot(
   if (returned) snapshot.returned = returned;
   if (maps.length > 0) snapshot.maps = maps;
   if (unread.length > 0) snapshot.unread = unread;
+  const stacks = addressed?.stacks ?? opts.previous?.stacks ?? [];
+  if (stacks.length > 0) snapshot.stacks = stacks;
   if (freed.size > 0) snapshot.freed = [...freed];
   const kept = blocksToKeep(blocks.sizes);
   if (kept) snapshot.blocks = kept;
@@ -981,7 +1011,7 @@ async function summarizeCall(session: Session, adapter: LanguageAdapter, v: DapV
   const shape = adapter.shape(v);
   if (adapter.pointsTo && shape.kind === 'null') return [{ name: v.name, value: nullWord(f.source?.path ?? '') }];
   // O endereço que um ponteiro guarda não diz nada: o que está lá aparece em quem é dono do lugar.
-  if (shape.kind === 'scalar' && /^0x/.test(shape.value) && adapter.pointsTo?.(v)) return [];
+  if (shape.kind === 'scalar' && ((/^0x/.test(shape.value) && adapter.pointsTo?.(v)) || adapter.pointerTo?.(v))) return [];
   // Objeto de uma classe do aluno: o tipo e os primeiros campos. Na recursão sobre uma árvore,
   // cada chamada guarda um nó diferente. O this e o self já aparecem como dono da chamada.
   if (shape.kind === 'object' && !isSelf(v.name) && (!userTypes || userTypes.has(shape.type))) {
@@ -1074,10 +1104,8 @@ async function returnedText(session: Session, adapter: LanguageAdapter, v: DapVa
 
 /** "No {valor: 5, esq: No, dir: null}": o tipo e os primeiros campos, cada um em texto curto. */
 async function objectText(session: Session, adapter: LanguageAdapter, v: DapVariable, type: string): Promise<string> {
-  let fields = await variables(session, v.variablesReference);
-  const inner = adapter.pointee?.(fields);
-  if (inner) fields = await variables(session, inner.variablesReference);
-  fields = adapter.objectFields?.(fields) ?? fields;
+  const all = await fieldsOf(adapter, v, (x) => variables(session, x.variablesReference));
+  const fields = adapter.objectFields?.(all) ?? all;
   const shown = fields.slice(0, MAX_CELL_FIELDS).map((f) => `${f.name}: ${shortValue(adapter, f)}`);
   return `${type} {${shown.join(', ')}${fields.length > MAX_CELL_FIELDS ? ', …' : ''}}`;
 }

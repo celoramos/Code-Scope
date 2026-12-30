@@ -122,6 +122,12 @@ export interface Scalar {
   at?: string;
 }
 
+/** Onde fica a pilha de uma goroutine: o primeiro endereço e o primeiro depois dela, em decimal. */
+export interface StackRange {
+  lo: string;
+  hi: string;
+}
+
 export interface Snapshot {
   /** Linha onde o programa parou: a próxima a ser executada. */
   line: number;
@@ -152,13 +158,15 @@ export interface Snapshot {
   missing?: string[];
   /** C e C++: endereços da memória que o programa já devolveu (free, delete). Um ponteiro ainda pode guardar um deles. */
   freed?: string[];
-  /** C e C++: quantos itens cabem na memória que o programa pediu (malloc, new[]), pelo endereço. */
   /**
    * Quem ainda guarda um endereço que foi liberado e que o programa já deu a outra variável: depois de free(v), o malloc de w
    * pode devolver o mesmo lugar, e v continua sem valer. A chave é o nome da variável ou "id do objeto.campo".
    */
   stale?: Record<string, string>;
+  /** C e C++: quantos itens cabem na memória que o programa pediu (malloc, new[]), pelo endereço. */
   blocks?: Record<string, number>;
+  /** Go: os lugares por onde a pilha desta goroutine passou, o de agora por último. */
+  stacks?: readonly StackRange[];
   /** Objetos das classes do aluno que as variáveis alcançam. */
   heap?: HeapObject[];
   /** Variáveis locais que apontam para objetos. */
