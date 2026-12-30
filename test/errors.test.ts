@@ -50,6 +50,12 @@ describe('erros', () => {
     assert.equal(classifyError({ type: 'TypeError', message: 'soma() takes 2 positional arguments but 3 were given' }), 'arguments');
     assert.equal(classifyError({ type: 'ArgumentError', message: 'wrong number of arguments (given 1, expected 2)' }), 'arguments');
     assert.equal(classifyError({ type: 'ArgumentCountError', message: 'Too few arguments to function soma(), 1 passed and exactly 2 expected' }), 'arguments');
+    assert.equal(classifyError({ type: 'TypeError', message: 'ola() takes from 1 to 2 positional arguments but 3 were given' }), 'arguments');
+    assert.equal(classifyError({ type: 'TypeError', message: "so() missing 1 required keyword-only argument: 'b'" }), 'arguments');
+    assert.equal(classifyError({ type: 'TypeError', message: 'Cachorro() takes no arguments' }), 'arguments');
+    assert.equal(classifyError({ type: 'TypeError', message: 'list.append() takes exactly one argument (2 given)' }), 'arguments');
+    assert.equal(classifyError({ type: 'TypeError', message: 'input expected at most 1 argument, got 2' }), 'arguments');
+    assert.equal(classifyError({ type: 'TypeError', message: "'int' object is not callable" }), 'type');
     assert.equal(classifyError({ type: 'Weird', message: '' }), 'other');
   });
 
