@@ -4,6 +4,7 @@ import { onDisk } from '../../core/programPhase';
 import { cConstants } from '../../model/constants';
 import { className } from '../../model/cTypes';
 import { cGlobals } from '../../model/outer';
+import { textFrom, textIn } from './cText';
 
 /*
  * C e C++ pela extensão C/C++ (ms-vscode.cpptools): cppdbg com gdb ou lldb,
@@ -55,8 +56,6 @@ const POINTER = /^(.*?)\s*\*(?:\s*const)?$/s;
 const BASE = / \(base\)$/;
 /** Quantos itens o valor diz ter: "of length 3", "with 2 elements", "{ size=3 }". */
 const COUNT = /(?:of length |with |size=)(\d+)/;
-/** Até o primeiro \0: "\000" no gdb, "\0" no lldb. "\033" é outro caractere, e "\\0" é uma barra seguida de zero. */
-const TEXT_UNTIL_NUL = /^(?:[^\\]|\\(?!0(?:00|(?![0-7])))[\s\S])*/;
 /** int (*op)(int), void (Pilha::*metodo)(int): a variável guarda uma função. */
 const FUNCTION_POINTER = /\((?:[\p{L}\p{N}_]+::)*\*(?:\s*const)?\)\s*\(/u;
 /** O nome da função, no fim do endereço: "0x7ff6297b1654 <dobro>" no C e "<dobro(int)>" no C++. */
@@ -71,8 +70,10 @@ export function formatValue(v: DapVariable): string {
     if (BYTE.test(plainType(v.type ?? ''))) return number;
     return Number(number) === 0 ? "'\\0'" : NO_LETTER.test(letter) ? number : `'${letter}'`;
   }
-  const str = /^0x[0-9a-f]+ (".*")$/i.exec(v.value);
-  return str ? str[1] : v.value;
+  // O nome no meio é o da global para onde ele aponta: '0x404010 <nome> "ana"'.
+  const text = textIn(v.value.replace(/^0x[0-9a-f]+ (?:<.*?> )?(?=["'])/i, ''));
+  // Um char * que não aponta para nada: '0xbaadf00d <error: Cannot access memory at address 0xbaadf00d>'.
+  return text ?? v.value.replace(/^(0x[0-9a-f]+)\s+<error:.*$/is, '$1');
 }
 
 /**
@@ -149,7 +150,7 @@ export const cAdapter: LanguageAdapter = {
     // int &a: o valor é o da variável de fora, e se mostra como qualquer outro.
     const type = (v.type ?? '').trim().replace(/\s*&$/, '');
     // Com os pretty-printers, o texto já vem entre aspas; sem eles, indirectText lê.
-    if (STRING.test(type)) return v.value.startsWith('"') ? { kind: 'scalar', value: v.value } : { kind: 'skip' };
+    if (STRING.test(type)) return /^["']/.test(v.value) ? { kind: 'scalar', value: formatValue(v) } : { kind: 'skip' };
     if (VECTOR.test(type)) {
       const count = COUNT.exec(v.value);
       if (count?.[1] === '0') return { kind: 'empty-list' };
@@ -271,21 +272,13 @@ export const cAdapter: LanguageAdapter = {
   // char nome[20] num campo: o gdb manda '"ana", '\000' <repeats 16 times>'; vale o texto até o primeiro \0.
   fieldText(v) {
     if (!CHAR_ARRAY.test((v.type ?? '').trim())) return undefined;
-    const m = /^"((?:[^"\\]|\\.)*)"/.exec(v.value);
-    return m ? `"${TEXT_UNTIL_NUL.exec(m[1])?.[0] ?? ''}"` : undefined;
+    return textIn(v.value, true);
   },
   // O gdb real (CI, Windows e Linux) e o lldb do macOS mandam o campo só pelo tamanho ("[10]"): o texto sai dos
   // itens, "97 'a'", até o '\000' de um ou o '\0' do outro.
   fieldTextFromItems(v, items) {
     if (!CHAR_ARRAY.test((v.type ?? '').trim())) return undefined;
-    let text = '';
-    for (const item of items) {
-      const m = /^-?\d+ '(.*)'$/.exec(item.value);
-      if (!m) return undefined;
-      if (m[1] === '\\000' || m[1] === '\\0') break;
-      text += m[1];
-    }
-    return `"${text}"`;
+    return textFrom(items.map((item) => item.value));
   },
   // std::string sem pretty-printers: "{...}" no valor, e o texto no ponteiro _M_p ('0x5ffb10 "abc"').
   indirectText(v) {

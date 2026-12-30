@@ -129,10 +129,12 @@ function sameVariable(changes: Change[], prev: Snapshot, next: Snapshot): Change
     const born = variable ? c.from === undefined : c.kind === 'array-added' || c.kind === 'map-added';
     if (!born) return [c];
     if (prev.missing?.includes(name)) return [];
-    const from = variable ? held(prev, name) : undefined;
-    if (from === undefined || !variable) return [c];
-    const unlinked = NULLS.has(String(c.to)) && (prev.refs?.some((r) => r.name === name && r.ref !== null) || prev.unread?.some((v) => v.name === name && v.quiet));
-    return [{ kind: 'scalar', name, from, to: String(c.to), ...(unlinked ? { unlinked: true as const } : {}) }];
+    const text = c.kind === 'array-added' && c.structure === 'text' ? held(next, name) : undefined;
+    const [from, to] = [held(prev, name), variable ? String(c.to) : text];
+    // O texto que passou a ser lido letra por letra é o mesmo texto; já uma lista no lugar de um número é outra coisa.
+    if (from === undefined || to === undefined || (text !== undefined && !from.startsWith('"'))) return [c];
+    const unlinked = NULLS.has(to) && (prev.refs?.some((r) => r.name === name && r.ref !== null) || prev.unread?.some((v) => v.name === name && v.quiet));
+    return [{ kind: 'scalar', name, from, to, ...(unlinked ? { unlinked: true as const } : {}) }];
   });
 }
 

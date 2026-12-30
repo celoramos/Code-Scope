@@ -21,7 +21,8 @@ export function readsLetters(source: string, name: string): boolean {
 /** Letras de um texto como o debugger mostra ("'radar'", "\"radar\""), já entre aspas simples. */
 export function letters(value: string): string[] | undefined {
   const m = /^(["'`])([\s\S]*)\1$/.exec(value);
-  if (!m) return undefined;
+  // "oi…": só o começo do texto se conhece, e uma caixa por letra diria que ele acaba ali.
+  if (!m || m[2].endsWith('…')) return undefined;
   const text = m[2].replace(/\\(["'\\])/g, '$1');
   return [...text].map((ch) => `'${ch}'`);
 }
