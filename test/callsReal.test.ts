@@ -404,6 +404,22 @@ describe('o que a função devolveu', () => {
     assert.deepEqual(await phrases('/a.py', code('return None'), [inside, back]), ['acha terminou e devolveu None. Quem chamou continua de onde parou.']);
   });
 
+  it('no Java do Windows e do macOS o valor vem como "⎯►soma()": é o que a função devolveu, e não uma variável', async () => {
+    const java = 'class Volta {\n    static int soma(int a, int b) {\n        return a + b;\n    }\n    static void mostra(int n) {\n        int z = n;\n    }\n    public static void main(String[] args) {\n        int x = soma(1, 2);\n        lista.removeIf(n -> n > 2);\n        mostra(x);\n        int y = x;\n    }\n}\n';
+    const main = (line: number, ...vars: Var[]): FrameNow => ({ name: 'Volta.main(String[])', line, vars });
+    const gave = (name: string, value: string, type = 'int'): Var => ({ name: `${name}()`, value, type });
+    const inSoma: Stop = { frames: [{ name: 'Volta.soma(int,int)', line: 3, vars: [num('a', 1), num('b', 2)] }, main(9)] };
+    for (const arrow of ['⎯►', '->']) {
+      const back: Stop = { frames: [main(9, gave(`${arrow}soma`, '3'))] };
+      assert.deepEqual(await phrases('/Volta.java', java, [inSoma, back]), ['soma terminou e devolveu 3. A chamada de main continua de onde parou.']);
+      assert.deepEqual(await phrases('/Volta.java', java, [inSoma, back, { frames: [main(10, num('x', 3))] }]), ['x foi criada valendo 3.']);
+      // O que a biblioteca chamou por dentro, e o void, não interessam.
+      assert.deepEqual(await phrases('/Volta.java', java, [{ frames: [main(10, num('x', 3))] }, { frames: [main(11, gave(`${arrow}test`, 'true', 'boolean'), num('x', 3))] }]), ['lista.removeIf(...) rodou inteira, e nenhuma variável do painel mudou.']);
+      const inMostra: Stop = { frames: [{ name: 'Volta.mostra(int)', line: 7, vars: [num('n', 3)] }, main(11, num('x', 3))] };
+      assert.deepEqual(await phrases('/Volta.java', java, [inMostra, { frames: [main(11, gave(`${arrow}mostra`, 'void', 'void'), num('x', 3))] }]), ['mostra terminou. A chamada de main continua de onde parou.']);
+    }
+  });
+
   it('função devolvida aparece sem o endereço de memória, e função interna da biblioteca não é contada', async () => {
     const code = 'def contador():\n    return mais\n\nc = contador()\n';
     const back = (name: string): Stop => ({ frames: [{ name: '<module>', line: 4, vars: [{ name: `(return) ${name}`, value: '<function contador.<locals>.mais at 0x000001BB9588B240>', type: 'function' }] }] });

@@ -44,6 +44,7 @@
 - Apertando F10 depressa, o painel não pede mais ao debugger as variáveis dos passos que já passaram.
 - Quando o debugger demora mais de dez segundos para responder, o painel avisa. Antes, ficava parado sem dizer nada.
 - Sessão salva com um passo estragado: o painel mostra a linha dele e avisa. Antes, ficava no passo de antes, sem explicar.
+- Java no Windows e no macOS: depois do **Entrar na função**, o que ela devolveu aparecia como uma variável chamada `⎯►fat()`, que "saía de escopo" no passo seguinte. Agora a frase é "fat terminou e devolveu 6".
 - Java: a linha que criava ou mudava um `Integer`, `Double`, `Character` ou `Boolean` ficava com "Nada mudou neste passo". A entrada de um `Map`, o `Random` e o `BufferedReader` não apareciam, e o `Scanner` vinha com o texto interno inteiro ("java.util.Scanner[delimiters=…"). Agora aparecem, no IntelliJ também.
 - Variável que passa por `null` (`None`, `nil`, `nullptr`) ou que troca de tipo: no meio da função, o painel dizia que ela tinha saído de escopo ou que tinha sido criada de novo, e do campo que recebia um texto dizia "agora não aponta para nada". Agora diz o que havia ali e o que passou a haver: "inicio.dono mudou de null para "Ana"".
 - Condição com um campo ou uma posição no caminho (`alunos[i].nota > maior`): o painel mostra o valor que está no fim dele, `9.0 > 7.5`. Antes, aparecia `Aluno (Bia).nota > 7.5`.

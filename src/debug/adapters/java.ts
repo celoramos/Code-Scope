@@ -436,10 +436,10 @@ export const javaAdapter: LanguageAdapter = {
     return expr ? `${expr}.toString()` : undefined;
   },
 
-  // O java-debug guarda o valor devolvido como "->fatorial()" nas locais de quem chamou, logo depois
-  // do retorno. Sem isto, o painel desenhava "->fatorial()" como uma variável do aluno.
+  // O java-debug guarda o valor devolvido como "->fatorial()" (no Linux) ou "⎯►fatorial()" nas locais de quem
+  // chamou, logo depois do retorno. Sem isto, o painel desenhava "⎯►fatorial()" como uma variável do aluno.
   returnValue: (v) => {
-    const m = /^->([\p{L}\p{N}_$]+)\(\)$/u.exec(v.name);
+    const m = /^(?:->|⎯►)([\p{L}\p{N}_$]+)\(\)$/u.exec(v.name);
     return m ? { function: m[1], value: formatElement(v) } : undefined;
   },
 

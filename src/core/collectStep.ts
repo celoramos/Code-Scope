@@ -314,7 +314,9 @@ async function readStep(session: Session, threadId: number | undefined, opts: St
   // O debugpy também conta o que a biblioteca chamou por dentro (o decorating_function do lru_cache): só
   // interessa a função que o código do aluno escreve, na linha que rodou ou num def.
   const gave = snap.returned?.function;
-  if (gave && source && !usesName(opts.previous?.code ?? '', gave) && !new RegExp(`^\\s*(?:async\\s+)?(?:def|class)\\s+${gave}${NAME_END}`, 'mu').test(source.text)) delete snap.returned;
+  // No Java, vale também o que acabou de sair da pilha.
+  const ended = collected.adapter.id === 'java' && opts.previous?.calls?.at(-1)?.name === gave;
+  if (gave && source && !ended && !usesName(opts.previous?.code ?? '', gave) && !new RegExp(`^\\s*(?:async\\s+)?(?:def|class)\\s+${gave}${NAME_END}`, 'mu').test(source.text)) delete snap.returned;
   // A linha parada testa uma condição? Cada parte vira verdadeiro ou falso antes de rodar. Parado no corpo,
   // na mesma linha, a condição já foi testada: perguntar de novo diria "vai entrar no if" a quem já entrou.
   // Com for (...) for (...) na mesma linha, vale o laço em que o programa está.
