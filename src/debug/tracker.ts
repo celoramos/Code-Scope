@@ -105,6 +105,11 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
   let ended = false;
   /** Parado numa linha, esperando a pessoa. */
   let paused = false;
+  /**
+   * O que chega como saída do programa é conversa do debugger. O Delve avisa que está compilando antes de o programa
+   * começar; e, com o programa em C num terminal, só o gdb escreve aqui ("Thread 1 hit Breakpoint 1, main () at soma.c:5").
+   */
+  let chatter = session.type === 'go';
   const nudge = session.type === 'lua' ? nudger(session) : undefined;
 
   const stopped = ({ threadId, reason, text, description, hitBreakpointIds }: NonNullable<DapMessage['body']>) => {
@@ -124,13 +129,17 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
       if (m.type === 'request' && m.command) {
         nudge?.asked(m);
         if (MOVES.has(m.command)) paused = false;
+        if (session.type === 'go' && m.command === 'configurationDone') chatter = false;
         // Quem para o programa manda terminate. Este disconnect é do VS Code, que viu o debugger do Lua fechar (onExit).
         if (session.type !== 'lua' || m.command !== 'disconnect' || paused) listener.request(m.command, session);
       }
       // O debugger do Lua trata o pedido do quadro do topo como começo de parada (worker.lua, CMD.stackTrace).
       if (session.type === 'lua' && m.command === 'stackTrace' && !m.arguments?.startFrame && m.arguments?.levels === 1) listener.renewed();
       // Quem abre o terminal é o editor, a pedido do debugger: esta é a resposta dele.
-      if (m.type === 'response' && m.command === 'runInTerminal') listener.terminal(m.body?.shellProcessId);
+      if (m.type === 'response' && m.command === 'runInTerminal') {
+        chatter ||= session.type === 'cppdbg';
+        listener.terminal(m.body?.shellProcessId);
+      }
     },
     onDidSendMessage(m: DapMessage) {
       if (m.type === 'response') nudge?.answered(m);
@@ -143,7 +152,7 @@ export function debugTracker(session: vscode.DebugSession, listener: DebugListen
         return;
       }
       if (m.event === 'output') {
-        if (!repeatsOutput(session)) listener.output(m.body?.category, m.body?.output);
+        if (!repeatsOutput(session) && !(chatter && m.body?.category === 'stdout')) listener.output(m.body?.category, m.body?.output);
         if (session.type === 'rdbg') rubyFailed = RUBY_FAILED.exec(m.body?.output ?? '')?.[1] ?? rubyFailed;
       }
       listener.event(m.event, m.body?.exitCode, session);

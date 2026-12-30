@@ -206,5 +206,6 @@ describe('Novidades Go real', () => {
     assert.deepEqual(end?.maps?.[0].entries.find((e) => e.key === '"sol"')?.value, '2');
     assert.ok(end && heapView(end).lists.length > 0, `heap: ${JSON.stringify(end?.heap)}`);
     assert.ok(snaps.some((s) => s.condition?.parts.some((p) => p.value === true)), 'nenhuma condição avaliada');
+    assert.doesNotMatch(snaps.map((s) => s.printed ?? '').join(''), /DAP server|Building/, 'conversa do Delve na tela do programa');
   });
 });

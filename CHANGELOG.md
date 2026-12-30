@@ -42,6 +42,7 @@
 - C# e Rust: o aviso de que o painel ainda não sabe desenhar uma variável se repetia a cada volta de uma função, às vezes duas vezes no mesmo passo. Agora ele sai uma vez.
 - "A chamada já tinha voltado, e o resto da linha…" aparecia em linhas que não tinham chamado ninguém. Agora essas linhas são contadas como as outras.
 - Go: passar do fim do `main` não mostra mais o código do próprio Go.
+- C, C++ e Go: a tela do programa, no painel, mostrava linhas do próprio debugger ("Thread 1 hit Breakpoint 1, main () at soma.c:5", "DAP server listening at: …") como se o programa as tivesse escrito.
 - F10 logo na primeira parada, com o painel ainda abrindo: aparecia que um passo tinha ficado de fora, sem ter ficado.
 - Apertando F10 depressa, o painel não pede mais ao debugger as variáveis dos passos que já passaram.
 - Quando o debugger demora mais de dez segundos para responder, o painel avisa. Antes, ficava parado sem dizer nada.

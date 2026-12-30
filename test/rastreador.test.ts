@@ -53,6 +53,48 @@ describe('conversa entre o editor e o debugger', () => {
     assert.deepEqual(said('pwa-node', { configuration: { request: 'launch' }, parentSession: opened }), ['saída stdout 6']);
   });
 
+  describe('na tela do programa, só o que ele escreveu', () => {
+    const run = (type: string) => {
+      const { heard, tracker } = listen(type);
+      return {
+        tracker,
+        prints: (output: string, category = 'stdout') => tracker.onDidSendMessage?.({ type: 'event', event: 'output', body: { category, output } }),
+        said: () => heard.filter((h) => h.startsWith('saída')),
+      };
+    };
+    const terminal = { type: 'response', command: 'runInTerminal', body: { shellProcessId: 7 } };
+
+    it('em C, quem tem terminal escreve lá, e o que vem pela sessão é conversa do gdb', () => {
+      const { tracker, prints, said } = run('cppdbg');
+      tracker.onWillReceiveMessage?.(terminal);
+      for (const line of ['=thread-group-added,id="i1"\n', '\n', 'Thread 1 hit Breakpoint 1, main () at troca.c:10\n', '10\t    int x = 3;\n', '[Inferior 1 (process 46564) exited normally]\n']) prints(line);
+      assert.deepEqual(said(), []);
+    });
+
+    it('em C sem terminal, como no macOS, a sessão traz o que o programa escreveu', () => {
+      const { prints, said } = run('cppdbg');
+      prints('5 3\n');
+      assert.deepEqual(said(), ['saída stdout 5 3\n']);
+    });
+
+    it('em Python, o terminal e a sessão recebem a mesma saída', () => {
+      const { tracker, prints, said } = run('debugpy');
+      tracker.onWillReceiveMessage?.(terminal);
+      prints('6\n');
+      assert.deepEqual(said(), ['saída stdout 6\n']);
+    });
+
+    it('em Go, o que vem antes de o programa começar é do Delve', () => {
+      const { tracker, prints, said } = run('go');
+      prints('DAP server listening at: 127.0.0.1:55833\n');
+      prints('Building .\\main.go\n');
+      prints('.\\main.go:5:2: undefined: x\n', 'stderr');
+      tracker.onWillReceiveMessage?.({ type: 'request', command: 'configurationDone' });
+      prints('Building a house\n');
+      assert.deepEqual(said(), ['saída stderr .\\main.go:5:2: undefined: x\n', 'saída stdout Building a house\n']);
+    });
+  });
+
   it('o debugger do Lua às vezes fecha sem avisar que o programa acabou', () => {
     const end = { type: 'event', event: 'terminated', body: { restart: false } };
     const lost = listen('lua');

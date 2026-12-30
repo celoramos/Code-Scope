@@ -54,6 +54,7 @@ describe('C real', function () {
     const snaps = await debugC('bubble_sort', 7, 14);
     assert.deepEqual(snaps[0].arrays.find((a) => a.name === 'numeros')?.values, ['5', '1', '4', '2', '8']);
     assert.ok(allChanges(snaps).some((c) => c.kind === 'swap'), `trocas: ${JSON.stringify(allChanges(snaps))}`);
+    assert.deepEqual(snaps.filter((s) => /Breakpoint|Thread|^\d+\t/m.test(s.printed ?? '')).map((s) => s.printed), [], 'conversa do gdb na tela do programa');
   });
 
   it('ponteiros.c: array recebido por ponteiro, vetor de malloc, globais na função e struct na variável', async () => {
