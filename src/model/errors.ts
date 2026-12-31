@@ -30,6 +30,7 @@ const RULES: [ErrorKind, RegExp][] = [
   ['key', /KeyError|Undefined array key ["']/],
   ['format', /NumberFormat|invalid literal for int|could not convert string|invalid value for (?:Integer|Float)|FormatException|ParseIntError|ParseFloatError/i],
   ['name', /NameError|ReferenceError|is not defined|Undefined variable/i],
+  ['constant', /Assignment to constant variable/],
   ['type', /ClassCast|TypeError|attempt to (?:compare|call|concatenate|perform arithmetic)/],
 ];
 
