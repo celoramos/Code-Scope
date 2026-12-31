@@ -84,6 +84,8 @@ describe('erro de sintaxe: dizer o que falta', () => {
     ['let nome completo = 1;', 1, "Unexpected identifier 'completo'", /não pode ter espaço.*nomeCompleto/i],
     ['let class = 1;', 1, "Unexpected token 'class'", /class já é uma palavra da linguagem/i],
     ['if (true) {\n  let x = 1;\n} else x > 2 {\n}', 3, "Unexpected token '{'", /else if \(/],
+    ['let idade = 20;\nif (idade > 18) {\n  console.log("adulto");\n} elif (idade > 12) {\n  console.log("jovem");\n}', 4, "Unexpected token '{'", /elif.*else if/i],
+    ['def somar(a, b) {\n  return a + b;\n}', 1, "Unexpected identifier 'somar'", /def.*function/i],
     ['let x = 3 +;', 1, "Unexpected token ';'", /não entendeu/i],
   ];
   for (const [source, line, message, expected] of JS) {
