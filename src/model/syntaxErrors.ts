@@ -71,6 +71,9 @@ export interface Words {
   colon: string;
   elif: string;
   elseIf: string;
+  /** Quem veio do Python escreve elif e def em JavaScript. */
+  useElseIf: string;
+  useFunction: string;
   body(word: string | undefined, line: string): string;
   indentExtra: string;
   indentMismatch: string;
@@ -123,6 +126,8 @@ const pt: Words = {
   colon: 'Falta o : no fim da linha. Em Python, if, else, for, while e def terminam com dois-pontos.',
   elif: 'Em Python, "else if" se escreve elif.',
   elseIf: 'O else sozinho não faz pergunta. Para perguntar de novo, escreva else if ( ... ).',
+  useElseIf: 'Em JavaScript, "elif" se escreve else if.',
+  useFunction: 'Em JavaScript, def não existe: uma função começa com function.',
   body: (word, line) => `Depois d${word ? `o ${word} d` : ''}a linha ${line}, a linha de baixo precisa começar com 4 espaços: é assim que o Python sabe o que está dentro.`,
   indentExtra: 'Esta linha começa mais para dentro do que devia. Apague os espaços do começo.',
   indentMismatch: 'O começo desta linha não combina com o das outras. Use a mesma quantidade de espaços das linhas do mesmo bloco.',
@@ -175,6 +180,8 @@ const en: Words = {
   colon: 'The : at the end of the line is missing. In Python, if, else, for, while and def end with a colon.',
   elif: 'In Python, "else if" is written elif.',
   elseIf: 'An else on its own does not ask anything. To ask again, write else if ( ... ).',
+  useElseIf: 'In JavaScript, "elif" is written else if.',
+  useFunction: 'In JavaScript there is no def: a function starts with function.',
   body: (word, line) => `After the ${word ? `${word} on ` : ''}line ${line}, the line below has to start with 4 spaces: that is how Python knows what is inside.`,
   indentExtra: 'This line starts further in than it should. Delete the spaces at the start.',
   indentMismatch: 'The start of this line does not match the others. Use the same number of spaces as the lines in the same block.',
@@ -298,6 +305,8 @@ export function spaced(text: string, before: string, join: (a: string, b: string
 
 function nodeHint(message: string, code: string, lines: readonly string[], line: number, w: Words): string | undefined {
   const text = bare(code, false).trim();
+  if (/(?:^|\})\s*elif\s*\(/.test(text)) return w.useElseIf;
+  if (/^def\s+[\p{L}_]/u.test(text)) return w.useFunction;
   if (/^Unexpected end of input/.test(message)) {
     const open = stillOpen(lines, false).at(-1);
     return open && w.endOpen(open.line, open.ch, CLOSE[open.ch]);
