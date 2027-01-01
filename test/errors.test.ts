@@ -46,6 +46,9 @@ describe('erros', () => {
     assert.equal(classifyError({ type: 'RangeError', message: 'Maximum call stack size exceeded' }), 'recursion');
     assert.equal(classifyError({ type: 'KeyError', message: "'x'" }), 'key');
     assert.equal(classifyError({ type: 'TypeError', message: 'x is not iterable' }), 'type');
+    assert.equal(classifyError({ type: 'AttributeError', message: "'list' object has no attribute 'push'" }), 'member');
+    assert.equal(classifyError({ type: 'NoMethodError', message: "undefined method 'push_all' for an instance of Array" }), 'member');
+    assert.equal(classifyError({ type: 'AttributeError', message: "'NoneType' object has no attribute 'nome'" }), 'null');
     assert.equal(classifyError({ type: 'Weird', message: '' }), 'other');
   });
 
