@@ -15,6 +15,21 @@
         "XDEBUG_MODE": "debug,develop",
         "XDEBUG_CONFIG": "client_port=${port}"
       }
+    },
+    {
+      "type": "php",
+      "name": "ordenacao.php",
+      "request": "launch",
+      "program": "${workspaceFolder}/ordenacao.php",
+      "cwd": "${workspaceFolder}",
+      "port": 0,
+      "runtimeArgs": [
+        "-dxdebug.start_with_request=yes"
+      ],
+      "env": {
+        "XDEBUG_MODE": "debug,develop",
+        "XDEBUG_CONFIG": "client_port=${port}"
+      }
     }
   ]
 }
