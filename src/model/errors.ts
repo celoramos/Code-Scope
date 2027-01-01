@@ -29,6 +29,7 @@ const RULES: [ErrorKind, RegExp][] = [
   ['null', /NullPointer|Cannot read propert|Cannot set propert|of undefined|of null|NoneType|undefined is not|null is not|\bnil value\b|for nil\b|null value|(?:on|for) null\b|`None` value/i],
   ['key', /KeyError|Undefined array key ["']/],
   ['format', /NumberFormat|invalid literal for int|could not convert string|invalid value for (?:Integer|Float)|FormatException|ParseIntError|ParseFloatError/i],
+  ['member', /AttributeError|NoMethodError|has no attribute|undefined method/i],
   ['name', /NameError|ReferenceError|is not defined|Undefined variable/i],
   ['type', /ClassCast|TypeError|attempt to (?:compare|call|concatenate|perform arithmetic)/],
 ];

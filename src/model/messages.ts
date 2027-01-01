@@ -10,7 +10,7 @@ import type { Structure } from './diff';
 
 export type CollectionKind = 'list' | 'stack' | 'queue' | 'deque' | 'heap';
 
-export type ErrorKindName = 'index' | 'null' | 'zero' | 'key' | 'format' | 'recursion' | 'name' | 'type' | 'other';
+export type ErrorKindName = 'index' | 'null' | 'zero' | 'key' | 'format' | 'recursion' | 'member' | 'name' | 'type' | 'other';
 
 export interface Messages {
   /** F5 entre breakpoints: o painel não viu as linhas do meio. */
@@ -412,6 +412,7 @@ const pt: Messages = {
       key: `A chave ${msg} não existe no dicionário. Confira se ela está lá antes de ler, ou use um valor padrão.`,
       format: 'Um texto que não é número foi convertido para número.',
       recursion: 'Recursão sem fim: a função chamou a si mesma tantas vezes que a pilha de chamadas encheu. Confira o caso base, a condição que faz a recursão parar.',
+      member: 'O programa chamou um método ou leu um campo que esse tipo de valor não tem: confira a ortografia e se o método existe nesse tipo (por exemplo, lista em Python usa append, não push).',
       name: 'O programa usou um nome que não foi criado: confira se está escrito igual à declaração e se ela vem antes do uso.',
       type: 'Um valor foi usado com o tipo errado, como somar texto com número ou chamar algo que não é função.',
       other: 'O programa parou por causa de um erro que ninguém tratou.',
@@ -676,6 +677,7 @@ const en: Messages = {
       key: `The key ${msg} is not in the dictionary. Check that it is there before reading it, or use a default value.`,
       format: 'A text that is not a number was converted to a number.',
       recursion: 'Endless recursion: the function called itself so many times that the call stack filled up. Check the base case, the condition that stops the recursion.',
+      member: 'The program called a method or read a field that this kind of value does not have: check the spelling and whether the method exists on that type (for example, a Python list uses append, not push).',
       name: 'The program used a name that was never created: check that it is spelled like the declaration and that the declaration comes first.',
       type: 'A value was used with the wrong type, like adding text to a number or calling something that is not a function.',
       other: 'The program stopped because of an error that nobody handled.',
