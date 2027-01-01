@@ -85,6 +85,8 @@ describe('erro de sintaxe: dizer o que falta', () => {
     ['let class = 1;', 1, "Unexpected token 'class'", /class já é uma palavra da linguagem/i],
     ['if (true) {\n  let x = 1;\n} else x > 2 {\n}', 3, "Unexpected token '{'", /else if \(/],
     ['let x = 3 +;', 1, "Unexpected token ';'", /não entendeu/i],
+    ['const notas = [7, 8 9];', 1, 'Unexpected number', /falta uma vírgula/i],
+    ["const aluno = { nome: 'Ana' idade: 20 };", 1, "Unexpected identifier 'idade'", /falta uma vírgula/i],
   ];
   for (const [source, line, message, expected] of JS) {
     it(`JavaScript: ${(source.split('\n')[line - 1] || '(fim do arquivo)').trim()}`, () => assert.match(said(node(source, line, message), source), expected));

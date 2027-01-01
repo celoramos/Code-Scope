@@ -312,6 +312,11 @@ function nodeHint(message: string, code: string, lines: readonly string[], line:
     if (/(?:^|\s)\d+\p{L}/u.test(text)) return w.numberName;
     return undefined;
   }
+  // Dois valores lado a lado dentro de [ ou {: falta a vírgula entre eles.
+  // Só quando é certeza: [7, 8 9] ou { nome: 'Ana' idade: 20 }.
+  if (/^Unexpected (?:number|identifier|token)/.test(message) && /[[{]/.test(text)) {
+    if (/\d\s+\d/.test(text) || /['"`]\s+[\p{L}_$][\p{L}\p{N}_$]*\s*:/u.test(text)) return w.comma;
+  }
   const name = spaced(text, '(?:let|const|var)\\s+', (a, b) => a + b[0].toUpperCase() + b.slice(1), KEYWORDS.javascript, w);
   if (name) return name;
   const token = /^Unexpected token '(.+)'/.exec(message)?.[1];
